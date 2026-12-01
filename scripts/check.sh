@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Run one TaskFocus check from the repository root, locally, in CI or on an arc-offload runner.
+# run one TaskFocus check from the repository root, locally, in CI or on an arc-offload runner
 #
 #   scripts/check.sh <unit|integration|build-api|build-desktop|publish-web> [extra dotnet arguments...]
 #   scripts/check.sh probe <script.py> [arguments...]
 #
-# arc-offload routes by this script's path and the subcommand, so keep both stable. The exit status is the
+# arc-offload routes by this script's path and the subcommand, so keep both stable. the exit status is the
 # check's own.
 set -euo pipefail
 
@@ -19,7 +19,7 @@ shift
 
 cd "$(dirname "$0")/.."
 
-# The .NET 10 SDK: a user install wins, because a system dotnet may be older.
+# the .NET 10 SDK: a user install wins, because a system dotnet may be older
 if [ -x "$HOME/.dotnet/dotnet" ]; then
   dotnet="$HOME/.dotnet/dotnet"
   export DOTNET_ROOT="$HOME/.dotnet"
@@ -39,13 +39,13 @@ esac
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 
-# One Playwright release everywhere, so every runner drives the same Chromium build.
+# one Playwright release everywhere, so every runner drives the same Chromium build
 playwright=playwright==1.65.2
 
-# Release builds, and no MSBuild node or compiler server outlives the run.
+# Release builds, and no MSBuild node or compiler server outlives the run
 common=(--configuration Release --disable-build-servers -nodeReuse:false -p:UseSharedCompilation=false)
 
-# With Ryuk off, a cancelled run leaves its SQL Server container behind. Remove test containers older than
+# with Ryuk off, a cancelled run leaves its SQL Server container behind. remove test containers older than
 # 30 minutes; younger ones may belong to a run that is still going.
 remove_stale_test_containers() {
   local cli cutoff id day time offset created
@@ -66,7 +66,7 @@ case "$check" in
     exec "$dotnet" test tests/TaskFocusUI.Library.Tests/TaskFocusUI.Library.Tests.csproj "${common[@]}" "$@"
     ;;
   integration)
-    # Rootless Podman when its socket is there and no container host is set; CI agents use their own Docker.
+    # rootless Podman when its socket is there and no container host is set; CI agents use their own Docker
     podman_socket="/run/user/$(id -u)/podman/podman.sock"
     if [ -z "${DOCKER_HOST:-}" ] && [ -S "$podman_socket" ]; then
       export DOCKER_HOST="unix://$podman_socket"
@@ -83,12 +83,12 @@ case "$check" in
       --runtime win-x64 -p:EnableWindowsTargeting=true "$@"
     ;;
   publish-web)
-    # Inside the checkout (ignored), because an offloaded run works in a snapshot of it.
+    # inside the checkout (ignored), because an offloaded run works in a snapshot of it
     exec "$dotnet" publish UserInterface/TaskFocusWeb/TaskFocusWeb.csproj "${common[@]}" \
       --output artifacts/publish-web "$@"
     ;;
   probe)
-    # A Python Playwright script, such as a browser check against a published build. arc-offload runners get a
+    # a Python Playwright script, such as a browser check against a published build. arc-offload runners get a
     # minimal PATH, so find uv like dotnet, and put dotnet on PATH for scripts that publish.
     [ $# -ge 1 ] || usage
     if [ -x "$HOME/.local/bin/uv" ]; then
@@ -102,7 +102,7 @@ case "$check" in
     fi
     PATH="$(dirname "$dotnet"):$PATH"
     export PATH
-    # A no-op when this release's Chromium is already installed.
+    # a no-op when this release's Chromium is already installed
     "$uv" run --no-project --with "$playwright" playwright install chromium
     exec "$uv" run --no-project --with "$playwright" python "$@"
     ;;
