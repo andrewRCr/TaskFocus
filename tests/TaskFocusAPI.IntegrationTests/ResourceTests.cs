@@ -282,7 +282,7 @@ namespace TaskFocusAPI.IntegrationTests
             Assert.Equal(secondContext.Id, Assert.Single(await GetAsync<List<ContextModel>>(second, Contexts)).Id);
         }
 
-        // Clients count the days a completed task is kept from this date, in UTC, whatever the server's time zone.
+        // clients count the days a completed task is kept from this date, in UTC, whatever the server's time zone
         [Fact]
         public async Task TaskCompletionIsDatedInUtc()
         {

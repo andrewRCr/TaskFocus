@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.Dialogs
 {
     /// <summary>
-    /// Interaction logic for NewTaskDialogView.xaml
+    /// interaction logic for NewTaskDialogView.xaml
     /// </summary>
     public partial class NewTaskDialogView : UserControl
     {

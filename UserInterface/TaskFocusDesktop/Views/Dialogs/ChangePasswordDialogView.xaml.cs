@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.Dialogs
 {
     /// <summary>
-    /// Interaction logic for ChangePasswordDialogView.xaml
+    /// interaction logic for ChangePasswordDialogView.xaml
     /// </summary>
     public partial class ChangePasswordDialogView : UserControl
     {

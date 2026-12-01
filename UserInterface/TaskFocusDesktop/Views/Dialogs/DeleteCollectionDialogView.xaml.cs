@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.Dialogs
 {
     /// <summary>
-    /// Interaction logic for DeleteCollectionDialogView.xaml
+    /// interaction logic for DeleteCollectionDialogView.xaml
     /// </summary>
     public partial class DeleteCollectionDialogView : UserControl
     {

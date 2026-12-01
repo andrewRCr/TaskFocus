@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.CustomControls
 {
     /// <summary>
-    /// Interaction logic for LoadingSpinner.xaml
+    /// interaction logic for LoadingSpinner.xaml
     /// adapted from: https://stackoverflow.com/a/45941268
     /// </summary>
     public partial class LoadingSpinner : UserControl

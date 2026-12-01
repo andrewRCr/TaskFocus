@@ -19,14 +19,14 @@ namespace TaskFocusAPI.IntegrationTests
         [
             0x04, 0x01, 0, 34, 0, 0, 1, 0,       // TDS response header
             0xad, 10, 0, 1, 0x74, 0, 0, 4, 0,   // LOGINACK, TDS 7.4, empty server name
-            16, 0, 0, 0,                        // Server version
+            16, 0, 0, 0,                        // server version
             0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 // DONE
         ];
         private static readonly byte[] FirewallResponse =
         [
             0x04, 0x01, 0, 38, 0, 0, 1, 0,       // TDS response header
             0xaa, 14, 0, 0xa7, 0x9e, 0, 0, 1, 14, // ERROR 40615, state 1, class 14
-            0, 0, 0, 0, 0, 0, 0, 0,               // Empty message, server, procedure, and line number
+            0, 0, 0, 0, 0, 0, 0, 0,               // empty message, server, procedure, and line number
             0xfd, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 // DONE with error
         ];
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -105,7 +105,7 @@ namespace TaskFocusAPI.IntegrationTests
             var header = new byte[HeaderLength];
             await stream.ReadExactlyAsync(header, cancellationToken);
             Assert.Equal(messageType, header[0]);
-            Assert.Equal(1, header[1] & 1); // End of message
+            Assert.Equal(1, header[1] & 1); // end of message
             var payload = new byte[BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(2)) - HeaderLength];
             await stream.ReadExactlyAsync(payload, cancellationToken);
         }

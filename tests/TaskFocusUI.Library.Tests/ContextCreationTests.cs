@@ -67,7 +67,7 @@ namespace TaskFocusUI.Library.Tests
         {
             const int projectId = 37;
             _api.Projects.Add(new ProjectModel { Id = projectId, ProjectName = "Shopping" });
-            // Supply an ID even to the old endpoint so the test isolates where it is written.
+            // supply an ID even to the old endpoint so the test isolates where it is written
             _api.ReturnContextForLegacyPost = true;
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
@@ -449,7 +449,7 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(await sync.TrySync());
 
             _data.ResetDataStateOnLogout();
-            Assert.True(await sync.TrySync()); // Signing in reloads the server lists.
+            Assert.True(await sync.TrySync()); // signing in reloads the server lists
             Assert.True(await sync.TrySync());
 
             Assert.DoesNotContain(_api.Contexts, context => context.Id == 70);
@@ -542,8 +542,8 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(committedBeforeFailure ? 1 : 0, _api.Contexts.Count);
 
             _data.ResetDataStateOnLogout();
-            Assert.True(await sync.TrySync()); // Signing in reloads the server lists.
-            Assert.True(await sync.TrySync()); // Retry the pending create.
+            Assert.True(await sync.TrySync()); // signing in reloads the server lists
+            Assert.True(await sync.TrySync()); // retry the pending create
 
             Assert.Equal(expectedRows, _api.Contexts.Count);
             AssertLocalContextsMatchServer();

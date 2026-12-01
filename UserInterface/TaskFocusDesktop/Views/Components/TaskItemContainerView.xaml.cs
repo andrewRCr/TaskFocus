@@ -18,7 +18,7 @@ using TaskFocusUI.Library.Models;
 namespace TaskFocusDesktop.Views.Components
 {
     /// <summary>
-    /// Interaction logic for TaskItemContainerView.xaml
+    /// interaction logic for TaskItemContainerView.xaml
     /// </summary>
     public partial class TaskItemContainerView : UserControl
     {

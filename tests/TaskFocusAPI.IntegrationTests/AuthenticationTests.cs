@@ -158,7 +158,7 @@ namespace TaskFocusAPI.IntegrationTests
                 Assert.False(await CheckPasswordAsync(client, user.Email!, "incorrect-password"));
             }
 
-            // The web can distinguish a valid password from a failed attempt before showing the confirmation page.
+            // the web can distinguish a valid password from a failed attempt before showing the confirmation page
             Assert.True(await CheckPasswordAsync(client, user.Email!, ApiFixture.Password));
             Assert.Equal(0, (await ReadIdentityUserAsync(user.Id)).AccessFailedCount);
             for (var i = 0; i < 5; i++)

@@ -7,7 +7,7 @@ using TaskFocusUI.Library.Models;
 namespace TaskFocusDesktop.Views.Components
 {
     /// <summary>
-    /// Interaction logic for TaskCollectionView.xaml
+    /// interaction logic for TaskCollectionView.xaml
     /// </summary>
     public partial class TaskCollectionView : UserControl
     {

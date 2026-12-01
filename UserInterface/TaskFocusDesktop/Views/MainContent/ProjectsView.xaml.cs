@@ -18,7 +18,7 @@ using TaskFocusUI.Library.Models;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for ProjectsView.xaml
+    /// interaction logic for ProjectsView.xaml
     /// </summary>
     public partial class ProjectsView : UserControl
     {

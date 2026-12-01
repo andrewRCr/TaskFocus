@@ -47,7 +47,7 @@
 
         </StackPanel>
 
-        <!-- PREFERENCE CONTROLS -->
+        <!-- preference controls -->
         <StackPanel Grid.Row="1" 
                     Orientation="Vertical"
                     Margin="55 10 0 0" >
@@ -177,7 +177,7 @@
 
         </StackPanel>
 
-        <!-- ACCOUNT CONTROLS -->
+        <!-- account controls -->
         <StackPanel Grid.Row="3" 
                     Orientation="Vertical"
                     Margin="55 10 0 0" >
@@ -247,7 +247,7 @@
 
         </StackPanel>
 
-        <!-- SYNC METADATA  -->
+        <!-- sync metadata  -->
         <StackPanel Grid.Row="5" 
                     Orientation="Vertical"
                     Margin="55 10 0 0" >

@@ -73,7 +73,7 @@ namespace TaskFocusUI.Library.Tests
         [Fact]
         public async Task RejectionWithUndecodableTextUsesTheFallbackMessage()
         {
-            // 0xFF is never valid UTF-8, so reading the message string throws.
+            // 0xFF is never valid UTF-8, so reading the message string throws
             byte[] body = [.. Encoding.ASCII.GetBytes("{\"message\":\""), 0xFF, .. Encoding.ASCII.GetBytes("\"}")];
             using var handler = new AccountRequestHandler(() => new HttpResponseMessage(HttpStatusCode.BadRequest)
             {

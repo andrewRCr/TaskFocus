@@ -17,7 +17,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for HomeView.xaml
+    /// interaction logic for HomeView.xaml
     /// </summary>
     public partial class HomeView : UserControl
     {

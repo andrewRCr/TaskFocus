@@ -17,7 +17,7 @@ using TaskFocusDesktop.Views.Components;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for CompletedView.xaml
+    /// interaction logic for CompletedView.xaml
     /// </summary>
     public partial class CompletedView : UserControl
     {

@@ -154,7 +154,7 @@ namespace TaskFocusUI.Library.Tests
             await SignInAsync();
             var signedInAgain = TodayPlaces();
 
-            if (DateTime.Now.Date != today) return; // Midnight passed during the test.
+            if (DateTime.Now.Date != today) return; // midnight passed during the test
             Assert.Equal([(2, 1), (3, 2)], checkedOff);
             Assert.Equal([(2, 1), (3, 2)], synced);
             Assert.Equal([(2, 1), (3, 2), (1, 3)], reopened);
@@ -174,7 +174,7 @@ namespace TaskFocusUI.Library.Tests
             _data.UpdateTaskData(added);
             await SyncAsync();
 
-            if (DateTime.Now.Date != today) return; // Midnight passed during the test.
+            if (DateTime.Now.Date != today) return; // midnight passed during the test
             Assert.Equal([(1, 0)], TodayPlaces());
             Assert.Null(_api.Tasks.Single(x => x.TaskName == "New").TodayIndex);
         }
@@ -213,7 +213,7 @@ namespace TaskFocusUI.Library.Tests
             _data.UpdateTaskData(Working(id));
         }
 
-        // Sets and clears DateCompleted, in UTC, as the server does.
+        // sets and clears DateCompleted, in UTC, as the server does
         private sealed class TaskApi : HttpMessageHandler, IAPIHelper
         {
             private const string UserId = "test-user";

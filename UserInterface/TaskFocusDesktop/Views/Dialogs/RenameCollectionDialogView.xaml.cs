@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.Dialogs
 {
     /// <summary>
-    /// Interaction logic for RenameCollectionDialogView.xaml
+    /// interaction logic for RenameCollectionDialogView.xaml
     /// </summary>
     public partial class RenameCollectionDialogView : UserControl
     {

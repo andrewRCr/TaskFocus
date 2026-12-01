@@ -85,7 +85,7 @@ namespace TaskFocusAPI.IntegrationTests
             var open = connection.OpenAsync(timeout.Token);
             await interrupted;
 
-            // Surface a first-attempt failure while the server is waiting for a second connection.
+            // surface a first-attempt failure while the server is waiting for a second connection
             var accepted = server.AcceptLoginAsync(timeout.Token);
             if (await Task.WhenAny(open, accepted) == open)
             {
@@ -190,7 +190,7 @@ namespace TaskFocusAPI.IntegrationTests
             var actual = await Assert.ThrowsAsync<TimeoutException>(() => provider.ExecuteAsync(this, () =>
             {
                 attempts.Add(clock.Elapsed);
-                // The first and last opens use up their connection timeout. The middle one fails immediately.
+                // the first and last opens use up their connection timeout. the middle one fails immediately.
                 if (attempts.Count != 2)
                 {
                     clock.Advance(TimeSpan.FromSeconds(15));

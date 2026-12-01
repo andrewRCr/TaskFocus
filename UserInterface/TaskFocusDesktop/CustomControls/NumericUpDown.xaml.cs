@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace TaskFocusDesktop.CustomControls
 {
     /// <summary>
-    /// Interaction logic for NumericUpDown.xaml
+    /// interaction logic for NumericUpDown.xaml
     /// </summary>
     public partial class NumericUpDown : UserControl
     {
@@ -176,8 +176,8 @@ namespace TaskFocusDesktop.CustomControls
             }
         }
 
-        // A typed number applies on Enter or on leaving the field, as on the web, so a number part-way through typing is
-        // never saved. One outside the range is brought into it; anything else puts back the current value.
+        // a typed number applies on Enter or on leaving the field, as on the web, so a number part-way through typing is
+        // never saved. one outside the range is brought into it; anything else puts back the current value.
         private void TxtNum_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => ApplyTypedValue();
 
         private void TxtNum_KeyDown(object sender, KeyEventArgs e)

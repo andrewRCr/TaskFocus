@@ -17,7 +17,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.SidePanel
 {
     /// <summary>
-    /// Interaction logic for NavMenuView.xaml
+    /// interaction logic for NavMenuView.xaml
     /// </summary>
     public partial class NavMenuView : UserControl
     {

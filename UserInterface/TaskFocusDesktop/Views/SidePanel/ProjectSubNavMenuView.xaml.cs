@@ -14,7 +14,7 @@ using TaskFocusUI.Library.Models;
 namespace TaskFocusDesktop.Views.SidePanel
 {
     /// <summary>
-    /// Interaction logic for ProjectSubNavMenuView.xaml
+    /// interaction logic for ProjectSubNavMenuView.xaml
     /// </summary>
     public partial class ProjectSubNavMenuView : UserControl
     {

@@ -118,7 +118,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
                 LogInformation("InitSync complete; DataState populated.");
 
-                // The initial load completes here. Periodic sync continues in the background.
+                // the initial load completes here. periodic sync continues in the background.
                 var timer = new PeriodicTimer(TimeSpan.FromSeconds(_dataState.GetSyncIntervalSeconds()));
                 _ = PeriodicSync(timer);
             }
@@ -195,21 +195,21 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             LogInformation("Pushing changes to server...");
             DataSyncResult pushResult = new();
 
-            // USER DATA (name only; email/pw are handled separately from syncable data)
+            // user data (name only; email/pw are handled separately from syncable data)
             var changedClientUser = _dataState.GetChangedUserData();
             if (changedClientUser != null) // local changes have occurred
             {
                 pushResult = _dataHelper.CombineSyncResults(pushResult, await PushSyncableUserData(changedClientUser));
             }
 
-            // SETTINGS DATA
+            // settings data
             var changedClientSettings = _dataState.GetChangedSettingsData();
             if (changedClientSettings != null) // local changes have occurred
             {
                 pushResult = _dataHelper.CombineSyncResults(pushResult, await PushSyncableUserData(changedClientSettings));
             }
 
-            // TASK DATA
+            // task data
             foreach (var clientTask in _dataState.GetChangedTaskData())
             {
                 DataSyncResult clientTaskResult = await PushSyncableData(clientTask);
@@ -218,7 +218,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataState.GetChangedTaskData().Clear();
             _dataState.SetTempTaskId(0);
 
-            // PROJECT DATA
+            // project data
             foreach (var clientProject in _dataState.GetChangedProjectData())
             {
                 DataSyncResult clientProjectResult = await PushSyncableData(clientProject);
@@ -227,7 +227,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataState.GetChangedProjectData().Clear();
             _dataState.SetTempProjectId(0);
 
-            // CONTEXT DATA
+            // context data
             var changedContexts = _dataState.GetChangedContextData();
             var sentExistingContexts = new HashSet<ContextDisplayModel>(ReferenceEqualityComparer.Instance);
             foreach (var clientContext in changedContexts.ToList())
@@ -235,12 +235,12 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 bool isCreate = clientContext.Id == null;
                 var clientLastUpdated = clientContext.ClientLastUpdated;
                 DataSyncResult clientContextResult = await PushSyncableData(clientContext);
-                // A create edited while its request was pending stays queued as an update for the next sync.
+                // a create edited while its request was pending stays queued as an update for the next sync
                 if (!isCreate) sentExistingContexts.Add(clientContext);
                 else if (clientContext.ClientLastUpdated == clientLastUpdated) changedContexts.Remove(clientContext);
                 pushResult = _dataHelper.CombineSyncResults(pushResult, clientContextResult);
             }
-            // Existing contexts leave the queue only once the whole push has succeeded.
+            // existing contexts leave the queue only once the whole push has succeeded
             changedContexts.RemoveAll(sentExistingContexts.Contains);
             if (changedContexts.Count == 0) _dataState.SetTempContextId(0);
 
@@ -315,14 +315,14 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             else _dataState.SetChangedSettingsData(null);
         }
 
-        // A queued name or settings change loses only to a change saved elsewhere since this device last loaded or saved
-        // the row, and then only if that change was made later. The first test needs no clock, so a device whose clock
+        // a queued name or settings change loses only to a change saved elsewhere since this device last loaded or saved
+        // the row, and then only if that change was made later. the first test needs no clock, so a device whose clock
         // differs from the server's still saves an edit made against the row it holds.
         private static bool QueuedChangeLoses(ISyncableUserData serverRow, ISyncableUserData queued) =>
             serverRow.ServerLastUpdated != queued.ServerLastUpdated && serverRow.ClientLastUpdated > queued.ClientLastUpdated;
 
-        // Puts these values (the server's row, or what was just saved or is waiting to be) in both local copies, with the
-        // row's timestamps. The working copy, which the Settings pages edit, is replaced only when its values differ, so
+        // puts these values (the server's row, or what was just saved or is waiting to be) in both local copies, with the
+        // row's timestamps. the working copy, which the Settings pages edit, is replaced only when its values differ, so
         // a field being typed in isn't reset for nothing.
         // (the settings row's id is fixed-width and may come back space-padded)
         private static bool IsSameRow(ISyncableUserData row, ISyncableUserData change) =>
@@ -345,7 +345,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             else (workingSettings.ServerLastUpdated, workingSettings.ClientLastUpdated) = (settings.ServerLastUpdated, settings.ClientLastUpdated);
         }
 
-        // On signing in, a change whose save failed before signing out is still queued. Show it, so an edit made before
+        // on signing in, a change whose save failed before signing out is still queued. show it, so an edit made before
         // the next sync builds on it, unless the server already holds a later change, which the queued one would lose to,
         // or the loaded row is a different one from the row the change was made to.
         private void ShowQueuedUserData()
@@ -570,7 +570,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             DataSyncResult pullResult = new();
 
-            // USER DATA
+            // user data
             UserModel serverUser = await _userEndpoint.GetCurrentUserData();
             if (serverUser.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
             {
@@ -578,7 +578,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
             _pushedUserData = null; // no longer needed for reference
 
-            // SETTINGS DATA
+            // settings data
             UserSettingsModel serverSettings = await _userEndpoint.GetCurrentUserSettings();
             if (serverSettings.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
             {
@@ -586,7 +586,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
             _pushedUserSettingsData = null; // no longer needed for reference
 
-            // TASK DATA
+            // task data
             DataSyncResult tasksPullResult = new();
             List<TaskModel> serverTasks = await _taskEndpoint.GetAllTasksForUser();
             var changedRemoteTaskRows = serverTasks.Where(
@@ -613,7 +613,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 pullResult = _dataHelper.CombineSyncResults(pullResult, tasksPullResult);
             }
 
-            // PROJECT DATA
+            // project data
             DataSyncResult projectsPullResult = new();
             List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
             var changedRemoteProjectRows = serverProjects.Where(
@@ -640,10 +640,10 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 pullResult = _dataHelper.CombineSyncResults(pullResult, projectsPullResult);
             }
 
-            // CONTEXT DATA
+            // context data
             DataSyncResult contextsPullResult = new();
             List<ContextModel> serverContexts = await _contextEndpoint.GetAllContextsForUser();
-            // A retried create can carry a timestamp from before the current sign-in.
+            // a retried create can carry a timestamp from before the current sign-in
             var changedRemoteContextRows = serverContexts.Where(
                 x => x.ServerLastUpdated >= _dataState.GetLastSync() ||
                      (x.Id is int id && _createdContextIds.Contains(id))).ToList();

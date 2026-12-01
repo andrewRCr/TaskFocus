@@ -17,7 +17,7 @@ using TaskFocusDesktop.Views.Components;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for TodayView.xaml
+    /// interaction logic for TodayView.xaml
     /// </summary>
     public partial class TodayView : UserControl
     {

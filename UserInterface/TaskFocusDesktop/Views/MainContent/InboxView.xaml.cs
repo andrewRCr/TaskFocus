@@ -20,7 +20,7 @@ using TaskFocusDesktop.Views.Components;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for InboxView.xaml
+    /// interaction logic for InboxView.xaml
     /// </summary>
     public partial class InboxView : UserControl
     {

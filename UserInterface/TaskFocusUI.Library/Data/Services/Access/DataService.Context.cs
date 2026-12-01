@@ -177,7 +177,7 @@ namespace TaskFocusUI.Library.Data.Services
                 var changedContext = _dataState.GetChangedContextData().Find(x => x.TempLocalId == workingContext.TempLocalId);
                 if (changedContext != null)
                 {
-                    // Keep the entry for any active push and release its pending name and temporary ID.
+                    // keep the entry for any active push and release its pending name and temporary ID
                     changedContext.Deleted = DateTimeOffset.Now;
                     changedContext.ClientLastUpdated = changedContext.Deleted.Value;
                     changedContext.TempLocalId = null;

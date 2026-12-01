@@ -81,7 +81,7 @@ namespace TaskFocusAPI.Controllers
             var result = await _signInManager.CheckPasswordSignInAsync(user, checkPasswordModel.Password, lockoutOnFailure: true);
             if (result.IsNotAllowed && !user.EmailConfirmed)
             {
-                // The web client needs a password verdict to open the confirmation page.
+                // the web client needs a password verdict to open the confirmation page
                 return await UnconfirmedPasswordCheck.CheckAsync(_userManager, user, checkPasswordModel.Password) &&
                     (await _userManager.ResetAccessFailedCountAsync(user)).Succeeded;
             }
@@ -164,7 +164,7 @@ namespace TaskFocusAPI.Controllers
                 ? null
                 : await _userManager.FindByEmailAsync(userModel.Email);
             string? email = identityUser?.Email ?? userModel.Email;
-            // Released clients still call this after the password request.
+            // released clients still call this after the password request
             return Ok(new Response { Status = "Success", Message = $"Password changed successfully email sent to {email}." });
         }
 
@@ -385,7 +385,7 @@ namespace TaskFocusAPI.Controllers
         [HttpPut]
         public async Task<IActionResult> UpdatePassword(UserRegistrationModel updatedUserModel, [FromQuery] bool reportRejection = false)
         {
-            // Released desktops need the empty response to release their update guard and check the password.
+            // released desktops need the empty response to release their update guard and check the password
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             IdentityUser? existingUser = userId == null ? null : await _userManager.FindByIdAsync(userId);
             if (existingUser == null || string.IsNullOrEmpty(existingUser.UserName))
@@ -435,14 +435,14 @@ namespace TaskFocusAPI.Controllers
             }
             catch (Exception ex)
             {
-                // The password is already saved. A mail failure must preserve the password response.
+                // the password is already saved. a mail failure must preserve the password response.
                 _logger.LogError(ex, "Could not send password change notice for user {UserId}.", user.Id);
             }
         }
 
         private Task<IdentityResult> ResetPasswordAndClearLockoutAsync(IdentityUser user, string token, string password)
         {
-            // Identity saves these fields with the password after validating the token and password.
+            // Identity saves these fields with the password after validating the token and password
             user.LockoutEnd = null;
             user.AccessFailedCount = 0;
             return _userManager.ResetPasswordAsync(user, token, password);
