@@ -4,7 +4,6 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.ViewModels.Base;
-using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -14,7 +13,6 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 {
     public class ChangePasswordDialogViewModel : DialogViewModelBase
     {
-        private IAPIHelper _apiHelper;
         private ILoggedInUserModel _loggedInUser;
         private CreateUserModel _authUserModel = new();
         private bool _submitting;
@@ -25,10 +23,8 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                                              IDataState dataState,
                                              IDataService dataService,
                                              IDataHelper dataHelper,
-                                             IAPIHelper apiHelper, 
                                              ILoggedInUserModel loggedInUser) : base(events, appState, window, dataState, dataService, dataHelper)
         {
-            _apiHelper = apiHelper;
             _loggedInUser = loggedInUser;
             HeaderText = "CHANGE PASSWORD";
         }
@@ -116,25 +112,16 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 _authUserModel.ConfirmPassword = ConfirmNewPassword;
                 await _dataService.UpdatePassword(_authUserModel);
 
-                // update auth state: log user out
-                _apiHelper.LogOutUser();
-                _loggedInUser!.ResetUserModel();
-
-                await _events.PublishOnUIThreadAsync(new LogoutNotifyEvent());
-                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false));
-
-                IsFeedbackError = false;
-                FeedbackMessage = "Password updated!";
-                await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                await RequestMainContentViewSwitch(Utilities.ViewCatalog.MainContentView.Home);
-                await _events.PublishOnUIThreadAsync(new PasswordUpdatedNotifyEvent());
-                CloseDialog();
+                if (!SessionIsCurrent) return;
+                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false, Session, passwordUpdated: true));
             }
             catch (Exception ex)
             {
-                IsFeedbackError = true;
-                FeedbackMessage = ex.Message;
+                if (CanSubmit)
+                {
+                    IsFeedbackError = true;
+                    FeedbackMessage = ex.Message;
+                }
             }
             finally
             {

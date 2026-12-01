@@ -199,7 +199,8 @@
                                                      Converter={StaticResource BooleanToVisibilityConverter}, 
                                                      FallbackValue=Visible}" >
 
-                        <ContentControl x:Name="SideMenuPanel"  />
+                        <ContentControl x:Name="SideMenuPanel"
+                                        IsEnabled="{Binding CanEditContent}" />
 
                     </StackPanel>
 
@@ -256,6 +257,7 @@
 
                     <!-- column 2, row 2  -->
                     <ContentControl x:Name="MainContentPanel"
+                                    IsEnabled="{Binding CanEditContent}"
                                     Grid.Column="2" 
                                     Grid.Row="2" />
 

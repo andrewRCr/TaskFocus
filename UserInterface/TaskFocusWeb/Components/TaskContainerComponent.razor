@@ -7,7 +7,8 @@
     Items="@ContainerTaskItemsParam"
     ItemsSelector="@ContainerItemsSelectorParam"
     ItemPicked="()=>SetCanRefresh(false)"
-    ItemDropped="OnItemDropped">
+    ItemDropped="OnItemDropped"
+    @ondragend="OnDragEnded">
 
         <ChildContent>
             <MudDropZone T="TaskDisplayModel"
@@ -97,8 +98,14 @@ else
         return !CanReorderParam;
     }
 
+    private void OnDragEnded()
+    {
+        if (SessionIsCurrent) SetCanRefresh(true);
+    }
+
     private void OnItemDropped(MudItemDropInfo<TaskDisplayModel> dropItem)
     {
+        if (!CanUseSession) return;
         UpdateLocalOrder(dropItem);
         SetCanRefresh(true);
     }

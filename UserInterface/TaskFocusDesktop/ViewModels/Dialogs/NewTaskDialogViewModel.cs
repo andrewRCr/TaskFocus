@@ -1,5 +1,4 @@
 ﻿using Caliburn.Micro;
-using MaterialDesignThemes.Wpf;
 using System;
 using System.Dynamic;
 using System.Threading.Tasks;
@@ -90,6 +89,13 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
+            if (_dataService.GetDataStateTasks() == null)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = "Tasks are still loading. Please try again.";
+                return;
+            }
+
             if (NewTask != null)
             {
                 if (string.IsNullOrWhiteSpace(NewTask.TaskName))
@@ -105,10 +111,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     _dataService.AddTask(NewTask);
 
                     FeedbackMessage = "Task added!";
-                    await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                    // close dialog
-                    DialogHost.Close(_dialogIdentifier);
+                    if (!await TryCloseAfterSuccessAsync()) return;
                     FeedbackMessage = null;
                     NewTask = null;
                 }

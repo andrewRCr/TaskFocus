@@ -248,7 +248,9 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             string? changedProperty = e.PropertyName;
             UserSettingsDisplayModel senderSettings = (UserSettingsDisplayModel)sender;
 
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
             _dataService.UpdateSettingsData(senderSettings);
         }
 
@@ -259,7 +261,9 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             UserDisplayModel senderUser = (UserDisplayModel)sender;
 
             // will only be triggered by name changes; other properties handled via dialogs
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
             _dataService.UpdateUserNameData(senderUser);         
         }
 
@@ -277,14 +281,25 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             return true;
         }
 
+        internal override void StopWatchingTaskData()
+        {
+            StopWatchingSettings();
+            base.StopWatchingTaskData();
+        }
+
+        private void StopWatchingSettings()
+        {
+            if (LocalCurrentUser != null) LocalCurrentUser.PropertyChanged -= OnExistingUserPropertyChanged!;
+            if (LocalSettings != null) LocalSettings.PropertyChanged -= OnExistingSettingsPropertyChanged!;
+        }
+
         // ViewSwitchedEvent handler
         public override async Task HandleAsync(ViewSwitchedEvent message, CancellationToken cancellationToken)
         {
             if (message.SwitchedContentPanel == ViewCatalog.ContentPanel.MainContent && 
                 ActiveMainContentView == ViewCatalog.MainContentView.Settings)
             {
-                LocalCurrentUser.PropertyChanged -= OnExistingUserPropertyChanged!; // unsubscribe from property changed events
-                LocalSettings.PropertyChanged -= OnExistingSettingsPropertyChanged!;
+                StopWatchingSettings();
             }
 
             await base.HandleAsync(message, cancellationToken);

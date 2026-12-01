@@ -12,24 +12,28 @@ namespace TaskFocusUI.Library.API
 {
     public class APIHelper : IAPIHelper
     {
-        private ILogger<APIHelper> _logger;
         private readonly ILoggedInUserModel _loggedInUser;
-        private readonly IConfiguration _config;
 
         public APIHelper(ILoggedInUserModel loggedInUser, IConfiguration config, ILogger<APIHelper> logger = null)
         {
             _loggedInUser = loggedInUser;
-            _config = config;
-            _logger = logger;
-            InitializeClient();
+            InitializeClient(config);
         }
 
+        internal APIHelper(ILoggedInUserModel loggedInUser, HttpClient client)
+        {
+            _loggedInUser = loggedInUser;
+            _apiClient = client;
+        }
+
+        private readonly object _authGate = new();
+        private int _profileRequest;
         private HttpClient _apiClient;
         public HttpClient APIClient => _apiClient;
 
-        private void InitializeClient()
+        private void InitializeClient(IConfiguration config)
         {
-            string? api = _config.GetValue<string>("api");
+            string? api = config.GetValue<string>("api");
             if (api != null)
             {
                 _apiClient = new HttpClient();
@@ -69,6 +73,9 @@ namespace TaskFocusUI.Library.API
 
         public async Task GetLoggedInUserInfoAsync(string token)
         {
+            int profileRequest;
+            lock (_authGate) profileRequest = ++_profileRequest;
+
             using var request = new HttpRequestMessage(HttpMethod.Get, "/api/user/getcurrentuser");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -76,22 +83,31 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiClient.SendAsync(request)))
             {
                 var result = await response.Content.ReadAsAsync<LoggedInUserModel>();
-                _loggedInUser.Id = result.Id;
-                _loggedInUser.Email = result.Email;
-                _loggedInUser.FirstName = result.FirstName;
-                _loggedInUser.LastName = result.LastName;
-                _loggedInUser.CreatedDate = result.CreatedDate;
-                _loggedInUser.Token = token;
+                lock (_authGate)
+                {
+                    if (profileRequest != _profileRequest) return;
+                    _loggedInUser.Id = result.Id;
+                    _loggedInUser.Email = result.Email;
+                    _loggedInUser.FirstName = result.FirstName;
+                    _loggedInUser.LastName = result.LastName;
+                    _loggedInUser.CreatedDate = result.CreatedDate;
+                    _loggedInUser.Token = token;
 
-                _apiClient.DefaultRequestHeaders.Authorization = request.Headers.Authorization;
-                _apiClient.DefaultRequestHeaders.Accept.Clear();
-                _apiClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    _apiClient.DefaultRequestHeaders.Authorization = request.Headers.Authorization;
+                    _apiClient.DefaultRequestHeaders.Accept.Clear();
+                    _apiClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                }
             }
         }
 
         public void LogOutUser()
         {
-            _apiClient.DefaultRequestHeaders.Clear();
+            lock (_authGate)
+            {
+                _profileRequest++;
+                _loggedInUser.ResetUserModel();
+                _apiClient.DefaultRequestHeaders.Clear();
+            }
         }
     }
 }

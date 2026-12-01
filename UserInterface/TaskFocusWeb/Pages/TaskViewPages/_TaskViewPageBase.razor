@@ -93,7 +93,7 @@
         string? changedProperty = e.PropertyName;
         TaskDisplayModel senderTask = (TaskDisplayModel)sender;
 
-        if (!DataService.IsTaskCurrentlyBeingUpdated(senderTask))
+        if (CanUseSession && !DataService.IsTaskCurrentlyBeingUpdated(senderTask))
         {
             //Console.WriteLine($"workingTask property changed: {senderTask.TaskName}'s property {changedProperty}");
             DataService.UpdateTaskData(senderTask);

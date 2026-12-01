@@ -23,6 +23,8 @@ namespace TaskFocusWeb.Authentication
 
         public async Task<AuthenticatedUserModel?> LoginAsync(AuthenticationUserModel userToAuthenticate)
         {
+            var provider = (AuthStateProvider)_authStateProvider;
+            int generation = provider.BeginLogin();
             using var data = new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("grant_type", "password"),
@@ -54,10 +56,10 @@ namespace TaskFocusWeb.Authentication
                 {
                     throw new JsonException("Missing access token.");
                 }
-                await ((AuthStateProvider)_authStateProvider).NotifyUserAuthenticationAsync(result.AccessToken);
+                await provider.NotifyUserAuthenticationAsync(result.AccessToken, generation);
             }
 
-            return result;
+            return provider.IsCurrent(generation) ? result : null;
         }
 
         public async Task LogoutAsync()

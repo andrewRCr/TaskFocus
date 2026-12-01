@@ -94,7 +94,9 @@ namespace TaskFocusUI.Library.Data.Services
         // for populating local data state
         public async Task FetchRemoteContextData()
         {
+            var session = _dataState.GetSession();
             var contextList = await _contextEndpoint.GetAllContextsForUser();
+            session.Check();
             contextList.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
 
             var displayContextList = _mapper.Map<List<ContextDisplayModel>>(contextList);
@@ -106,11 +108,14 @@ namespace TaskFocusUI.Library.Data.Services
 
         public async Task FetchRemoteContextAndTasksById(int id)
         {
+            var session = _dataState.GetSession();
             var context = await _contextEndpoint.GetContextById(id);
+            session.Check();
             var displayContext = _mapper.Map<ContextDisplayModel>(context);
             _dataHelper.FocusedContext = displayContext;
 
             var contextTasks = await _taskEndpoint.GetAllContextTasksById(id);
+            session.Check();
             var displayContextTasks = _mapper.Map<List<TaskDisplayModel>>(contextTasks);
             _dataHelper.FocusedContextTasks = displayContextTasks;
         }
@@ -118,6 +123,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public ContextDisplayModel? AddContext(ContextModel newContext)
         {
+            if (!CanEdit) return null;
             if (string.IsNullOrWhiteSpace(newContext.ContextName)) return null;
 
             if (!_dataHelper.IsNewContextNameUnique(newContext.ContextName))
@@ -152,6 +158,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local deletion, flags for sync, refreshes UI
         public void DeleteContext(ContextDisplayModel workingContext)
         {
+            if (!CanEdit) return;
             // map from ContextDisplayModel to ContextModel
             ContextModel context = _mapper.Map<ContextModel>(workingContext);
 
@@ -207,6 +214,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateContextData(ContextDisplayModel workingContext)
         {
+            if (!CanEdit) return;
             CollectionDataCompareResult compareResult = _dataHelper.HasContextDataChanged(workingContext);
 
             if (compareResult.HasChanged)

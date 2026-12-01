@@ -109,11 +109,11 @@ namespace TaskFocusUI.Library.Tests
             _api.FailNextPut = true;
             Assert.False(await _sync.TrySync());
 
+            Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
             _data.ResetDataStateOnLogout();
-            Assert.True(await _sync.TrySync()); // signing in reloads the server lists
-            Assert.True(await _sync.TrySync()); // retry the pending changes
+            Assert.True(await _sync.TrySync());
 
-            Assert.Equal(["DELETE task 1", "DELETE task 1", "PUT task 2"], _api.Writes);
+            Assert.Equal(["DELETE task 1", "PUT task 2"], _api.Writes);
             Assert.Equal("Renamed", Assert.Single(_api.Tasks).TaskName);
             Assert.Equal([2], LocalIds("task"));
             AssertNothingPending();
@@ -127,10 +127,22 @@ namespace TaskFocusUI.Library.Tests
             var edited = Assert.Single(_state.GetChangedTaskData()).ClientLastUpdated;
             _api.BeforeGetReply = () => Delete("task", 1);
 
-            await SyncOnceAsync();
+            Assert.True(await _sync.TrySync());
 
+            Assert.Equal(1, _api.Pulls);
+            Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
+            var pendingDelete = Assert.Single(_state.GetChangedTaskData());
+            Assert.Equal(1, pendingDelete.Id);
+            Assert.NotNull(pendingDelete.Deleted);
             Assert.Equal(["PUT task 1"], _api.Writes);
             Assert.Equal(edited, _api.Tasks.Single(x => x.Id == 1).ClientLastUpdated);
+
+            Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+
+            Assert.Equal(1, _api.Pulls);
+            AssertNothingPending();
+            Assert.Equal(["PUT task 1", "DELETE task 1"], _api.Writes);
+            Assert.DoesNotContain(_api.Tasks, task => task.Id == 1);
         }
 
         [Fact]
@@ -144,7 +156,7 @@ namespace TaskFocusUI.Library.Tests
                 _data.ResetDataStateOnLogout();
                 await LoadAsync();
             };
-            Assert.True(await _sync.TrySync());
+            Assert.False(await _sync.TrySync());
 
             Rename("task", 1, "Renamed again");
             Assert.True(await _sync.TrySync());

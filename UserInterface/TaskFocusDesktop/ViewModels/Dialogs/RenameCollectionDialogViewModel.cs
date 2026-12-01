@@ -1,6 +1,5 @@
 ﻿using Caliburn.Micro;
 using MaterialDesignThemes.Wpf;
-using System;
 using System.Threading.Tasks;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Data.Services.Access;
@@ -79,10 +78,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     _dataService.UpdateProjectData(SelectedProject);
 
                     FeedbackMessage = "Project renamed!";
-                    await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                    // close dialog
-                    DialogHost.Close(_dialogIdentifier);
+                    if (!await TryCloseAfterSuccessAsync()) return;
                     FeedbackMessage = null;
                     UpdatedCollectionName = null;
                 }
@@ -116,10 +112,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     _dataService.UpdateContextData(SelectedContext);
 
                     FeedbackMessage = "Context renamed!";
-                    await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                    // close dialog
-                    DialogHost.Close(_dialogIdentifier);
+                    if (!await TryCloseAfterSuccessAsync()) return;
                     FeedbackMessage = null;
                     UpdatedCollectionName = null;
                 }

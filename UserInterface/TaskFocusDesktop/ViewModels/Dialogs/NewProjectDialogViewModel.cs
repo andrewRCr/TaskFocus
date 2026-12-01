@@ -1,6 +1,4 @@
 ﻿using Caliburn.Micro;
-using MaterialDesignThemes.Wpf;
-using System;
 using System.Threading.Tasks;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Data.Services.Access;
@@ -31,7 +29,12 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
-            if (string.IsNullOrWhiteSpace(NewCollectionName))
+            if (_dataService.GetDataStateProjects() == null)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = "Projects are still loading. Please try again.";
+            }
+            else if (string.IsNullOrWhiteSpace(NewCollectionName))
             {
                 IsFeedbackError = true;
                 FeedbackMessage = "Project name cannot be empty; please try again.";
@@ -52,10 +55,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 _dataService.AddProject(newProject);
 
                 FeedbackMessage = "Project added!";
-                await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                // close dialog
-                DialogHost.Close(_dialogIdentifier);
+                if (!await TryCloseAfterSuccessAsync()) return;
                 FeedbackMessage = null;
                 NewCollectionName = null;
             }

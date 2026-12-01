@@ -65,11 +65,9 @@ public sealed class SyncPageRefreshTests : IDisposable
     private async Task Sync()
     {
         _events.Clear();
-        _state.SetAppRequestedSyncCompleted(false);
-        Assert.True(await _sync.TrySync(notifyOnCompletion: true));
+        Assert.True(await _sync.TrySync());
         Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
         Assert.True(_state.GetLastSync() > _cursor);
-        Assert.True(_state.GetAppRequestedSyncCompleted());
     }
 
     private void AddCollections()
@@ -440,7 +438,7 @@ public sealed class SyncPageRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task AReopenWhoseSaveFailedSurvivesSigningInAndFinalCleanup()
+    public async Task SignOutSavesAReopenBeforeTheNextSignInAndCleanup()
     {
         _api.Add(1, daysSinceCompleted: 10);
         _api.Settings.DeleteDelayDays = 90;
@@ -450,10 +448,11 @@ public sealed class SyncPageRefreshTests : IDisposable
         _api.FailNext = "PUT 1";
         Assert.False(await _sync.TrySync());
 
+        Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
         _data.ResetDataStateOnLogout();
         await Load();
         var reloaded = Assert.Single(Tasks);
-        Assert.True(reloaded.Completed);
+        Assert.False(reloaded.Completed);
         Assert.False(reloaded.CleanedUp);
         await Sync();
 

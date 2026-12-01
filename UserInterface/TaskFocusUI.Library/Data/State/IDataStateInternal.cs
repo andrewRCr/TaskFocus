@@ -26,7 +26,7 @@ namespace TaskFocusUI.Library.Data.State
         int SyncInterval { get; set; }
         DateTimeOffset LastSync { get; set; }
         DataSyncResult LastSyncResult { get; set; }
-        bool AppRequestedSyncCompleted { get; set; }
+        ClientSession Session { get; set; }
 
         UserDisplayModel? ChangedUserData { get; set; }
         UserSettingsDisplayModel? ChangedUserSettingsData { get; set; }

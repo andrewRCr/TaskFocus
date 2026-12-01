@@ -1,11 +1,21 @@
-﻿namespace TaskFocusDesktop.EventModels
+﻿using System.Threading;
+
+namespace TaskFocusDesktop.EventModels
 {
     public class AuthStatusChangedEvent
     {
         public bool NewAuthStatus { get; set; }
 
-        public AuthStatusChangedEvent(bool newAuthStatus)
+        public CancellationToken Session { get; }
+        public string? UpdatedEmail { get; }
+        public bool PasswordUpdated { get; }
+        public bool RequiresLogin => UpdatedEmail != null || PasswordUpdated;
+
+        public AuthStatusChangedEvent(bool newAuthStatus, CancellationToken session, string? updatedEmail = null, bool passwordUpdated = false)
         {
+            Session = session;
+            UpdatedEmail = updatedEmail;
+            PasswordUpdated = passwordUpdated;
             NewAuthStatus = newAuthStatus; 
         }
     }

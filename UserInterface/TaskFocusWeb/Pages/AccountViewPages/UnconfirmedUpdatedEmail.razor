@@ -3,7 +3,7 @@
 @inherits _ComponentStateAwareBase
 @inject NavigationManager NavManager
 @inject IDataService DataService
-@inject IAuthenticationService AuthService
+@inject SessionLogout Logout
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -79,6 +79,7 @@
 
     protected override void OnInitialized()
     {
+        base.OnInitialized();
         var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
 
         var queryStrings = QueryHelpers.ParseQuery(uri.Query);
@@ -96,46 +97,41 @@
     {
         dataRefreshTriggers = new List<string> { nameof(EDataRefreshType.User) };
         await VerifyAuth();
-        await CheckEmailUpdatedStatus();
+        if (!CanUseSession) return;
         LoadAlertMessage();
-
-        if (!_emailUpdateHasBeenProcessed)
+        if (_isAuthenticated && !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token) &&
+            !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail))
         {
-            if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token) && 
-                !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail) &&
-                !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.OldEmail))
+            try
             {
-                try
+                UserModel currentUserData = await DataService.GetRawCurrentUserData();
+                if (!CanUseSession) return;
+                if (string.Equals(currentUserData.Email, _confirmUpdatedEmailModel.NewEmail, StringComparison.OrdinalIgnoreCase))
                 {
-                    await DataService.ConfirmUpdatedEmail(_confirmUpdatedEmailModel);
-
-                    await CheckEmailUpdatedStatus();
-                    if (_emailUpdateHasBeenProcessed)
-                    {
-                        // set Alert notification for home page
-                        AppState.AlertSeverity = Severity.Success;
-                        AppState.AlertMessage = "Updated email confirmed. Please log in again to continue.";
-
-                        // update auth state: log user out
-                        if (_isAuthenticated) { NavManager.NavigateTo("/logout"); }
-                        NavManager.NavigateTo("/");
-                    }
-                    else
-                    {
-                        _errorMessage = "There was an error when attempting to confirm your updated email. Please send a new link.";
-                    }
+                    NavManager.NavigateTo("/");
+                    return;
                 }
-                catch (Exception ex)
-                {
-                    _errorMessage = ex.Message;
-                }
+
+                _confirmUpdatedEmailModel.OldEmail = currentUserData.Email;
+                await DataService.ConfirmUpdatedEmail(_confirmUpdatedEmailModel);
+                if (!SessionIsCurrent) return;
+                await Logout.RequireLoginAsync("Updated email confirmed. Please log in again to continue.");
+            }
+            catch (Exception ex)
+            {
+                if (SessionIsCurrent) _errorMessage = ex.Message;
             }
         }
-        else { NavManager.NavigateTo("/"); }
+        else if (_isAuthenticated)
+        {
+            await CheckEmailUpdatedStatus();
+            if (SessionIsCurrent && _emailUpdateHasBeenProcessed) NavManager.NavigateTo("/");
+        }
     }
 
     private async Task ResendConfirmLink()
     {
+        if (!CanUseSession || _loading) return;
         if (_isAuthenticated)
         {
             _errorMessage = null;
@@ -145,8 +141,11 @@
             try
             {
                 UserModel updatedUserModel = await DataService.GetRawCurrentUserData();
+                if (!CanUseSession) return;
                 updatedUserModel.Email = _confirmUpdatedEmailModel.NewEmail;
-                if (!await DataService.RequestUpdateEmail(updatedUserModel))
+                var requested = await DataService.RequestUpdateEmail(updatedUserModel);
+                if (!CanUseSession) return;
+                if (!requested)
                 {
                     _errorMessage = "Could not resend the email confirmation link. Please try again.";
                     return;
@@ -159,7 +158,7 @@
             }
             catch (Exception ex)
             {
-                _errorMessage = ex.Message;
+                if (SessionIsCurrent) _errorMessage = ex.Message;
             }
             finally
             {
@@ -176,9 +175,10 @@
 
     private async Task CheckEmailUpdatedStatus()
     {
-        if (_isAuthenticated)
+        if (_isAuthenticated && CanUseSession && string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
         {
             UserModel currentUserData = await DataService.GetRawCurrentUserData();
+            if (!CanUseSession) return;
             _emailUpdateHasBeenProcessed = currentUserData.Email == _confirmUpdatedEmailModel.NewEmail;
 
             if (!_emailUpdateHasBeenProcessed)

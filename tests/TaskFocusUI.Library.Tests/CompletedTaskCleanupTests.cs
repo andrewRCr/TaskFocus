@@ -42,9 +42,9 @@ namespace TaskFocusUI.Library.Tests
 
         private async Task SyncFails() => Assert.False(await _sync.TrySync());
 
-        // as the Logout page does once its sync has run (or failed), then signing in again
         private async Task SignOutAndIn()
         {
+            Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
             _data.ResetDataStateOnLogout();
             await Sync();
         }
@@ -264,9 +264,8 @@ namespace TaskFocusUI.Library.Tests
             Assert.Empty(_data.GetDataStateTasks()!);
         }
 
-        // the reopen's save fails; after signing in again, the loaded row still shows the task completed
         [Fact]
-        public async Task AReopenedTaskIsNotDeletedWhenItsSaveFailsAndItIsSentAfterSigningInAgain()
+        public async Task SignOutSavesAReopenAndPreventsDeletionAfterSignIn()
         {
             _api.Settings.DeleteDelayDays = 90;
             _api.Add(1, daysSinceCompleted: 40);
@@ -348,9 +347,8 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
         }
 
-        // after signing in again, the loaded row still shows the task completed (and in Today, as older versions left it)
         [Fact]
-        public async Task AReopenWaitingToBeSentIsNotUndoneByCleaningUpAfterSigningInAgain()
+        public async Task AReopenSavedAtSignOutIsKeptByCleanupAfterSignIn()
         {
             _api.Add(1, daysSinceCompleted: 10, todayIndex: 0);
             await Sync(); // signing in
@@ -456,7 +454,7 @@ namespace TaskFocusUI.Library.Tests
 
         // a task due tomorrow is checked off, the save fails, and the next sign-in is on the day it is due
         [Fact]
-        public async Task ACompletionWaitingToBeSentIsKeptWhenItsTaskBecomesDue()
+        public async Task ACompletionSavedAtSignOutIsKeptWhenItsTaskBecomesDue()
         {
             _api.Add(1, daysSinceCompleted: null);
             _api.Tasks.Single().DueDate = DateTime.Today.AddDays(1);
@@ -466,8 +464,10 @@ namespace TaskFocusUI.Library.Tests
             _api.FailNext = "PUT 1";
             await SyncFails();
 
-            _api.Tasks.Single().DueDate = DateTime.Today; // the day it is due
-            await SignOutAndIn();
+            Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+            _data.ResetDataStateOnLogout();
+            _api.Tasks.Single().DueDate = DateTime.Today;
+            await Sync();
             await Sync();
 
             Assert.True(_api.Tasks.Single().Completed);
