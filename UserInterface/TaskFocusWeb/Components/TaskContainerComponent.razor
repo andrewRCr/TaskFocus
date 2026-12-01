@@ -103,13 +103,6 @@ else
         SetCanRefresh(true);
     }
 
-    private void RefreshContainer()
-    {
-        ContainerTaskItemsParam = ContainerTaskItemsParam.OrderBy(x => x[_orderingIndex]).ToList();
-        _container.Refresh(); // container refreshes internal state
-        StateHasChanged(); // update the binding to the container
-    }
-
     private void UpdateLocalOrder(MudItemDropInfo<TaskDisplayModel> reorderedDropItem)
     {
         int oldIndex = ContainerTaskItemsParam.IndexOf(reorderedDropItem.Item!);
@@ -142,18 +135,14 @@ else
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)
     {
-        if (!dataRefreshTriggers.Contains(propertyName))
+        if (!dataRefreshTriggers.Contains(propertyName) || !CanRefreshCollection(propertyName)) return false;
+
+        if (CanReorderParam && _container != null)
         {
-            return false;
+            ContainerTaskItemsParam = ContainerTaskItemsParam.OrderBy(x => x[_orderingIndex]).ToList();
+            _refreshItems = true;
         }
 
-        if (AppState.CanRefresh)
-        {
-            if (CanReorderParam && _container != null) { 
-                RefreshContainer(); 
-            }           
-        }
-
-        return AppState.CanRefresh;
+        return true;
     }
 } 

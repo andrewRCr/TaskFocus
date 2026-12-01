@@ -23,6 +23,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private List<ProjectModel> _pushedProjectData = [];
         private List<ContextModel> _pushedContextData = [];
         private readonly HashSet<int> _createdContextIds = [];
+        private DateTime? _lastPageDecisionDate;
+
+        internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
         public DataSyncService(IMapper mapper,
                                IDataHelper dataHelper,
@@ -108,12 +111,14 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             try
             {
+                var loadDate = Clock.GetLocalNow().Date;
                 await _dataService.FetchAllRemoteData();
                 ShowQueuedUserData();
                 // process any time-relevant changes to task state for next sync
                 _dataService.PerformCompletedTaskCleanup();
                 _dataService.PerformTodayTaskCleanup();
-                _dataState.SetLastSync(DateTimeOffset.Now); // log
+                _lastPageDecisionDate = loadDate;
+                _dataState.SetLastSync(Clock.GetLocalNow()); // log
                 _dataState.SetLastSyncResult(new DataSyncResult());
                 _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
                 LogInformation("InitSync complete; DataState populated.");
@@ -154,6 +159,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             if (_dataState.GetCurrentSyncStatus() == ESyncStatus.SyncInProgress) throw new Exception("Sync already in progress; operation aborted.");
 
+            var previousUserPageValues = GetUserPageValues();
             _dataState.SetCurrentSyncStatus(ESyncStatus.SyncInProgress);
             LogInformation($"Starting synchronization... (LastSync prior: {_dataState.GetLastSync()})");
 
@@ -169,12 +175,16 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // then delete expired completed tasks, with the saved delay and the latest rows
             pushResult = _dataHelper.CombineSyncResults(pushResult, await _dataService.DeleteExpiredTasks());
 
-            // update "working" copies of local data from newly synced data state + log completion
-            _dataService.UpdateAllWorkingDataAfterPull();
+            var today = Clock.GetLocalNow().Date;
+            // an acknowledged create can change grouping even when both copies already hold the new ID
+            if (pushResult.NumRowsInserted > 0 || previousUserPageValues != GetUserPageValues() || PageRowsNeedRefresh(today))
+                _dataService.UpdateAllWorkingDataAfterPull();
             // clean up again with the settings this sync saved or pulled, so choosing "Immediately" or a shorter delay shows
             // at once (the next sync sends the changes)
             _dataService.PerformCompletedTaskCleanup();
-            _dataState.SetLastSync(DateTimeOffset.Now);
+            // the cursor can cross midnight after the page decision
+            _lastPageDecisionDate = today;
+            _dataState.SetLastSync(Clock.GetLocalNow());
 
             LogInformation("Synchronization complete.");
             LogInformation($"PUSH: {pushResult.NumRowsInserted} rows inserted, {pushResult.NumRowsDeleted} rows deleted, {pushResult.NumRowsUpdated} rows updated.");
@@ -185,6 +195,28 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // notify for post-sync action in client app, if was requested
             if (notifyOnCompletion) _dataState.SetAppRequestedSyncCompleted(true); 
         }
+
+        private (string? FirstName, string? LastName, bool CleanUpImmediately, int CleanUpDelayDays, int DeleteDelayDays) GetUserPageValues()
+        {
+            var user = _dataState.GetCurrentUser()!;
+            var settings = _dataState.GetUserSettings()!;
+            return (user.FirstName, user.LastName, settings.CleanUpImmediately, settings.CleanUpDelayDays, settings.DeleteDelayDays);
+        }
+
+        private bool PageRowsNeedRefresh(DateTime today)
+        {
+            var tasks = _dataState.GetTasks()!;
+            var previousDate = _lastPageDecisionDate ?? _dataState.GetLastSync().Date;
+            return !SyncRowComparison.SameRows(tasks, _dataState.GetWorkingTasks()!, SyncRowComparison.SameValues) ||
+                   !SyncRowComparison.SameRows(_dataState.GetProjects()!, _dataState.GetWorkingProjects()!, SyncRowComparison.SameValues) ||
+                   !SyncRowComparison.SameRows(_dataState.GetContexts()!, _dataState.GetWorkingContexts()!, SyncRowComparison.SameValues) ||
+                   (previousDate != today && tasks.Any(task => task.DueDate is DateTime due &&
+                       DuePresentation(due, previousDate) != DuePresentation(due, today)));
+        }
+
+        // the web uses overdue colour as well as the three relative labels shared with WPF
+        private static (bool Overdue, bool Yesterday, bool Today, bool Tomorrow) DuePresentation(DateTime due, DateTime date) =>
+            (due < date, due == date.AddDays(-1), due == date, due == date.AddDays(1));
 
         // PUSHSYNC(): either insert or update any server data that has been changed locally since last sync.
         // we don't do any other update-triggered data processing (shifting indices, updating other data dependent on this, etc) -
@@ -618,6 +650,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
             // task data
             DataSyncResult tasksPullResult = new();
+            bool tasksChanged = false;
             List<TaskModel> serverTasks = await _taskEndpoint.GetAllTasksForUser();
             var changedRemoteTaskRows = serverTasks.Where(
                 x => x.ServerLastUpdated >= _dataState.GetLastSync()).ToList();
@@ -625,7 +658,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // handle local inserts/updates (originating from another client)
             foreach (var serverTask in changedRemoteTaskRows)
             {
-                DataSyncResult serverTaskResult = PullSyncableData(_mapper.Map<TaskDisplayModel>(serverTask));
+                DataSyncResult serverTaskResult = PullSyncableData(_mapper.Map<TaskDisplayModel>(serverTask), ref tasksChanged);
                 tasksPullResult = _dataHelper.CombineSyncResults(tasksPullResult, serverTaskResult);
             }
 
@@ -636,15 +669,14 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // cleanup temp push history
             _pushedTaskData.Clear();
 
-            // trigger UI update if needed + add to total pull result
-            if (_dataHelper.SyncChangesDetected(tasksPullResult))
-            {
+            if (tasksChanged || tasksPullResult.NumRowsDeleted > 0)
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
+            if (_dataHelper.SyncChangesDetected(tasksPullResult))
                 pullResult = _dataHelper.CombineSyncResults(pullResult, tasksPullResult);
-            }
 
             // project data
             DataSyncResult projectsPullResult = new();
+            bool projectsChanged = false;
             List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
             var changedRemoteProjectRows = serverProjects.Where(
                 x => x.ServerLastUpdated >= _dataState.GetLastSync()).ToList();
@@ -652,7 +684,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // handle local inserts/updates (originating from another client)
             foreach (var serverProject in changedRemoteProjectRows)
             {
-                DataSyncResult serverProjectResult = PullSyncableData(_mapper.Map<ProjectDisplayModel>(serverProject));
+                DataSyncResult serverProjectResult = PullSyncableData(_mapper.Map<ProjectDisplayModel>(serverProject), ref projectsChanged);
                 projectsPullResult = _dataHelper.CombineSyncResults(projectsPullResult, serverProjectResult);
             }
 
@@ -663,15 +695,14 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // cleanup temp push history
             _pushedProjectData.Clear();
 
-            // trigger UI update if needed + add to total pull result
-            if (_dataHelper.SyncChangesDetected(projectsPullResult))
-            {
+            if (projectsChanged || projectsPullResult.NumRowsDeleted > 0)
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
+            if (_dataHelper.SyncChangesDetected(projectsPullResult))
                 pullResult = _dataHelper.CombineSyncResults(pullResult, projectsPullResult);
-            }
 
             // context data
             DataSyncResult contextsPullResult = new();
+            bool contextsChanged = false;
             List<ContextModel> serverContexts = await _contextEndpoint.GetAllContextsForUser();
             // a retried create can carry a timestamp from before the current sign-in
             var changedRemoteContextRows = serverContexts.Where(
@@ -681,7 +712,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // handle local inserts/updates (originating from another client)
             foreach (var serverContext in changedRemoteContextRows)
             {
-                DataSyncResult serverContextResult = PullSyncableData(_mapper.Map<ContextDisplayModel>(serverContext));
+                DataSyncResult serverContextResult = PullSyncableData(_mapper.Map<ContextDisplayModel>(serverContext), ref contextsChanged);
                 contextsPullResult = _dataHelper.CombineSyncResults(contextsPullResult, serverContextResult);
             }
 
@@ -693,12 +724,10 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _pushedContextData.Clear();
             _createdContextIds.Clear();
 
-            // trigger UI update if needed + add to total pull result
-            if (_dataHelper.SyncChangesDetected(contextsPullResult))
-            {
+            if (contextsChanged || contextsPullResult.NumRowsDeleted > 0)
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
+            if (_dataHelper.SyncChangesDetected(contextsPullResult))
                 pullResult = _dataHelper.CombineSyncResults(pullResult, contextsPullResult);
-            }
 
             // finalize, return result
             if (!_dataHelper.SyncChangesDetected(pullResult)) LogInformation("No changes detected on pull.");
@@ -751,7 +780,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         }
 
         // process local task/project/context insert/update/deletes based on remote data row
-        private DataSyncResult PullSyncableData(ISyncableData data)
+        private DataSyncResult PullSyncableData(ISyncableData data, ref bool changed)
         {
             DataSyncResult result = new();
 
@@ -771,11 +800,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     {
                         if (_dataState.GetChangedTaskData().Exists(x => x.Id == data.Id && x.Deleted.HasValue)) return result;
                         _dataState.GetTasks()!.Add(displayServerTask.Clone());
+                        changed = true;
                         result.NumRowsInserted++;
                     }
                     else // update
                     {
                         int i = _dataState.GetTasks()!.IndexOf(clientTask);
+                        changed |= !SyncRowComparison.SameValues(clientTask, displayServerTask);
                         _dataState.GetTasks()![i] = displayServerTask;
                         result.NumRowsUpdated++;
                     }
@@ -796,11 +827,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     {
                         if (_dataState.GetChangedProjectData().Exists(x => x.Id == data.Id && x.Deleted.HasValue)) return result;
                         _dataState.GetProjects()!.Add(displayServerProject.Clone());
+                        changed = true;
                         result.NumRowsInserted++;
                     }
                     else // update
                     {
                         int i = _dataState.GetProjects()!.IndexOf(clientProject);
+                        changed |= !SyncRowComparison.SameValues(clientProject, displayServerProject);
                         _dataState.GetProjects()![i] = displayServerProject;
                         result.NumRowsUpdated++;
                     }
@@ -821,10 +854,12 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         if (pushedServerContext == null) result.NumRowsInserted++;
                         else displayServerContext.UserId ??= pushedServerContext.UserId;
                         _dataState.GetContexts()!.Add(displayServerContext.Clone());
+                        changed = true;
                     }
                     else // update
                     {
                         int i = _dataState.GetContexts()!.IndexOf(clientContext);
+                        changed |= !SyncRowComparison.SameValues(clientContext, displayServerContext);
                         _dataState.GetContexts()![i] = displayServerContext;
                         result.NumRowsUpdated++;
                     }

@@ -492,7 +492,7 @@ namespace TaskFocusUI.Library.Tests
 
         public void Dispose() => _api.Dispose();
 
-        private sealed class TaskApi : HttpMessageHandler, IAPIHelper
+        internal sealed class TaskApi : HttpMessageHandler, IAPIHelper
         {
             private const string UserId = "test-user";
 
@@ -500,6 +500,10 @@ namespace TaskFocusUI.Library.Tests
 
             public HttpClient APIClient { get; }
             public List<TaskModel> Tasks { get; } = [];
+            public List<ProjectModel> Projects { get; } = [];
+            public List<ContextModel> Contexts { get; } = [];
+            public UserModel User { get; } = new() { Id = UserId };
+            public Func<Task>? BeforeCreateReply { get; set; }
             public List<string> Writes { get; } = [];
             public int Loads { get; private set; }
 
@@ -538,7 +542,7 @@ namespace TaskFocusUI.Library.Tests
                 {
                     case ("GET", "/api/user/GetCurrentUser"):
                         Loads++;
-                        return JsonResponse(new UserModel { Id = UserId });
+                        return JsonResponse(User);
 
                     case ("GET", "/api/user/GetCurrentUserSettings"):
                         return JsonResponse(Settings);
@@ -559,10 +563,26 @@ namespace TaskFocusUI.Library.Tests
                         return JsonResponse(Tasks);
 
                     case ("GET", "/api/project/GetAllProjectsForUser"):
-                        return JsonResponse(Array.Empty<ProjectModel>());
+                        return JsonResponse(Projects);
 
                     case ("GET", "/api/context/GetAllContextsForUser"):
-                        return JsonResponse(Array.Empty<ContextModel>());
+                        return JsonResponse(Contexts);
+
+                    case ("POST", "/api/project/post"):
+                        var project = (await request.Content!.ReadFromJsonAsync<ProjectModel>(cancellationToken))!;
+                        project.Id = _nextId++;
+                        project.UserId = UserId;
+                        Projects.Add(project);
+                        if (BeforeCreateReply != null) await BeforeCreateReply();
+                        return JsonResponse(project);
+
+                    case ("POST", "/api/context/PostWithResult"):
+                        var context = (await request.Content!.ReadFromJsonAsync<ContextModel>(cancellationToken))!;
+                        context.Id = _nextId++;
+                        context.UserId = UserId;
+                        Contexts.Add(context);
+                        if (BeforeCreateReply != null) await BeforeCreateReply();
+                        return JsonResponse(context);
 
                     case ("GET", _) when path.StartsWith("/api/task/GetTaskById/", StringComparison.Ordinal):
                         var found = Tasks.SingleOrDefault(x => x.Id == int.Parse(path.Split('/')[^1]));
@@ -575,6 +595,7 @@ namespace TaskFocusUI.Library.Tests
                         added.DateCompleted = added.Completed ? DateTime.UtcNow : null;
                         Tasks.Add(added);
                         Writes.Add($"POST {added.Id}");
+                        if (BeforeCreateReply != null) await BeforeCreateReply();
                         return JsonResponse(added);
 
                     case ("PUT", "/api/task/put"):
