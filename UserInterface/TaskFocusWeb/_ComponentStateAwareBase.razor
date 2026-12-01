@@ -32,6 +32,16 @@
         set { _localContexts = value; }
     }
 
+    private string? _deferredCollectionRefresh;
+
+    protected bool CanRefreshCollection(string propertyName)
+    {
+        if (AppState.CanRefresh) return true;
+
+        _deferredCollectionRefresh = propertyName;
+        return false;
+    }
+
     // to be defined in child components as needed; does nothing by default
     protected virtual bool HandleAppStateChanged(String propertyName, AppState appState)
     {
@@ -40,7 +50,15 @@
 
     private async void AppStateChanged(String propertyName, AppState appState)
     {
-        bool changesOccured = HandleAppStateChanged(propertyName, appState);
+        bool changesOccured;
+        if (propertyName == nameof(AppState.CanRefresh) && appState.CanRefresh && _deferredCollectionRefresh is string collection)
+        {
+            // handlers reload from the current state, so one deferred event is enough
+            _deferredCollectionRefresh = null;
+            changesOccured = HandleDataStateChanged(collection, DataState);
+        }
+        else changesOccured = HandleAppStateChanged(propertyName, appState);
+
         if (changesOccured)
         {
             await InvokeAsync(StateHasChanged);

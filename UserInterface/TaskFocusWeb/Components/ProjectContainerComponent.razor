@@ -62,11 +62,9 @@
             return false;
         }
 
-        if (AppState.CanRefresh)
-        {
-            UpdateParametersFromDataState();
-        }
+        if (!CanRefreshCollection(propertyName)) return false;
 
-        return AppState.CanRefresh;
+        UpdateParametersFromDataState();
+        return true;
     }
 }

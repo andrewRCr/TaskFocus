@@ -126,19 +126,17 @@ else
             return false;
         }
 
-        if (AppState.CanRefresh)
-        {
-            if (IsProjectsSubMenu)
-            {
-                ContainerProjectsParam = ContainerProjectsParam.OrderBy(x => x.OrderIndex).ToList();
-            }
-            else
-            {
-                ContainerContextsParam = ContainerContextsParam.OrderBy(x => x.OrderIndex).ToList();
-            }
-            _refreshItems = true;
-        }
+        if (!CanRefreshCollection(propertyName)) return false;
 
-        return AppState.CanRefresh;
+        if (IsProjectsSubMenu)
+        {
+            ContainerProjectsParam = ContainerProjectsParam.OrderBy(x => x.OrderIndex).ToList();
+        }
+        else
+        {
+            ContainerContextsParam = ContainerContextsParam.OrderBy(x => x.OrderIndex).ToList();
+        }
+        _refreshItems = true;
+        return true;
     }
 }

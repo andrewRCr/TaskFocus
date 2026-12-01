@@ -115,14 +115,9 @@
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
     {
-        if (!dataRefreshTriggers.Contains(propertyName)) return false;       
-        else if (AppState.CanRefresh)
-        {
-            LoadAllLocalData();
-            LoadCurrentSettingsStrings();
-            //Console.WriteLine($"CompletedTaskViewPage: returned true on HandleDataStateChanged. changed property causing True return: {propertyName}");
-        }
+        if (!base.HandleDataStateChanged(propertyName, dataState)) return false;
 
-        return AppState.CanRefresh;
+        LoadCurrentSettingsStrings();
+        return true;
     }
 }
