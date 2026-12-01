@@ -198,7 +198,7 @@ namespace TaskFocusUI.Library.Data.Services
             }
         }
 
-        // Removing a task leaves a gap in the positions, so they only order a list: a new task goes after the highest.
+        // removing a task leaves a gap in the positions, so they only order a list: a new task goes after the highest
         private static int NextIndex(IEnumerable<TaskDisplayModel> tasks, Func<TaskDisplayModel, int?> index) => (tasks.Max(index) ?? -1) + 1;
 
         // processes updated task data locally + flags for sync
@@ -258,7 +258,7 @@ namespace TaskFocusUI.Library.Data.Services
             ? _dataState.GetChangedTaskData().Find(x => x.TempLocalId == task.TempLocalId)
             : _dataState.GetChangedTaskData().Find(x => x.Id == task.Id);
 
-        // Each local edit gives the task and its queued change the same time. After signing in again, the task is the
+        // each local edit gives the task and its queued change the same time. after signing in again, the task is the
         // server's row while an older change to it may still wait to be sent; an automatic change to the row would
         // overwrite that change, so it is left until the change is sent.
         private bool IsBehindQueuedChange(TaskDisplayModel task) => QueuedChange(task) is TaskDisplayModel queued && queued.ClientLastUpdated != task.ClientLastUpdated;
@@ -292,10 +292,10 @@ namespace TaskFocusUI.Library.Data.Services
             }
         }
 
-        // Deletes completed tasks kept longer than the delete delay, on the server and here. It runs during a sync, after
-        // this device's changes are sent and other devices' are pulled, so it uses the saved delay. A task with a change
+        // deletes completed tasks kept longer than the delete delay, on the server and here. it runs during a sync, after
+        // this device's changes are sent and other devices' are pulled, so it uses the saved delay. a task with a change
         // still waiting to be sent is left for a later sync, and each one is checked against the server's row, which a
-        // change this sync just sent (such as reopening it) may have updated. Nothing is queued: if a request fails, the
+        // change this sync just sent (such as reopening it) may have updated. nothing is queued: if a request fails, the
         // task is still on the server and the next sync tries again.
         async Task<DataSyncResult> IDataServiceInternal.DeleteExpiredTasks()
         {
@@ -313,8 +313,8 @@ namespace TaskFocusUI.Library.Data.Services
                 if (QueuedChange(task) != null) continue;
                 if (serverTask == null || !IsExpired(_mapper.Map<TaskDisplayModel>(serverTask), deleteDelayDays)) continue;
 
-                // Taken off this device, and the page, before the delete is sent, so it can't be edited while or after it
-                // goes. If the delete fails (or its reply is lost), the task may still be on the server; the next sign-in
+                // taken off this device, and the page, before the delete is sent, so it can't be edited while or after it
+                // goes. if the delete fails (or its reply is lost), the task may still be on the server; the next sign-in
                 // loads it and its first sync deletes it.
                 _dataState.GetTasks()!.Remove(task);
                 _dataState.GetWorkingTasks()?.RemoveAll(x => x.Id == task.Id);

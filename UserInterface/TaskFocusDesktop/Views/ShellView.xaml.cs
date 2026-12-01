@@ -18,8 +18,8 @@ using System.Windows.Interop;
 namespace TaskFocusDesktop.Views
 {
     /// <summary>
-    /// Interaction logic for ShellView.xaml
-    /// Adapted from: https://stackoverflow.com/questions/20941443/properly-maximizing-wpf-window-with-windowstyle-none
+    /// interaction logic for ShellView.xaml
+    /// adapted from: https://stackoverflow.com/questions/20941443/properly-maximizing-wpf-window-with-windowstyle-none
     /// </summary>
     public partial class ShellView : Window
     {

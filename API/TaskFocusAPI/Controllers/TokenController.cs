@@ -35,7 +35,7 @@ namespace TaskFocusAPI.Controllers
                 await UnconfirmedPasswordCheck.CheckAsync(_userManager, user, password);
             }
 
-            // Identity checks the password here before it evaluates a second factor.
+            // Identity checks the password here before it evaluates a second factor
             if (!result.Succeeded || await _userManager.GetTwoFactorEnabledAsync(user))
             {
                 return BadRequest();

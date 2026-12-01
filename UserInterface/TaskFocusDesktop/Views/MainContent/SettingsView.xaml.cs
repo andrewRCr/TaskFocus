@@ -17,7 +17,7 @@ using TaskFocusDesktop.Views.Components;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for SettingsView.xaml
+    /// interaction logic for SettingsView.xaml
     /// </summary>
     public partial class SettingsView : UserControl
     {

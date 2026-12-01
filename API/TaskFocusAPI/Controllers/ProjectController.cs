@@ -38,7 +38,7 @@ namespace TaskFocusAPI.Controllers
         [HttpPost]
         public ActionResult<ProjectModel> Post(ProjectModel newProject)
         {
-            // SQL Server allows excess trailing spaces on insert.
+            // SQL Server allows excess trailing spaces on insert
             if (newProject.ProjectName == null || newProject.ProjectName.TrimEnd(' ').Length > MaxProjectNameLength)
             {
                 return BadRequest();

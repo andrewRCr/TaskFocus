@@ -170,7 +170,7 @@ namespace TaskFocusAPI.IntegrationTests
             await using (var scope = fixture.Factory.Services.CreateAsyncScope())
             {
                 var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
-                // Reserve the sign-in name without reserving the email address.
+                // reserve the sign-in name without reserving the email address
                 var otherUser = new IdentityUser(newEmail) { Email = ApiFixture.NewEmail() };
                 Assert.True((await users.CreateAsync(otherUser)).Succeeded);
             }

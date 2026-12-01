@@ -507,7 +507,7 @@
                           Margin="6 0 0 0"
                           Style="{StaticResource completedCheckBoxStyle}" />
 
-                <!--task Name value-->
+                <!--task name value-->
                 <TextBox Text="{Binding TaskName}"
                          Margin="15 5 15 5"    
                          Style="{StaticResource taskTextInputStyle}" />

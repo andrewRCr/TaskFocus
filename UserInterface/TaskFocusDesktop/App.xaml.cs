@@ -10,7 +10,7 @@ using System.Windows.Threading;
 namespace TaskFocusDesktop
 {
     /// <summary>
-    /// Interaction logic for App.xaml
+    /// interaction logic for App.xaml
     /// </summary>
     public partial class App : Application
     {

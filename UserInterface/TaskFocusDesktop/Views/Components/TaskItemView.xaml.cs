@@ -17,7 +17,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.Components
 {
     /// <summary>
-    /// Interaction logic for TaskItemView.xaml
+    /// interaction logic for TaskItemView.xaml
     /// </summary>
     public partial class TaskItemView : UserControl
     {

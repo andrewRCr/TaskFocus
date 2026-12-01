@@ -13,7 +13,7 @@ using TaskFocusUI.Library.Models;
 namespace TaskFocusDesktop.Views.SidePanel
 {
     /// <summary>
-    /// Interaction logic for ContextSubNavMenu.xaml
+    /// interaction logic for ContextSubNavMenu.xaml
     /// </summary>
     public partial class ContextSubNavMenuView : UserControl
     {

@@ -34,7 +34,7 @@ internal static class SignInRedirect
 
     public static string? ValidateReturnUrl(NavigationManager navigation, string? returnUrl)
     {
-        // A rooted path must not have an authority or contain characters the browser can normalize into one.
+        // a rooted path must not have an authority or contain characters the browser can normalize into one
         if (returnUrl is not ['/', ..] || returnUrl.StartsWith("//", StringComparison.Ordinal)
             || returnUrl.Contains('\\') || returnUrl.Any(char.IsControl))
         {
@@ -66,6 +66,6 @@ internal static class SignInRedirect
         return prefillEmail is null ? loginUrl : QueryHelpers.AddQueryString(loginUrl, "prefillEmail", prefillEmail);
     }
 
-    // Email links can open in a new tab without the return URL in their query.
+    // email links can open in a new tab without the return URL in their query
     public static string ConfirmationStorageKey(string email) => $"emailConfirmationReturnUrl:{email.Trim().ToUpperInvariant()}";
 }

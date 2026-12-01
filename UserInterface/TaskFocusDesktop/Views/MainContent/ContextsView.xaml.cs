@@ -17,7 +17,7 @@ using TaskFocusDesktop.Views.Components;
 namespace TaskFocusDesktop.Views.MainContent
 {
     /// <summary>
-    /// Interaction logic for ContextsView.xaml
+    /// interaction logic for ContextsView.xaml
     /// </summary>
     public partial class ContextsView : UserControl
     {

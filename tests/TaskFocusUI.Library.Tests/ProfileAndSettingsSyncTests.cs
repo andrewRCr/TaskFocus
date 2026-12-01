@@ -21,7 +21,7 @@ namespace TaskFocusUI.Library.Tests
         [Fact]
         public async Task ChangingASettingSavesItAndTheTaskEditsQueuedWithIt()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeSettings(x => { x.DeleteDelayDays = 60; x.CleanUpDelayDays = 3; x.CleanUpImmediately = true; });
             _client.RenameTask(1, "Renamed");
@@ -31,16 +31,16 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((60, 3, true), (_api.Settings.DeleteDelayDays, _api.Settings.CleanUpDelayDays, _api.Settings.CleanUpImmediately));
             Assert.Equal("Renamed", _api.StoredTask.TaskName);
             Assert.Equal(ESyncStatus.Synchronized, _client.Data.GetCurrentSyncStatus());
-            Assert.Equal(2, _client.Data.GetDataStateLastSyncResult().NumRowsUpdated); // The Settings page reports both.
+            Assert.Equal(2, _client.Data.GetDataStateLastSyncResult().NumRowsUpdated); // the Settings page reports both
 
             await _client.Sync();
-            Assert.Equal(2, _api.Writes.Count); // Nothing is sent again.
+            Assert.Equal(2, _api.Writes.Count); // nothing is sent again
         }
 
         [Fact]
         public async Task ChangingTheNameSavesItAndTheTaskEditsQueuedWithIt()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeName("New", "Name");
             _client.RenameTask(1, "Renamed");
@@ -55,7 +55,7 @@ namespace TaskFocusUI.Library.Tests
         [Fact]
         public async Task ASecondChangeInTheSameSessionIsSavedToo()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeSettings(x => x.DeleteDelayDays = 60);
             _client.ChangeName("First", "Change");
@@ -72,7 +72,7 @@ namespace TaskFocusUI.Library.Tests
         [Fact]
         public async Task SigningInAgainLoadsTheSavedNameAndSettingsAndTheNextChangeIsSaved()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             _client.ChangeSettings(x => x.DeleteDelayDays = 60);
             _client.ChangeName("New", "Name");
             await _client.Sync();
@@ -93,7 +93,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ChangesSavedOnAnotherDeviceAreShownHereAfterTheNextSyncAndKeptByLaterChanges()
         {
             var other = new Client(_api);
-            await _client.Sync(); // Signing in on both.
+            await _client.Sync(); // signing in on both
             await other.Sync();
 
             other.ChangeSettings(x => x.DeleteDelayDays = 90);
@@ -112,11 +112,11 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(("Elsewhere", "Changed"), (_api.User.FirstName, _api.User.LastName));
         }
 
-        // The later edit wins: another device saved its change after the one made here.
+        // the later edit wins: another device saved its change after the one made here
         [Fact]
         public async Task AChangeSavedOnAnotherDeviceAfterOneMadeHereIsKeptAndShownHere()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeSettings(x => x.DeleteDelayDays = 60);
             _client.ChangeName("Here", "Name");
@@ -132,13 +132,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _client.Data.GetCurrentSyncStatus());
         }
 
-        // The request never reaches the server; signing out and back in sends the change again.
+        // the request never reaches the server; signing out and back in sends the change again
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AChangeWhoseSaveFailsIsSavedAfterSigningInAgainAndKeptByTheNextChange(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.Unreachable;
             await _client.SyncFails();
@@ -155,13 +155,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.True(name ? _api.User.LastName == "Sibling" : _api.Settings.CleanUpDelayDays == 3);
         }
 
-        // The server saves the change but its reply is lost, and another change follows it.
+        // the server saves the change but its reply is lost, and another change follows it
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AChangeMadeAfterASaveWhoseReplyIsLostIsSaved(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.ReplyLost;
             await _client.SyncFails();
@@ -175,13 +175,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(2, Shown(name));
         }
 
-        // Signing out after a failed save keeps the change queued; an edit made before the next sync builds on it.
+        // signing out after a failed save keeps the change queued; an edit made before the next sync builds on it
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AnEditMadeRightAfterSigningInAgainKeepsAChangeWhoseSaveFailed(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.Unreachable;
             await _client.SyncFails();
@@ -195,13 +195,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.True(name ? _api.User.LastName == "Sibling" : _api.Settings.CleanUpDelayDays == 3);
         }
 
-        // Another device saved a change after the one whose save failed here, so that one is shown, and kept.
+        // another device saved a change after the one whose save failed here, so that one is shown, and kept
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AChangeReplacedOnAnotherDeviceWhileItWaitedIsDroppedOnSigningInAgain(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.Unreachable;
             await _client.SyncFails();
@@ -216,14 +216,14 @@ namespace TaskFocusUI.Library.Tests
             Assert.True(name ? _api.User.LastName == "Sibling" : _api.Settings.CleanUpDelayDays == 3);
         }
 
-        // The server's row carries timestamps ahead of this device's clock, from registration or a faster device.
+        // the server's row carries timestamps ahead of this device's clock, from registration or a faster device
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AnEditIsSavedWhenTheRowsTimestampsAreAheadOfThisDevicesClock(bool pulled)
         {
             if (!pulled) _api.SaveElsewhere(deleteDelayDays: 90, firstName: "Elsewhere", minutesAhead: 5);
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             if (pulled)
             {
                 _api.SaveElsewhere(deleteDelayDays: 90, firstName: "Elsewhere", minutesAhead: 5);
@@ -238,11 +238,11 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((60, "Here"), (_api.Settings.DeleteDelayDays, _api.User.FirstName));
         }
 
-        // The pages keep their bound copy when a save changes nothing they show, so typing in a field isn't reset.
+        // the pages keep their bound copy when a save changes nothing they show, so typing in a field isn't reset
         [Fact]
         public async Task SavingKeepsTheCopiesThePagesAreBoundTo()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             var settings = _client.Data.GetDataStateUserSettings();
             var user = _client.Data.GetDataStateCurrentUser();
 
@@ -261,7 +261,7 @@ namespace TaskFocusUI.Library.Tests
         [InlineData(91, 7)]
         public async Task ADelayOutsideOneTo90DaysIsNotSentAndSyncKeepsRunning(int deleteDelayDays, int cleanUpDelayDays)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeSettings(x => { x.DeleteDelayDays = deleteDelayDays; x.CleanUpDelayDays = cleanUpDelayDays; });
             _client.RenameTask(1, "Renamed");
@@ -272,11 +272,11 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _client.Data.GetCurrentSyncStatus());
         }
 
-        // An emptied desktop delay field gives 0; the settings changed after it still save, with the delay as it was.
+        // an emptied desktop delay field gives 0; the settings changed after it still save, with the delay as it was
         [Fact]
         public async Task AnEmptiedDelayFieldDoesNotStopOtherSettingsChangesFromSaving()
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             _client.ChangeSettings(x => x.CleanUpDelayDays = 0);
             _client.ChangeSettings(x => x.CleanUpImmediately = true);
@@ -286,15 +286,15 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((true, 7, 30), (_api.Settings.CleanUpImmediately, _api.Settings.CleanUpDelayDays, _api.Settings.DeleteDelayDays));
         }
 
-        // The row was stamped ahead of this device's clock before it was loaded; the change made here against it, which
-        // failed to save, is still this device's latest and is shown after signing in again.
+        // the row was stamped ahead of this device's clock before it was loaded; the change made here against it, which
+        // failed to save, is still this device's latest and is shown after signing in again
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AChangeWaitingSinceSigningOutIsShownWhenTheRowsTimestampsAreAhead(bool name)
         {
             _api.SaveElsewhere(deleteDelayDays: 90, firstName: "Old", minutesAhead: 5);
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.Unreachable;
             await _client.SyncFails();
@@ -310,13 +310,13 @@ namespace TaskFocusUI.Library.Tests
         private static readonly string[] Names = ["Old", "First", "Second"];
         private static readonly int[] Delays = [30, 60, 45];
 
-        // The row loaded on signing in again is a different one from the row the waiting change was made to.
+        // the row loaded on signing in again is a different one from the row the waiting change was made to
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AWaitingChangeIsDroppedWhenTheRowLoadedOnSigningInIsADifferentOne(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
             Change(name, 1);
             _api.FailNextSave = Failure.Unreachable;
             await _client.SyncFails();
@@ -330,13 +330,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.DoesNotContain(name ? "PUT name" : "PUT settings", _api.Writes);
         }
 
-        // A second change, made while the first is being saved, is saved by the next sync.
+        // a second change, made while the first is being saved, is saved by the next sync
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AChangeMadeWhileTheLastOneIsBeingSavedIsSavedByTheNextSync(bool name)
         {
-            await _client.Sync(); // Signing in.
+            await _client.Sync(); // signing in
 
             Change(name, 1);
             _api.WhileSaving = () => Change(name, 2);
@@ -400,14 +400,14 @@ namespace TaskFocusUI.Library.Tests
 
             public async Task SyncFails() => Assert.False(await _sync.TrySync());
 
-            // As the Logout page does once its sync has run (or failed), then signing in again.
+            // as the Logout page does once its sync has run (or failed), then signing in again
             public async Task SignOutAndIn()
             {
                 Data.ResetDataStateOnLogout();
                 await Sync();
             }
 
-            // As the settings page does: it edits the working copy, and each change saves it.
+            // as the settings page does: it edits the working copy, and each change saves it
             public void ChangeSettings(Action<UserSettingsDisplayModel> change)
             {
                 var settings = Data.GetDataStateUserSettings()!;
@@ -430,7 +430,7 @@ namespace TaskFocusUI.Library.Tests
             }
         }
 
-        // Stores what the API stores: the edited fields and both timestamps from the request.
+        // stores what the API stores: the edited fields and both timestamps from the request
         private sealed class AccountApi : HttpMessageHandler, IAPIHelper
         {
             private const string UserId = "test-user";
@@ -443,11 +443,11 @@ namespace TaskFocusUI.Library.Tests
             public Failure FailNextSave { get; set; }
             public Action? WhileSaving { get; set; } // runs once a save is stored, before its reply arrives
             public UserModel User { get; } = new() { Id = UserId, Email = "user@example.invalid", FirstName = "Old", LastName = "Name", ServerLastUpdated = Registered, ClientLastUpdated = Registered };
-            public UserSettingsModel Settings { get; } = new() { Id = UserId.PadRight(128), ServerLastUpdated = Registered, ClientLastUpdated = Registered }; // A fixed-width column.
+            public UserSettingsModel Settings { get; } = new() { Id = UserId.PadRight(128), ServerLastUpdated = Registered, ClientLastUpdated = Registered }; // a fixed-width column
             public TaskModel StoredTask { get; private set; } = new() { Id = 1, UserId = UserId, TaskName = "Task", InboxIndex = 0, ServerLastUpdated = Registered, ClientLastUpdated = Registered };
 
-            // Another device saves a change a moment after this one's (stamped by its clock, which may be ahead).
-            // From now on, the server returns a different row, with its own values.
+            // another device saves a change a moment after this one's (stamped by its clock, which may be ahead).
+            // from now on, the server returns a different row, with its own values.
             public void ServeAnotherRow(string id, string firstName, int deleteDelayDays)
             {
                 (User.Id, User.FirstName, Settings.Id, Settings.DeleteDelayDays) = (id, firstName, id.PadRight(128), deleteDelayDays);

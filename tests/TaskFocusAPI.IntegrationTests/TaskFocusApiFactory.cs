@@ -23,7 +23,7 @@ namespace TaskFocusAPI.IntegrationTests
 
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            // Program reads DefaultConnection before building the host.
+            // Program reads DefaultConnection before building the host
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {

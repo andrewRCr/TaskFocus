@@ -28,7 +28,7 @@ namespace TaskFocusAPI
                 {
                     options.SignIn.RequireConfirmedAccount = true;
                     options.SignIn.RequireConfirmedEmail = true;
-                    options.Stores.MaxLengthForKeys = 128; // Match the existing Identity schema.
+                    options.Stores.MaxLengthForKeys = 128; // match the existing Identity schema
                 })
                 .AddEntityFrameworkStores<ApplicationDbContext>()
                 .AddDefaultTokenProviders();
@@ -103,7 +103,7 @@ namespace TaskFocusAPI
 
             var app = builder.Build();
 
-            // Validate and bind the URL before requests can generate account links.
+            // validate and bind the URL before requests can generate account links
             _ = app.Services.GetRequiredKeyedService<string>("AppUrl");
 
             // configure the HTTP request pipeline
@@ -131,7 +131,7 @@ namespace TaskFocusAPI
             app.UseSwagger();
             app.UseSwaggerUI(x =>
             {
-                x.RoutePrefix = ""; // launch directly into swagger
+                x.RoutePrefix = ""; // launch directly into Swagger
                 x.SwaggerEndpoint("/swagger/v1/swagger.json", "TaskFocus API v1");
             });
 

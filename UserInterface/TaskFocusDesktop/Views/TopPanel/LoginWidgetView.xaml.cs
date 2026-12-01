@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.TopPanel
 {
     /// <summary>
-    /// Interaction logic for LoginWidgetView.xaml
+    /// interaction logic for LoginWidgetView.xaml
     /// </summary>
     public partial class LoginWidgetView : UserControl
     {

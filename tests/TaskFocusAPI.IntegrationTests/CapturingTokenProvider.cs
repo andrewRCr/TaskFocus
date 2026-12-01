@@ -18,7 +18,7 @@ namespace TaskFocusAPI.IntegrationTests
 
         public override async Task<string> GenerateAsync(string purpose, UserManager<IdentityUser> manager, IdentityUser user)
         {
-            // Guarantee reserved characters while retaining normal Identity validation of the protected token.
+            // guarantee reserved characters while retaining normal Identity validation of the protected token
             string token = Prefix + await base.GenerateAsync(purpose, manager, user);
             GeneratedTokens[user.Email!] = token;
             return token;

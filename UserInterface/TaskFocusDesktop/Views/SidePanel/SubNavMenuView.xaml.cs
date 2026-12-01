@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views.SidePanel
 {
     /// <summary>
-    /// Interaction logic for SubNavMenuView.xaml
+    /// interaction logic for SubNavMenuView.xaml
     /// </summary>
     public partial class SubNavMenuView : UserControl
     {

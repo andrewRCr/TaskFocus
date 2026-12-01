@@ -68,7 +68,7 @@ namespace TaskFocusUI.Library.API
             var status = response.StatusCode;
             bool rejected = (int)status is >= 400 and < 500;
 
-            // Server failures may contain diagnostics. Only read user-facing rejection details.
+            // server failures may contain diagnostics. only read user-facing rejection details.
             var message = rejected ? await ReadRejectionMessage(response.Content) : null;
             return message ?? (status switch
             {
@@ -129,7 +129,7 @@ namespace TaskFocusUI.Library.API
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or System.IO.IOException or HttpRequestException)
             {
-                // Empty, non-JSON, invalid-text and interrupted responses use the fallback for their status.
+                // empty, non-JSON, invalid-text and interrupted responses use the fallback for their status
             }
 
             return null;

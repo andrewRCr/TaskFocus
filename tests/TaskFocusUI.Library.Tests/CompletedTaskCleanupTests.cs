@@ -42,7 +42,7 @@ namespace TaskFocusUI.Library.Tests
 
         private async Task SyncFails() => Assert.False(await _sync.TrySync());
 
-        // As the Logout page does once its sync has run (or failed), then signing in again.
+        // as the Logout page does once its sync has run (or failed), then signing in again
         private async Task SignOutAndIn()
         {
             _data.ResetDataStateOnLogout();
@@ -63,7 +63,7 @@ namespace TaskFocusUI.Library.Tests
             _data.UpdateTaskData(task);
         }
 
-        // Time passes: the task was completed that many days ago, on the server and here.
+        // time passes: the task was completed that many days ago, on the server and here
         private void Age(int id, int days)
         {
             var completed = DateTime.UtcNow.AddDays(-days);
@@ -74,7 +74,7 @@ namespace TaskFocusUI.Library.Tests
 
         private IEnumerable<string> Deletes => _api.Writes.Where(x => x.StartsWith("DELETE"));
 
-        // The settings delete a completed task after 30 days and clean it up after 7.
+        // the settings delete a completed task after 30 days and clean it up after 7
         [Theory]
         [InlineData(1)] // only expired tasks, so the last row is also removed
         [InlineData(2)]
@@ -86,9 +86,9 @@ namespace TaskFocusUI.Library.Tests
             _api.Add(12, daysSinceCompleted: 1);
             int[] expiredIds = [.. Enumerable.Range(1, expired)];
 
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
-            Assert.Equal(1, _api.Loads); // The first attempt succeeded.
+            Assert.Equal(1, _api.Loads); // the first attempt succeeded
             Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
             Assert.Equal([.. expiredIds, 10, 11, 12], _data.GetDataStateTasks()!.Select(x => x.Id!.Value));
             Assert.DoesNotContain(_state.GetChangedTaskData(), x => x.Deleted.HasValue);
@@ -96,7 +96,7 @@ namespace TaskFocusUI.Library.Tests
 
             await Sync();
 
-            Assert.Equal(["PUT 11", .. expiredIds.Select(id => $"DELETE {id}")], _api.Writes); // Only task 11 is due to be cleaned up.
+            Assert.Equal(["PUT 11", .. expiredIds.Select(id => $"DELETE {id}")], _api.Writes); // only task 11 is due to be cleaned up
             Assert.Equal([10, 11, 12], _api.Tasks.Select(x => x.Id!.Value));
             Assert.Equal([10, 11, 12], _data.GetDataStateTasks()!.Select(x => x.Id!.Value));
             Assert.True(_api.Tasks.Single(x => x.Id == 11).CleanedUp);
@@ -110,7 +110,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 1);
             _api.Add(2, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             Age(1, 40);
             await Sync();
@@ -121,7 +121,7 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
         }
 
-        // The delay counts whole days in UTC: a task is deleted once more than the delay has passed, in any time zone.
+        // the delay counts whole days in UTC: a task is deleted once more than the delay has passed, in any time zone
         [Fact]
         public async Task ATaskIsDeletedOnlyAfterMoreThanTheDelayInEveryTimeZone()
         {
@@ -129,7 +129,7 @@ namespace TaskFocusUI.Library.Tests
             _api.Add(2, hoursSinceCompleted: 31 * 24 + 1);
             _api.Add(3, daysSinceCompleted: null);
 
-            await Sync(); // Signing in.
+            await Sync(); // signing in
             await Sync();
 
             Assert.Equal(["DELETE 2"], Deletes);
@@ -140,7 +140,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ALongerDelaySetRightAfterSigningInKeepsATaskPastTheOldOne()
         {
             _api.Add(1, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             ChangeSettings(x => x.DeleteDelayDays = 90);
             await Sync();
@@ -155,7 +155,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ALongerDelaySavedOnAnotherDeviceKeepsATaskPastTheOldOne()
         {
             _api.Add(1, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _api.SaveSettingsElsewhere(x => x.DeleteDelayDays = 90);
             await Sync();
@@ -171,7 +171,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 5);
             _api.Add(2, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             ChangeSettings(x => x.DeleteDelayDays = 1);
             await Sync();
@@ -180,14 +180,14 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal([2], _api.Tasks.Select(x => x.Id!.Value));
         }
 
-        // Another device saved its settings after these were changed here, so the server keeps them.
+        // another device saved its settings after these were changed here, so the server keeps them
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task ShorterDelaysThatLoseToALaterChangeElsewhereDeleteAndCleanUpNothing(bool deleteDelay)
         {
             _api.Add(1, daysSinceCompleted: 5);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             if (deleteDelay) ChangeSettings(x => x.DeleteDelayDays = 1);
             else ChangeSettings(x => x.CleanUpImmediately = true);
@@ -200,14 +200,14 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((90, 14, false), (_data.GetDataStateUserSettings()!.DeleteDelayDays, _data.GetDataStateUserSettings()!.CleanUpDelayDays, _data.GetDataStateUserSettings()!.CleanUpImmediately));
         }
 
-        // As an emptied desktop field gives; that 0 is never saved, and the page's copy keeps it until it is replaced.
+        // as an emptied desktop field gives; that 0 is never saved, and the page's copy keeps it until it is replaced
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
         public async Task AnEmptiedDelayFieldDeletesAndCleansUpNothing(bool deleteDelay)
         {
             _api.Add(1, daysSinceCompleted: 2);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             if (deleteDelay) ChangeSettings(x => x.DeleteDelayDays = 0);
             else ChangeSettings(x => x.CleanUpDelayDays = 0);
@@ -218,13 +218,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(_api.Tasks.Single().CleanedUp);
         }
 
-        // Another device reopened the task, but its clock is behind, so the change is stamped before this device's last
-        // sync and isn't pulled; this device still holds the task as completed long ago.
+        // another device reopened the task, but its clock is behind, so the change is stamped before this device's last
+        // sync and isn't pulled; this device still holds the task as completed long ago
         [Fact]
         public async Task ATaskReopenedOnAnotherDeviceIsNotDeletedWhenItsChangeIsNotPulled()
         {
             _api.Add(1, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             var row = _api.Tasks.Single();
             (row.Completed, row.DateCompleted, row.ServerLastUpdated) = (false, null, DateTimeOffset.Now.AddHours(-1));
@@ -238,7 +238,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ATaskCompletedAgainIsKeptForTheWholeDelayFromThen()
         {
             _api.Add(1, daysSinceCompleted: 30);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
             Edit(1, x => x.Completed = false);
             await Sync();
 
@@ -256,7 +256,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 40, cleanedUp: true);
 
-            await Sync(); // Signing in.
+            await Sync(); // signing in
             await Sync();
 
             Assert.Equal(["DELETE 1"], _api.Writes);
@@ -264,14 +264,14 @@ namespace TaskFocusUI.Library.Tests
             Assert.Empty(_data.GetDataStateTasks()!);
         }
 
-        // The reopen's save fails; after signing in again, the loaded row still shows the task completed.
+        // the reopen's save fails; after signing in again, the loaded row still shows the task completed
         [Fact]
         public async Task AReopenedTaskIsNotDeletedWhenItsSaveFailsAndItIsSentAfterSigningInAgain()
         {
             _api.Settings.DeleteDelayDays = 90;
             _api.Add(1, daysSinceCompleted: 40);
             _api.Add(2, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             Edit(1, x => x.Completed = false);
             ChangeSettings(x => x.DeleteDelayDays = 30);
@@ -287,12 +287,12 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(_api.Tasks.Single(x => x.Id == 1).Completed);
         }
 
-        // Deleting an expired task fails once; nothing about it is queued, so other changes are sent once.
+        // deleting an expired task fails once; nothing about it is queued, so other changes are sent once
         [Fact]
         public async Task AFailedDeleteIsTriedAgainLaterAndOtherChangesAreSentOnce()
         {
             _api.Add(1, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _data.AddTask(new TaskDisplayModel { TaskName = "New" });
             _api.FailNext = "DELETE 1";
@@ -309,7 +309,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 40);
             _api.Add(2, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _api.OnDelete = () => Edit(2, x => x.TaskName = "Renamed");
             await Sync();
@@ -323,7 +323,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ADelayShortenedDuringASyncDeletesOnlyOnceItIsSaved()
         {
             _api.Add(1, daysSinceCompleted: 5);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _api.OnPull = () => ChangeSettings(x => x.DeleteDelayDays = 1);
             await Sync();
@@ -333,12 +333,12 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(["PUT settings", "DELETE 1"], _api.Writes);
         }
 
-        // Renaming an expired task during a sync: the rename is sent, and the task is deleted after it.
+        // renaming an expired task during a sync: the rename is sent, and the task is deleted after it
         [Fact]
         public async Task AnExpiredTaskEditedDuringASyncIsDeletedAfterTheEditIsSent()
         {
             _api.Add(1, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _api.OnPull = () => Edit(1, x => x.TaskName = "Renamed");
             await Sync();
@@ -348,12 +348,12 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
         }
 
-        // After signing in again, the loaded row still shows the task completed (and in Today, as older versions left it).
+        // after signing in again, the loaded row still shows the task completed (and in Today, as older versions left it)
         [Fact]
         public async Task AReopenWaitingToBeSentIsNotUndoneByCleaningUpAfterSigningInAgain()
         {
             _api.Add(1, daysSinceCompleted: 10, todayIndex: 0);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             Edit(1, x => x.Completed = false);
             _api.FailNext = "PUT 1";
@@ -367,7 +367,7 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(saved.CleanedUp);
         }
 
-        // While the first expired task is being deleted, the second is reopened or the delay is raised; that is sent first.
+        // while the first expired task is being deleted, the second is reopened or the delay is raised; that is sent first
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -375,7 +375,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 40);
             _api.Add(2, daysSinceCompleted: 40);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             _api.OnDelete = () =>
             {
@@ -389,9 +389,9 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal([2], _api.Tasks.Select(x => x.Id!.Value));
         }
 
-        // The server deleted the task but the reply was lost, or the request failed and it didn't: either way the task
+        // the server deleted the task but the reply was lost, or the request failed and it didn't: either way the task
         // leaves the page at once, so it can't be edited, other changes are saved, and one still on the server is deleted
-        // after the next sign-in.
+        // after the next sign-in
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
@@ -399,7 +399,7 @@ namespace TaskFocusUI.Library.Tests
         {
             _api.Add(1, daysSinceCompleted: 40);
             _api.Add(2, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             if (replyLost) _api.LoseNextReply = "DELETE 1";
             else _api.FailNext = "DELETE 1";
@@ -415,14 +415,14 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(["Renamed"], _data.GetDataStateTasks()!.Select(x => x.TaskName));
         }
 
-        // A page keeps the list from its last refresh; it is refreshed before each delete is sent.
+        // a page keeps the list from its last refresh; it is refreshed before each delete is sent
         [Fact]
         public async Task ThePageIsRefreshedBeforeEachExpiredTaskIsDeleted()
         {
             _api.Add(1, daysSinceCompleted: 40);
             _api.Add(2, daysSinceCompleted: 40);
             _api.Add(3, daysSinceCompleted: null);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             int[] page = [];
             _state.DataStateChanged += (name, _) =>
@@ -440,7 +440,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ADelayRaisedWhileAShorterOneIsBeingSavedKeepsTheTask()
         {
             _api.Add(1, daysSinceCompleted: 5);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             ChangeSettings(x => x.DeleteDelayDays = 1);
             _api.OnSaveSettings = () => ChangeSettings(x => x.DeleteDelayDays = 90);
@@ -454,19 +454,19 @@ namespace TaskFocusUI.Library.Tests
             Assert.Single(_api.Tasks);
         }
 
-        // A task due tomorrow is checked off, the save fails, and the next sign-in is on the day it is due.
+        // a task due tomorrow is checked off, the save fails, and the next sign-in is on the day it is due
         [Fact]
         public async Task ACompletionWaitingToBeSentIsKeptWhenItsTaskBecomesDue()
         {
             _api.Add(1, daysSinceCompleted: null);
             _api.Tasks.Single().DueDate = DateTime.Today.AddDays(1);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             Edit(1, x => x.Completed = true);
             _api.FailNext = "PUT 1";
             await SyncFails();
 
-            _api.Tasks.Single().DueDate = DateTime.Today; // The day it is due.
+            _api.Tasks.Single().DueDate = DateTime.Today; // the day it is due
             await SignOutAndIn();
             await Sync();
 
@@ -478,7 +478,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task ChoosingToCleanUpImmediatelyCleansUpWithTheSyncThatSavesIt()
         {
             _api.Add(1, daysSinceCompleted: 2);
-            await Sync(); // Signing in.
+            await Sync(); // signing in
 
             ChangeSettings(x => x.CleanUpImmediately = true);
             await Sync();
@@ -512,14 +512,14 @@ namespace TaskFocusUI.Library.Tests
             public Action? OnPull { get; set; } // runs while a sync is pulling the tasks
             private int _nextId = 100;
 
-            // Another device saves settings a moment after this one's change.
+            // another device saves settings a moment after this one's change
             public void SaveSettingsElsewhere(Action<UserSettingsModel> change)
             {
                 change(Settings);
                 Settings.ClientLastUpdated = Settings.ServerLastUpdated = DateTimeOffset.Now.AddSeconds(1);
             }
 
-            // The server stamps completions in UTC.
+            // the server stamps completions in UTC
             public void Add(int id, int? daysSinceCompleted = null, int? hoursSinceCompleted = null, bool cleanedUp = false, int? todayIndex = null)
             {
                 int? hours = hoursSinceCompleted ?? daysSinceCompleted * 24;
@@ -586,7 +586,7 @@ namespace TaskFocusUI.Library.Tests
                         Writes.Add(write);
                         if (request.Method == HttpMethod.Put)
                         {
-                            // As the API does: it records completion itself, and reopening clears it and the clean-up.
+                            // as the API does: it records completion itself, and reopening clears it and the clean-up
                             var stored = Tasks[index];
                             sent.DateCompleted = !sent.Completed ? null : stored.Completed ? stored.DateCompleted : DateTime.UtcNow;
                             if (!sent.Completed) sent.CleanedUp = false;
@@ -597,7 +597,7 @@ namespace TaskFocusUI.Library.Tests
                             OnEveryDelete?.Invoke();
                             OnDelete?.Invoke();
                             OnDelete = null;
-                            if (index >= 0) Tasks.RemoveAt(index); // The API answers OK when the task is already gone.
+                            if (index >= 0) Tasks.RemoveAt(index); // the API answers OK when the task is already gone
                         }
                         if (LoseNextReply == write) { LoseNextReply = null; throw new HttpRequestException("reply lost"); }
                         return new HttpResponseMessage(HttpStatusCode.OK);

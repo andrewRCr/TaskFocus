@@ -489,7 +489,7 @@
 
             <StackPanel Orientation="Horizontal">
 
-                <!--task Name value-->
+                <!--task name value-->
                 <TextBox Text="{Binding NewTask.TaskName}"
                          Margin="15 5 15 5"    
                          Style="{StaticResource taskTextInputStyle}" />

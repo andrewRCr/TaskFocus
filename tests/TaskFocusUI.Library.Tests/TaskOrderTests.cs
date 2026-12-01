@@ -11,7 +11,7 @@ using TaskFocusUI.Library.Models;
 
 namespace TaskFocusUI.Library.Tests
 {
-    // Positions only order a list, so removing a task must leave the others' positions, and the server's, as they were.
+    // positions only order a list, so removing a task must leave the others' positions, and the server's, as they were
     public sealed class TaskOrderTests : IDisposable
     {
         private readonly OrderApi _api = new();
@@ -102,7 +102,7 @@ namespace TaskFocusUI.Library.Tests
             int? position = Ordered("Today").Single(x => x.TaskName == "New").TodayIndex;
             await SyncAsync();
 
-            if (DateTime.Now.Date != today) return; // Midnight passed during the test.
+            if (DateTime.Now.Date != today) return; // midnight passed during the test
             Assert.Equal(["1", "2", "New"], order);
             Assert.Equal((5, 5), (position, _api.Task(100).TodayIndex));
         }
@@ -124,7 +124,7 @@ namespace TaskFocusUI.Library.Tests
         public async Task MovingATaskToAnotherProjectPutsItLastAndLeavesTheRest()
         {
             SeedFour("Project");
-            _api.Add(5, projectId: 8, projectIndex: 4); // Project 8 has one task, after a gap.
+            _api.Add(5, projectId: 8, projectIndex: 4); // project 8 has one task, after a gap
             await SignInAsync();
 
             Working(1).ProjectName = "Project 8";
@@ -184,7 +184,7 @@ namespace TaskFocusUI.Library.Tests
             await SignInAsync();
             await SyncAsync();
 
-            if (DateTime.Now.Date != today) return; // Midnight passed during the test.
+            if (DateTime.Now.Date != today) return; // midnight passed during the test
             Assert.Equal(["PUT 1"], _api.Writes);
             Assert.Equal(daysAgo == 8, _api.Task(1).CleanedUp);
             Assert.Null(_api.Task(1).TodayIndex);
@@ -228,7 +228,7 @@ namespace TaskFocusUI.Library.Tests
             await SignInAsync();
             await SyncAsync();
 
-            if (DateTime.Now.Date != today) return; // Midnight passed during the test.
+            if (DateTime.Now.Date != today) return; // midnight passed during the test
             Assert.Equal((3, 4), (_api.Task(1).TodayIndex, _api.Task(2).TodayIndex));
         }
 

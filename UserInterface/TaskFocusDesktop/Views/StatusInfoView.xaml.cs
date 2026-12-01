@@ -16,7 +16,7 @@ using System.Windows.Shapes;
 namespace TaskFocusDesktop.Views
 {
     /// <summary>
-    /// Interaction logic for StatusInfoView.xaml
+    /// interaction logic for StatusInfoView.xaml
     /// </summary>
     public partial class StatusInfoView : UserControl
     {

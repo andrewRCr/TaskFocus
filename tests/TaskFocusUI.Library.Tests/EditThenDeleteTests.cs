@@ -110,8 +110,8 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(await _sync.TrySync());
 
             _data.ResetDataStateOnLogout();
-            Assert.True(await _sync.TrySync()); // Signing in reloads the server lists.
-            Assert.True(await _sync.TrySync()); // Retry the pending changes.
+            Assert.True(await _sync.TrySync()); // signing in reloads the server lists
+            Assert.True(await _sync.TrySync()); // retry the pending changes
 
             Assert.Equal(["DELETE task 1", "DELETE task 1", "PUT task 2"], _api.Writes);
             Assert.Equal("Renamed", Assert.Single(_api.Tasks).TaskName);
@@ -167,7 +167,7 @@ namespace TaskFocusUI.Library.Tests
         private async Task SyncOnceAsync()
         {
             Assert.True(await _sync.TrySync());
-            Assert.Equal(1, _api.Pulls); // No failed attempt was retried.
+            Assert.Equal(1, _api.Pulls); // no failed attempt was retried
             AssertNothingPending();
         }
 
@@ -229,7 +229,7 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((updated, deleted), (result.NumRowsUpdated, result.NumRowsDeleted));
         }
 
-        // Two rows of each kind, last changed before the sync under test.
+        // two rows of each kind, last changed before the sync under test
         private sealed class ItemApi : HttpMessageHandler, IAPIHelper
         {
             private const string UserId = "test-user";
@@ -294,11 +294,11 @@ namespace TaskFocusUI.Library.Tests
                 }
 
                 var sent = (await request.Content!.ReadFromJsonAsync<T>(cancellationToken))!;
-                if (sent is TaskModel task) task.Deleted = null; // The server doesn't store it.
+                if (sent is TaskModel task) task.Deleted = null; // the server doesn't store it
                 int index = rows.FindIndex(x => id(x) == id(sent));
                 Writes.Add($"{request.Method} {kind} {id(sent)}");
                 if (request.Method == HttpMethod.Put) rows[index] = sent;
-                else if (request.Method == HttpMethod.Delete) rows.RemoveAll(x => id(x) == id(sent)); // A missing row is accepted.
+                else if (request.Method == HttpMethod.Delete) rows.RemoveAll(x => id(x) == id(sent)); // a missing row is accepted
                 else throw new InvalidOperationException($"Unexpected request {request.Method} {request.RequestUri}");
 
                 if (request.Method == HttpMethod.Put)
