@@ -216,7 +216,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 pushResult = _dataHelper.CombineSyncResults(pushResult, clientTaskResult);
             }
             _dataState.GetChangedTaskData().Clear();
-            _dataState.SetTempTaskId(0);
 
             // project data
             foreach (var clientProject in _dataState.GetChangedProjectData())
@@ -225,7 +224,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 pushResult = _dataHelper.CombineSyncResults(pushResult, clientProjectResult);
             }
             _dataState.GetChangedProjectData().Clear();
-            _dataState.SetTempProjectId(0);
 
             // context data
             var changedContexts = _dataState.GetChangedContextData();
@@ -396,26 +394,12 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 {
                     case ESyncableDataType.Task:
 
-                        TaskModel insertedTask = await _taskEndpoint.AddTask(_mapper.Map<TaskModel>(
-                            (TaskDisplayModel)data), _dataState.GetCurrentUser()!.Id);
-                        _pushedTaskData.Add(_mapper.Map<TaskModel>((TaskDisplayModel)data));
-
-                        int taskIndex = _dataState.GetTasks()!.FindIndex(x => x.TempLocalId == data.TempLocalId);
-                        _dataState.GetTasks()![taskIndex].Id = insertedTask.Id; // update with new server-granted id
-                        _dataState.GetTasks()![taskIndex].TempLocalId = null; //
-
+                        await PushNewTask((TaskDisplayModel)data);
                         break;
 
                     case ESyncableDataType.Project:
 
-                        ProjectModel insertedProject = await _projectEndpoint.AddProject(
-                            _mapper.Map<ProjectModel>((ProjectDisplayModel)data), _dataState.GetCurrentUser()!.Id);
-                        _pushedProjectData.Add(_mapper.Map<ProjectModel>((ProjectDisplayModel)data));
-
-                        int projectIndex = _dataState.GetProjects()!.FindIndex(x => x.TempLocalId == data.TempLocalId);
-                        _dataState.GetProjects()![projectIndex].Id = insertedProject.Id; // update with new server-granted id
-                        _dataState.GetProjects()![projectIndex].TempLocalId = null; //
-
+                        await PushNewProject((ProjectDisplayModel)data);
                         break;
 
                     case ESyncableDataType.Context:
@@ -439,15 +423,15 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                     case ESyncableDataType.Project:
 
-                        ProjectModel serverProject = await _projectEndpoint.GetProjectById((int)data.Id);
-                        await _projectEndpoint.DeleteProject(serverProject);
+                        ProjectModel? serverProject = await _projectEndpoint.GetProjectById((int)data.Id);
+                        if (serverProject != null) await _projectEndpoint.DeleteProject(serverProject);
                         
                         break;
 
                     case ESyncableDataType.Context:
 
-                        ContextModel serverContext = await _contextEndpoint.GetContextById((int) data.Id);
-                        await _contextEndpoint.DeleteContext(serverContext);
+                        ContextModel? serverContext = await _contextEndpoint.GetContextById((int) data.Id);
+                        if (serverContext != null) await _contextEndpoint.DeleteContext(serverContext);
 
                         break;
                 }
@@ -537,6 +521,52 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
 
             return result;
+        }
+
+        private async Task PushNewTask(TaskDisplayModel queued)
+        {
+            TaskModel acknowledged = await _taskEndpoint.AddTask(
+                _mapper.Map<TaskModel>(queued), _dataState.GetCurrentUser()!.Id);
+            var tempId = queued.TempLocalId;
+            var saved = _dataState.GetTasks()!.Find(x => x.TempLocalId == tempId)!;
+            var working = _dataState.GetWorkingTasks()!.Find(x => x.TempLocalId == tempId);
+
+            AcknowledgeNewTask(saved, acknowledged);
+            if (working != null) AcknowledgeNewTask(working, acknowledged);
+            AcknowledgeNewTask(queued, acknowledged);
+        }
+
+        private static void AcknowledgeNewTask(TaskDisplayModel task, TaskModel acknowledged)
+        {
+            task.Id = acknowledged.Id;
+            task.TempLocalId = null;
+            task.UserId = acknowledged.UserId;
+            task.DateCompleted = acknowledged.DateCompleted;
+            task.ServerLastUpdated = acknowledged.ServerLastUpdated;
+            task.ClientLastUpdated = acknowledged.ClientLastUpdated;
+        }
+
+        private async Task PushNewProject(ProjectDisplayModel queued)
+        {
+            ProjectModel acknowledged = await _projectEndpoint.AddProject(
+                _mapper.Map<ProjectModel>(queued), _dataState.GetCurrentUser()!.Id);
+            var tempId = queued.TempLocalId;
+            var saved = _dataState.GetProjects()!.Find(x => x.TempLocalId == tempId)!;
+            var working = _dataState.GetWorkingProjects()!.Find(x => x.TempLocalId == tempId);
+
+            AcknowledgeNewProject(saved, acknowledged);
+            if (working != null) AcknowledgeNewProject(working, acknowledged);
+            AcknowledgeNewProject(queued, acknowledged);
+        }
+
+        private static void AcknowledgeNewProject(ProjectDisplayModel project, ProjectModel acknowledged)
+        {
+            project.Id = acknowledged.Id;
+            project.TempLocalId = null;
+            project.UserId = acknowledged.UserId;
+            project.DateCompleted = acknowledged.DateCompleted;
+            project.ServerLastUpdated = acknowledged.ServerLastUpdated;
+            project.ClientLastUpdated = acknowledged.ClientLastUpdated;
         }
 
         private async Task PushNewContext(ContextDisplayModel queued)
@@ -729,7 +759,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 case ESyncableDataType.Task:
 
-                    // do not pull if we just pushed the change
+                    // skip rows this sync just updated; creates aren't recorded, so the server's stored values are read back
                     var pushedServerTask = _pushedTaskData.Where(x => x.Id == data.Id);
                     if (pushedServerTask.Any()) return result;
 
@@ -739,6 +769,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                     if (clientTask == null) // insert
                     {
+                        if (_dataState.GetChangedTaskData().Exists(x => x.Id == data.Id && x.Deleted.HasValue)) return result;
                         _dataState.GetTasks()!.Add(displayServerTask.Clone());
                         result.NumRowsInserted++;
                     }
@@ -753,7 +784,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                 case ESyncableDataType.Project:
 
-                    // do not pull if we just pushed the change
+                    // skip rows this sync just updated; creates aren't recorded, so the server's stored values are read back
                     var pushedServerProject = _pushedProjectData.Where(x => x.Id == data.Id);
                     if (pushedServerProject.Any()) return result; 
 
@@ -763,6 +794,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                     if (clientProject == null) // insert
                     {
+                        if (_dataState.GetChangedProjectData().Exists(x => x.Id == data.Id && x.Deleted.HasValue)) return result;
                         _dataState.GetProjects()!.Add(displayServerProject.Clone());
                         result.NumRowsInserted++;
                     }
@@ -804,6 +836,27 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             return result;
         }
 
+        private static bool IsLiveCreate(ISyncableData queued, int tempId) =>
+            queued.Id == null && queued.TempLocalId == tempId && !queued.Deleted.HasValue;
+
+        private void ShiftProjectsAfterRemoteDeletion(ProjectDisplayModel removed, List<ProjectDisplayModel> projects)
+        {
+            var shiftedCreates = projects.Where(project =>
+                project.Id == null && project.TempLocalId.HasValue && project.OrderIndex > removed.OrderIndex).ToList();
+            _dataService.ShiftCollectionOrderIndices(removed, projects);
+
+            foreach (var project in shiftedCreates)
+            {
+                int tempId = project.TempLocalId!.Value;
+                var queued = _dataState.GetChangedProjectData().Find(x => IsLiveCreate(x, tempId));
+                if (queued == null) continue;
+
+                queued.OrderIndex = project.OrderIndex;
+                var working = _dataState.GetWorkingProjects()!.Find(x => x.Id == null && x.TempLocalId == tempId);
+                if (working != null) working.OrderIndex = project.OrderIndex;
+            }
+        }
+
         // handles local deletions based on remote data type
         private async Task<DataSyncResult> PullServerDataDeletions(ESyncableDataType dataType)
         {
@@ -817,8 +870,10 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                     foreach (var clientDisplayTask in _dataState.GetTasks()!.ToList())
                     {
-                        TaskModel? serverTask = serverTasks.Find(x => x.Id == clientDisplayTask.Id);
-                        if (serverTask == null) // not found on server? delete locally
+                        bool keep = clientDisplayTask.Id == null
+                            ? clientDisplayTask.TempLocalId is int tempId && _dataState.GetChangedTaskData().Exists(x => IsLiveCreate(x, tempId))
+                            : serverTasks.Exists(x => x.Id == clientDisplayTask.Id);
+                        if (!keep)
                         {
                             _dataState.GetTasks()!.Remove(clientDisplayTask);
                             pullDeletionsResult.NumRowsDeleted++;
@@ -830,15 +885,17 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 case ESyncableDataType.Project:
 
                     List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
+                    var clientProjects = _dataState.GetProjects()!;
 
-                    foreach (var clientDisplayProject in _dataState.GetProjects()!.ToList())
+                    foreach (var clientDisplayProject in clientProjects.ToList())
                     {
-                        ProjectModel? serverProject = serverProjects.Find(x => x.Id == clientDisplayProject.Id);
-                        if (serverProject == null) // not found on server? delete locally
+                        bool keep = clientDisplayProject.Id == null
+                            ? clientDisplayProject.TempLocalId is int tempId && _dataState.GetChangedProjectData().Exists(x => IsLiveCreate(x, tempId))
+                            : serverProjects.Exists(x => x.Id == clientDisplayProject.Id);
+                        if (!keep)
                         {
-                            // ensure other projects have updated OrderIndex values
-                            _dataService.ShiftCollectionOrderIndices(clientDisplayProject, _dataState.GetProjects()!);
-                            _dataState.GetProjects()!.Remove(clientDisplayProject);
+                            ShiftProjectsAfterRemoteDeletion(clientDisplayProject, clientProjects);
+                            clientProjects.Remove(clientDisplayProject);
                             pullDeletionsResult.NumRowsDeleted++;
                         }
                     }

@@ -171,8 +171,9 @@ Style="background-color: #27272f">
     {
         if (target.Id is int id) return items?.Find(item => item.Id == id);
         if (items == null || target.TempLocalId is not int tempId) return null;
+        if (target is ProjectDisplayModel) return items.Find(item => item.Id == null && item.TempLocalId == tempId);
 
-        // Pending IDs can collide, and the data service also uses them to find the queued copy.
+        // context temporary IDs can be reused after a push
         var pending = items.Find(item => ReferenceEquals(item, target));
         return items.Exists(item => !ReferenceEquals(item, target) && item.Id == null && item.TempLocalId == tempId)
             ? null
