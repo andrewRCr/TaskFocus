@@ -132,11 +132,10 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(ESyncStatus.Synchronized, _client.Data.GetCurrentSyncStatus());
         }
 
-        // the request never reaches the server; signing out and back in sends the change again
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public async Task AChangeWhoseSaveFailsIsSavedAfterSigningInAgainAndKeptByTheNextChange(bool name)
+        public async Task AChangeSavedAtSignOutIsKeptByTheNextChange(bool name)
         {
             await _client.Sync(); // signing in
             Change(name, 1);
@@ -175,11 +174,10 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(2, Shown(name));
         }
 
-        // signing out after a failed save keeps the change queued; an edit made before the next sync builds on it
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public async Task AnEditMadeRightAfterSigningInAgainKeepsAChangeWhoseSaveFailed(bool name)
+        public async Task AnEditMadeRightAfterSignInKeepsTheChangeSavedAtSignOut(bool name)
         {
             await _client.Sync(); // signing in
             Change(name, 1);
@@ -286,12 +284,10 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal((true, 7, 30), (_api.Settings.CleanUpImmediately, _api.Settings.CleanUpDelayDays, _api.Settings.DeleteDelayDays));
         }
 
-        // the row was stamped ahead of this device's clock before it was loaded; the change made here against it, which
-        // failed to save, is still this device's latest and is shown after signing in again
         [Theory]
         [InlineData(true)]
         [InlineData(false)]
-        public async Task AChangeWaitingSinceSigningOutIsShownWhenTheRowsTimestampsAreAhead(bool name)
+        public async Task SignOutSavesChangesWhenTheRowsTimestampsAreAhead(bool name)
         {
             _api.SaveElsewhere(deleteDelayDays: 90, firstName: "Old", minutesAhead: 5);
             await _client.Sync(); // signing in
@@ -322,7 +318,7 @@ namespace TaskFocusUI.Library.Tests
             await _client.SyncFails();
 
             _api.ServeAnotherRow("another-row", Names[2], Delays[2]);
-            await _client.SignOutAndIn();
+            await _client.SignOutAndIn(discard: true);
             Assert.Equal(2, Shown(name));
             await _client.Sync();
 
@@ -400,9 +396,9 @@ namespace TaskFocusUI.Library.Tests
 
             public async Task SyncFails() => Assert.False(await _sync.TrySync());
 
-            // as the Logout page does once its sync has run (or failed), then signing in again
-            public async Task SignOutAndIn()
+            public async Task SignOutAndIn(bool discard = false)
             {
+                if (!discard) Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
                 Data.ResetDataStateOnLogout();
                 await Sync();
             }

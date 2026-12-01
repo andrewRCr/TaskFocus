@@ -239,6 +239,7 @@ Style="background-color: #27272f" >
     private async void ShowNewTaskInput()
     {
         await VerifyAuthAndRedirectIfExpired();
+        if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
         CustomAuthenticatedOnInit(); 
         _newTaskInputsVisible = true;      
@@ -285,6 +286,7 @@ Style="background-color: #27272f" >
     private async Task TrySubmitNewTask()
     {
         await VerifyAuthAndRedirectIfExpired();
+        if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
         await _newTaskForm.Validate();
         if (_newTaskForm.IsValid)

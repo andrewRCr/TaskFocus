@@ -3,10 +3,12 @@ using MaterialDesignThemes.Wpf;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Controls;
 using System.Windows.Media;
 using TaskFocusDesktop.Commands;
 using TaskFocusDesktop.EventModels;
@@ -16,6 +18,7 @@ using TaskFocusDesktop.ViewModels.Dialogs;
 using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusDesktop.ViewModels.SidePanel;
 using TaskFocusDesktop.ViewModels.TopPanel;
+using TaskFocusDesktop.Views;
 using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.Services.Synchronization;
@@ -30,13 +33,17 @@ namespace TaskFocusDesktop.ViewModels
                                   IHandle<RequestViewSwitchEvent>, 
                                   IHandle<RequestShowDialogEvent>, 
                                   IHandle<FocusedProjectChangedEvent>, 
-                                  IHandle<FocusedContextChangedEvent>,
-                                  IHandle<PostSyncActionRequestEvent>
+                                  IHandle<FocusedContextChangedEvent>
     {
         private ILog _logger = LogManager.GetLog(typeof(ShellViewModel));
         private const string _dialogIdentifier = "ShellDialogHost";
         private int? _focusedProjectId;
         private int? _focusedContextId;
+        private Task<bool>? _transition;
+        private bool _signOutRequested;
+        private AuthStatusChangedEvent? _accountChange;
+        private DialogViewModelBase? _ownedDialog;
+        private System.Action? _refreshSaveChoice;
 
         private IAPIHelper _apiHelper;
         private ILoggedInUserModel _loggedInUser;
@@ -49,7 +56,7 @@ namespace TaskFocusDesktop.ViewModels
         protected IAppState _appState;
 
         protected List<string> dataRefreshTriggers = new List<string> {
-            nameof(EDataRefreshType.AppRequestedSyncCompleted), nameof(EDataRefreshType.SyncStatus) };
+            nameof(EDataRefreshType.SyncStatus) };
 
         public ShellViewModel(IAPIHelper apiHelper,
                       ILoggedInUserModel loggedInUser,
@@ -257,7 +264,7 @@ namespace TaskFocusDesktop.ViewModels
 
         public ICommand MinimizeCommand => new RelayCommand(execute => ShellWindowState = WindowState.Minimized);
         public ICommand MaximizeCommand => new RelayCommand(execute => ShellWindowState ^= WindowState.Maximized);
-        public ICommand CloseCommand => new RelayCommand(execute => ExitApplication());
+        public ICommand CloseCommand => new RelayCommand(execute => ((Window)GetView()).Close());
         public ICommand TitleBarMenuCommand => new RelayCommand(execute => SystemCommands.ShowSystemMenu(Application.Current.MainWindow, GetSystemMenuPosition()));
 
         public ICommand SwitchToInboxViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Inbox));
@@ -337,7 +344,8 @@ namespace TaskFocusDesktop.ViewModels
                     statusStr = "Syncing...";
                     break;
 
-                default:
+                case ESyncStatus.SyncFailed:
+                    statusStr = "Sync failed";
                     break;
             }
 
@@ -346,11 +354,6 @@ namespace TaskFocusDesktop.ViewModels
 
         // app behavior methods
         // ====================
-
-        private void ExitApplication()
-        {
-            RequestSyncAndPostActionEvent(EPostSyncAction.Exit);
-        }
 
         private void DataStateChanged(String propertyName, IDataState dataState)
         {
@@ -376,13 +379,7 @@ namespace TaskFocusDesktop.ViewModels
             }
 
             if (!dataRefreshTriggers.Contains(propertyName)) return false;
-            else if (_appState.PendingPostSyncAction != EPostSyncAction.None)
-            {
-                _events.PublishOnUIThreadAsync(new PostSyncActionRequestEvent(_appState.PendingPostSyncAction));
-                _appState.PendingPostSyncAction = EPostSyncAction.None; // reset
-            }
-
-            SyncStatusStr = GetSyncStatusString();
+            if (_transition == null) SyncStatusStr = GetSyncStatusString();
             UpdateSyncStatusColor();
 
             return true;
@@ -399,13 +396,181 @@ namespace TaskFocusDesktop.ViewModels
         // AuthStatusChangedEvent handler
         public async Task HandleAsync(AuthStatusChangedEvent message, CancellationToken cancellationToken)
         {
-            bool authenticated = message.NewAuthStatus;
-            if (authenticated) await HandleLogIn();
-            else
+            if (message.Session.IsCancellationRequested) return;
+            if (message.NewAuthStatus)
             {
-                LoginWidgetViewModel.ForgetSavedSignIn();
-                RequestSyncAndPostActionEvent(EPostSyncAction.Logout);
+                if (_transition == null) await HandleLogIn();
+                return;
             }
+
+            if (!IsUserLoggedIn) return;
+            _signOutRequested = true;
+            if (message.RequiresLogin)
+            {
+                _accountChange = message;
+                _refreshSaveChoice?.Invoke();
+            }
+            await StartTransition(signOutFirst: true);
+        }
+
+        public bool CanEditContent => _transition == null;
+
+        internal Task<bool> RequestCloseAsync() => StartTransition(signOutFirst: false);
+
+        internal void EndSessionForClose()
+        {
+            _apiHelper.LogOutUser();
+            _dataService.ResetDataStateOnLogout();
+        }
+
+        private Task<bool> StartTransition(bool signOutFirst)
+        {
+            if (_transition != null) return _transition;
+            var completion = new TaskCompletionSource<bool>();
+            _transition = completion.Task;
+            _ = RunTransitionAsync(completion, signOutFirst);
+            return completion.Task;
+        }
+
+        private async Task RunTransitionAsync(TaskCompletionSource<bool> completion, bool signOutFirst)
+        {
+            bool accepted = false;
+            try
+            {
+                if (GetView() is ShellView shell) shell.CommitFocusedEditor();
+                NotifyOfPropertyChange(() => CanEditContent);
+                _ownedDialog?.Dismiss();
+                if (DialogHost.GetDialogSession(_dialogIdentifier) is { } existingDialog)
+                    existingDialog.Close();
+
+                if (IsUserLoggedIn)
+                {
+                    SyncStatusStr = "Saving your changes...";
+                    accepted = await SaveWithChoiceAsync(signOutFirst);
+                }
+                else
+                    accepted = true;
+
+                if ((accepted || _accountChange != null) && _signOutRequested)
+                {
+                    await CommitSignOutAsync();
+                    accepted = true;
+                }
+            }
+            catch (Exception error)
+            {
+                _logger.Error(error);
+            }
+            finally
+            {
+                _refreshSaveChoice = null;
+                _signOutRequested = false;
+                _accountChange = null;
+                _transition = null;
+                NotifyOfPropertyChange(() => CanEditContent);
+                SyncStatusStr = GetSyncStatusString();
+                UpdateSyncStatusColor();
+                completion.SetResult(accepted);
+            }
+        }
+
+        private async Task<bool> SaveWithChoiceAsync(bool signOutFirst)
+        {
+            var message = new TextBlock();
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            var content = new StackPanel { Margin = new Thickness(24), MinWidth = 300 };
+            content.Children.Add(message);
+            content.Children.Add(buttons);
+
+            var choice = new TaskCompletionSource<bool>();
+            DialogSession? session = null;
+            bool canClose = false;
+            Task<object?>? dialog = null;
+            try
+            {
+                return await _dataSyncService.SaveBeforeLeavingAsync(() =>
+                {
+                    _refreshSaveChoice = ShowChoice;
+                    ShowChoice();
+                    dialog = DialogHost.Show(content, _dialogIdentifier,
+                        (_, args) => session = args.Session,
+                        (_, args) => { if (!canClose) args.Cancel(); });
+                    return choice.Task;
+                });
+            }
+            finally
+            {
+                canClose = true;
+                session?.Close();
+                if (dialog != null) await dialog;
+            }
+
+            void ShowChoice()
+            {
+                buttons.Children.Clear();
+                if (_accountChange != null)
+                {
+                    message.Text = "Your latest changes couldn't be saved.";
+                    AddChoice("Continue", true);
+                }
+                else
+                {
+                    message.Text = "Your latest changes haven't been saved.";
+                    AddChoice(signOutFirst ? "Stay signed in" : "Stay open", false);
+                    AddChoice(signOutFirst ? "Sign out anyway" : "Close anyway", true);
+                }
+            }
+
+            void AddChoice(string label, bool leave)
+            {
+                var button = new Button { Content = label, Margin = new Thickness(8, 16, 0, 0) };
+                button.Click += (_, _) => choice.TrySetResult(leave);
+                buttons.Children.Add(button);
+            }
+        }
+
+        private async Task CommitSignOutAsync()
+        {
+            var oldViews = Items.OfType<Screen>().ToList();
+            foreach (var view in oldViews)
+            {
+                if (view is TaskViewModelBase taskView) taskView.StopWatchingTaskData();
+                if (view is ProjectSubNavMenuViewModel projects) projects.ClearSelection();
+                if (view is ContextSubNavMenuViewModel contexts) contexts.ClearSelection();
+                if (view is ViewModelBase) _events.Unsubscribe(view);
+            }
+
+            _apiHelper.LogOutUser();
+            _appState.IsAuthenticated = false;
+            _appState.ShouldAutoLogin = false;
+            LoginWidgetViewModel.ForgetSavedSignIn();
+            _focusedProjectId = null;
+            _focusedContextId = null;
+            _dataService.ResetDataStateOnLogout();
+            NotifyOfPropertyChange(() => IsUserLoggedIn);
+            UpdateMiniNavIconColor();
+
+            foreach (var view in oldViews)
+                await DeactivateItemAsync(view, true, CancellationToken.None);
+
+            TopWidgetPanel = IoC.Get<LoginWidgetViewModel>();
+            SideMenuPanel = IoC.Get<NavMenuViewModel>();
+            MainContentPanel = IoC.Get<HomeViewModel>();
+            await ActivateItemAsync(TopWidgetPanel, CancellationToken.None);
+            await ActivateItemAsync(SideMenuPanel, CancellationToken.None);
+            await ActivateItemAsync(MainContentPanel, CancellationToken.None);
+            ActiveSidePanelView = ViewCatalog.SidePanelView.NavMenu;
+            ActiveMainContentView = ViewCatalog.MainContentView.Home;
+            _appState.NavMenuSelection = 0;
+            UpdateSettingsMenuItemColor();
+
+            if (_accountChange?.UpdatedEmail is string email)
+            {
+                _appState.AlertMessage = "Check your email for a link to confirm your updated address.";
+                await _events.PublishOnUIThreadAsync(new UnconfirmedUpdatedEmailNotifyEvent(email));
+            }
+            else if (_accountChange?.PasswordUpdated == true)
+                await _events.PublishOnUIThreadAsync(new PasswordUpdatedNotifyEvent());
         }
 
         public async Task HandleLogIn()
@@ -429,47 +594,7 @@ namespace TaskFocusDesktop.ViewModels
             MainContentPanel = IoC.Get<InboxViewModel>();
             await ActivateItemAsync(MainContentPanel, new CancellationToken());
             ActiveMainContentView = ViewCatalog.MainContentView.Inbox;
-        }
-
-        public void RequestSyncAndPostActionEvent(EPostSyncAction action)
-        {
-            _appState.PendingPostSyncAction = action;
-            _dataService.InvokeSyncRequest($"{this.ToString()}: {nameof(RequestSyncAndPostActionEvent)}", true);
-        }
-
-        // PostSyncActionRequestEvent handler
-        public async Task HandleAsync(PostSyncActionRequestEvent message, CancellationToken cancellationToken)
-        {
-            switch (message.RequestedAction)
-            {
-                case EPostSyncAction.Logout:
-
-                    _apiHelper.LogOutUser();
-                    NotifyOfPropertyChange(() => IsUserLoggedIn);
-                    _appState.IsAuthenticated = false;
-                    _appState.ShouldAutoLogin = false;
-                    LoginWidgetViewModel.ForgetSavedSignIn();
-                    UpdateMiniNavIconColor();
-
-                    TopWidgetPanel = IoC.Get<LoginWidgetViewModel>();
-                    await ActivateItemAsync(TopWidgetPanel, new CancellationToken());
-
-                    MainContentPanel = IoC.Get<HomeViewModel>();
-                    await ActivateItemAsync(MainContentPanel, new CancellationToken());
-                    ActiveMainContentView = ViewCatalog.MainContentView.Home;
-
-                    _dataService.ResetDataStateOnLogout();
-
-                    break;
-
-                case EPostSyncAction.Exit:
-
-                    await TryCloseAsync();
-                    break;
-
-                default:
-                    break;
-            }
+            _appState.NavMenuSelection = 1;
         }
 
         // user-invoked manual sync request
@@ -481,6 +606,7 @@ namespace TaskFocusDesktop.ViewModels
         // RequestViewSwitchEvent handler
         public async Task HandleAsync(RequestViewSwitchEvent message, CancellationToken cancellationToken)
         {
+            if (_transition != null) return;
             switch (message.RequestedContentPanel)
             {
                 case ViewCatalog.ContentPanel.MainContent:
@@ -589,6 +715,22 @@ namespace TaskFocusDesktop.ViewModels
 
         public async Task ShowDialog(ViewCatalog.DialogView requestedDialogView)
         {
+            if (_transition != null || !IsUserLoggedIn ||
+                DialogHost.IsDialogOpen(_dialogIdentifier)) return;
+
+            bool dataReady = requestedDialogView switch
+            {
+                ViewCatalog.DialogView.ChangePasswordDialog or ViewCatalog.DialogView.AddNewTaskDialog or
+                    ViewCatalog.DialogView.AddNewProjectDialog or ViewCatalog.DialogView.AddNewContextDialog => true,
+                ViewCatalog.DialogView.UpdateEmailDialog => _dataService.GetDataStateCurrentUser() != null,
+                ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog =>
+                    _dataService.GetDataStateProjects() != null && _dataService.GetDataStateTasks() != null,
+                ViewCatalog.DialogView.RenameContextDialog or ViewCatalog.DialogView.DeleteContextDialog =>
+                    _dataService.GetDataStateContexts() != null && _dataService.GetDataStateTasks() != null,
+                _ => false
+            };
+            if (!dataReady) return;
+
             object? dialogVM = null;
             IWindowManager dummyWindow = new WindowManager();
             object? extendedDialogVM = null;
@@ -649,38 +791,49 @@ namespace TaskFocusDesktop.ViewModels
 
                 case ViewCatalog.DialogView.UpdateEmailDialog:
                     dialogVM = new UpdateEmailDialogViewModel(
-                        _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _apiHelper, _loggedInUser);
+                        _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _loggedInUser);
                     break;
 
                 case ViewCatalog.DialogView.ChangePasswordDialog:
                    extendedDialogVM = new ChangePasswordDialogViewModel(
-                        _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _apiHelper, _loggedInUser);
+                        _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _loggedInUser);
                     break;
 
                 default:
                     break;
             }
 
-            if (dialogVM != null) { await DialogHost.Show(dialogVM, _dialogIdentifier); }
-            else if (extendedDialogVM != null) // non-templated dialogs w/ additional data requirements
+            var owned = (DialogViewModelBase?)(dialogVM ?? extendedDialogVM);
+            if (owned == null) return;
+            _ownedDialog = owned;
+            try
             {
-                UIElement uiElement = ViewLocator.LocateForModel(extendedDialogVM, null, null);
-                ViewModelBinder.Bind(extendedDialogVM, uiElement, null);
-                await DialogHost.Show(uiElement, _dialogIdentifier);
+                if (dialogVM != null) await DialogHost.Show(dialogVM, _dialogIdentifier);
+                else
+                {
+                    UIElement uiElement = ViewLocator.LocateForModel(owned, null, null);
+                    ViewModelBinder.Bind(owned, uiElement, null);
+                    await DialogHost.Show(uiElement, _dialogIdentifier);
+                }
+            }
+            finally
+            {
+                owned.Dismiss();
+                if (ReferenceEquals(_ownedDialog, owned)) _ownedDialog = null;
             }
         }
 
         // FocusedProjectChangedEvent handler
         public Task HandleAsync(FocusedProjectChangedEvent message, CancellationToken cancellationToken)
         {
-            _focusedProjectId = message.NewFocusedProjectId;
+            if (_transition == null && IsUserLoggedIn) _focusedProjectId = message.NewFocusedProjectId;
             return Task.CompletedTask;
         }
 
         // FocusedContextChangedEvent handler
         public Task HandleAsync(FocusedContextChangedEvent message, CancellationToken cancellationToken)
         {
-            _focusedContextId = message.NewFocusedContextId;
+            if (_transition == null && IsUserLoggedIn) _focusedContextId = message.NewFocusedContextId;
             return Task.CompletedTask;
         }
     }

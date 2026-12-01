@@ -1,5 +1,6 @@
 ﻿using Caliburn.Micro;
 using MaterialDesignThemes.Wpf;
+using System;
 using System.Threading.Tasks;
 using TaskFocusDesktop.Commands;
 using TaskFocusUI.Library.Data.State;
@@ -26,7 +27,15 @@ namespace TaskFocusDesktop.ViewModels.Base
             _dataHelper = dataHelper;
         }
 
-        public RelayCommand ProcessSubmitActionCommand => new RelayCommand(async execute => await ProcessSubmitAction());
+        private bool _dismissed;
+        protected bool CanSubmit => !_dismissed && CanUseSession;
+
+        internal void Dismiss() => _dismissed = true;
+
+        public RelayCommand ProcessSubmitActionCommand => new RelayCommand(async execute =>
+        {
+            if (CanSubmit) await ProcessSubmitAction();
+        });
         public RelayCommand CloseDialogCommand => new RelayCommand(execute => CloseDialog());
 
         private string? _feedbackMessage;
@@ -108,9 +117,23 @@ namespace TaskFocusDesktop.ViewModels.Base
 
         protected virtual void CloseDialog()
         {
+            if (!CanSubmit) return;
+            Dismiss();
             FeedbackMessage = null;
             IsFeedbackError = false;
             DialogHost.Close(_dialogIdentifier);
+        }
+
+        protected async Task<bool> TryCloseAfterSuccessAsync()
+        {
+            if (!CanSubmit) return false;
+
+            var dialog = DialogHost.GetDialogSession(_dialogIdentifier);
+            await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
+            if (!CanSubmit || dialog is not { IsEnded: false }) return false;
+
+            dialog.Close();
+            return true;
         }
 
         protected async virtual Task ProcessSubmitAction()

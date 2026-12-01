@@ -37,6 +37,51 @@
     </div>
     <script src="_framework/blazor.webassembly.js" autostart="false"></script>
     <script>
+        {
+            let logoutInProgress = false;
+
+            function isLogoutPage() {
+                try {
+                    return decodeURIComponent(location.pathname).replace(/\/+$/, "").toLowerCase() === "/logout";
+                } catch (error) {
+                    if (!(error instanceof URIError)) throw error;
+                    return false;
+                }
+            }
+
+            function consumeLogout() {
+                if (history.state?.taskFocusLogoutConsumed) return false;
+                history.replaceState({ ...history.state, taskFocusLogoutConsumed: true }, "");
+                return true;
+            }
+
+            function consumeLogoutPage() {
+                if (isLogoutPage()) consumeLogout();
+            }
+
+            // same-page fragments can add history entries without running the logout component again
+            if (window.navigation?.currentEntry) {
+                window.navigation.addEventListener("currententrychange", event => {
+                    if (logoutInProgress || event.navigationType === "traverse") consumeLogoutPage();
+                });
+            } else {
+                window.addEventListener("popstate", consumeLogoutPage, true);
+            }
+            if (performance.getEntriesByType("navigation")[0]?.type === "back_forward") consumeLogoutPage();
+
+            window.taskFocus = {
+                isLogoutPage,
+                consumeLogout,
+                setLogoutInProgress(active) {
+                    logoutInProgress = active;
+                },
+                commitFocusedInput() {
+                    document.activeElement?.blur();
+                }
+            };
+        }
+    </script>
+    <script>
         const app = document.getElementById('app');
         const overlay = document.getElementById('app-loading');
         const ring = overlay.querySelector('circle:last-child');

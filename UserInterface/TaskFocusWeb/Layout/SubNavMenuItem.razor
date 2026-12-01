@@ -144,12 +144,14 @@ Style="background-color: #27272f">
 
     private void OpenRenameDialog()
     {
+        if (!CanUseSession) return;
         SetDialogTarget();
         _renameDialogVisible = true;
     }
 
     private void OpenDeleteDialog()
     {
+        if (!CanUseSession) return;
         SetDialogTarget();
         _deleteDialogVisible = true;
     }
@@ -194,6 +196,7 @@ Style="background-color: #27272f">
     private async Task SubmitRename()
     {
         await VerifyAuthAndRedirectIfExpired();
+        if (!CanUseSession || !_isAuthenticated) return;
         if (!_isAuthenticated) return;
 
         if (string.IsNullOrWhiteSpace(_itemName))
@@ -223,6 +226,7 @@ Style="background-color: #27272f">
     private async Task SubmitDelete()
     {
         await VerifyAuthAndRedirectIfExpired();
+        if (!CanUseSession || !_isAuthenticated) return;
         if (!_isAuthenticated) return;
         _deleteDialogVisible = false;
 

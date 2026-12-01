@@ -93,7 +93,9 @@ namespace TaskFocusUI.Library.Data.Services
         // for populating local data state
         public async Task FetchRemoteProjectData()
         {
+            var session = _dataState.GetSession();
             var projectList = await _projectEndpoint.GetAllProjectsForUser();
+            session.Check();
             projectList.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
 
             var displayProjectList = _mapper.Map<List<ProjectDisplayModel>>(projectList);
@@ -105,11 +107,14 @@ namespace TaskFocusUI.Library.Data.Services
 
         public async Task FetchRemoteProjectAndTasksById(int id)
         {
+            var session = _dataState.GetSession();
             var project = await _projectEndpoint.GetProjectById(id);
+            session.Check();
             var displayProject = _mapper.Map<ProjectDisplayModel>(project);
             _dataHelper.FocusedProject = displayProject;
 
             var projectTasks = await _taskEndpoint.GetAllProjectTasksById(id);
+            session.Check();
             var displayProjectTasks = _mapper.Map<List<TaskDisplayModel>>(projectTasks);
             _dataHelper.FocusedProjectTasks = displayProjectTasks;
         }
@@ -117,6 +122,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public ProjectDisplayModel? AddProject(ProjectModel newProject)
         {
+            if (!CanEdit) return null;
             if (string.IsNullOrWhiteSpace(newProject.ProjectName)) { return null; }
 
             if (!_dataHelper.IsNewProjectNameUnique(newProject.ProjectName))
@@ -151,6 +157,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local delete, flags for sync, refreshes UI
         public void DeleteProject(ProjectDisplayModel workingProject)
         {
+            if (!CanEdit) return;
             // map from ProjectDisplayModel to ProjectModel
             ProjectModel project = _mapper.Map<ProjectModel>(workingProject);
 
@@ -174,7 +181,15 @@ namespace TaskFocusUI.Library.Data.Services
                 var dataStateProject = _dataState.GetProjects()!.Find(x => x.TempLocalId == workingProject.TempLocalId);
                 if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
                 var changedProject = _dataState.GetChangedProjectData().Find(x => x.TempLocalId == workingProject.TempLocalId);
-                if (changedProject != null) _dataState.GetChangedProjectData().Remove(changedProject);
+                if (changedProject != null)
+                {
+                    if (ReferenceEquals(_dataState.GetSession().Creating, changedProject))
+                    {
+                        changedProject.Deleted = DateTimeOffset.Now;
+                        changedProject.ClientLastUpdated = changedProject.Deleted.Value;
+                    }
+                    else _dataState.GetChangedProjectData().Remove(changedProject);
+                }
                 _dataState.GetWorkingProjects()!.Remove(workingProject);              
             }
             else
@@ -200,6 +215,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateProjectData(ProjectDisplayModel workingProject)
         {
+            if (!CanEdit) return;
             var compareResult = _dataHelper.HasProjectDataChanged(workingProject);
 
             if (compareResult.HasChanged)

@@ -23,6 +23,9 @@ namespace TaskFocusDesktop.ViewModels.Base
         protected IDataState _dataState;
         protected IDataService _dataService;
         protected IDataHelper _dataHelper;
+        protected CancellationToken Session { get; }
+        protected bool SessionIsCurrent => !Session.IsCancellationRequested;
+        protected bool CanUseSession => SessionIsCurrent && _dataService.CanEdit;
 
         protected List<string> dataRefreshTriggers = new List<string> {
             nameof(EDataRefreshType.Tasks), nameof(EDataRefreshType.Projects), nameof(EDataRefreshType.Contexts) };
@@ -39,6 +42,7 @@ namespace TaskFocusDesktop.ViewModels.Base
             _dataState = dataState;
             _dataService = dataService;
             _dataHelper = dataHelper;
+            Session = dataService.SessionToken;
 
             _dataState.DataStateChanged += DataStateChanged;
             AppWindowHeight = (int)appState.AppWindowHeight;
@@ -302,7 +306,9 @@ namespace TaskFocusDesktop.ViewModels.Base
         // saves updated task data to local data state on property change
         protected virtual async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
 
             string? changedProperty = e.PropertyName;
             TaskDisplayModel senderTask = (TaskDisplayModel)sender;
@@ -319,7 +325,9 @@ namespace TaskFocusDesktop.ViewModels.Base
         // saves updated project data to local data state on property change
         protected virtual async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
 
             string? changedProperty = e.PropertyName;
             ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;
@@ -337,7 +345,9 @@ namespace TaskFocusDesktop.ViewModels.Base
         // saves updated context data to local data state on property change
         protected virtual async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
 
             string? changedProperty = e.PropertyName;
             ContextDisplayModel senderContext = (ContextDisplayModel)sender;
@@ -355,6 +365,7 @@ namespace TaskFocusDesktop.ViewModels.Base
         // to be defined in child components as needed; does nothing by default
         private async void DataStateChanged(string propertyName, IDataState dataState)
         {
+            if (!SessionIsCurrent) return;
             bool changesOccured = HandleDataStateChanged(propertyName, dataState);
             if (changesOccured)
             {
@@ -395,9 +406,11 @@ namespace TaskFocusDesktop.ViewModels.Base
             return Task.CompletedTask;
         }
 
-        internal void StopWatchingTaskData()
+        internal virtual void StopWatchingTaskData()
         {
             UnsubscribeFromTaskPropertyChangedEvents(LocalTasks);
+            UnsubscribeFromProjectPropertyChangedEvents(LocalProjects);
+            UnsubscribeFromContextPropertyChangedEvents(LocalContexts);
             _dataState.DataStateChanged -= DataStateChanged;
             _events.Unsubscribe(this);
         }

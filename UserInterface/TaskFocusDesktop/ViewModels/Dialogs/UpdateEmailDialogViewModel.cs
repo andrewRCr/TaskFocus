@@ -4,7 +4,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Threading.Tasks;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.ViewModels.Base;
-using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -14,7 +13,6 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 {
     public class UpdateEmailDialogViewModel : DialogViewModelBase
     {
-        private IAPIHelper _apiHelper;
         private ILoggedInUserModel _loggedInUser;
         private UserModel _userModel = new();
         private bool _submitting;
@@ -25,11 +23,9 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                                   IDataState dataState,
                                   IDataService dataService,
                                   IDataHelper dataHelper,
-                                  IAPIHelper apiHelper,
                                   ILoggedInUserModel loggedInUser) : base(events, appState, window, dataState, dataService, dataHelper)
         {
             _loggedInUser = loggedInUser;
-            _apiHelper = apiHelper;
             HeaderText = "UPDATE EMAIL ADDRESS";
             UpdatedEmailAddress = _dataService.GetDataStateCurrentUser()!.Email;
         }
@@ -76,7 +72,9 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
             try
             {
                 _userModel.Email = UpdatedEmailAddress;
-                if (await _dataService.CheckUserExists(_userModel))
+                var exists = await _dataService.CheckUserExists(_userModel);
+                if (!CanSubmit) return;
+                if (exists)
                 {
                     IsFeedbackError = true;
                     FeedbackMessage = "Email address already associated with an existing account.";
@@ -85,34 +83,25 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 _userModel.Id = _loggedInUser.Id;
                 _userModel.FirstName = _loggedInUser.FirstName;
                 _userModel.LastName = _loggedInUser.LastName;
-                if (!await _dataService.RequestUpdateEmail(_userModel))
+                var requested = await _dataService.RequestUpdateEmail(_userModel);
+                if (!SessionIsCurrent) return;
+                if (!requested)
                 {
                     IsFeedbackError = true;
                     FeedbackMessage = "Could not request an email address change. Please try again.";
                     return;
                 }
 
-                // update auth state: log user out
-                _apiHelper.LogOutUser();
-                _loggedInUser!.ResetUserModel();
-
-                await _events.PublishOnUIThreadAsync(new LogoutNotifyEvent());
-                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false));
-
-                IsFeedbackError = false;
-                FeedbackMessage = "Email address change requested.";
-                await Task.Delay(TimeSpan.FromSeconds(_successMsgDisplaySec));
-
-                _appState.AlertMessage = "Check your email for a link to confirm your updated address.";
-                await RequestMainContentViewSwitch(Utilities.ViewCatalog.MainContentView.Home);
-                await _events.PublishOnUIThreadAsync(new UnconfirmedUpdatedEmailNotifyEvent(_userModel.Email));
-
-                CloseDialog();
+                if (!SessionIsCurrent) return;
+                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false, Session, updatedEmail: _userModel.Email));
             }
             catch (Exception ex)
             {
-                IsFeedbackError = true;
-                FeedbackMessage = ex.Message;
+                if (CanSubmit)
+                {
+                    IsFeedbackError = true;
+                    FeedbackMessage = ex.Message;
+                }
             }
             finally
             {

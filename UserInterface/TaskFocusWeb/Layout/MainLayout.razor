@@ -1,4 +1,6 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject SessionLogout Logout
 @using Microsoft.AspNetCore.Components.Sections
 @inject IDataService DataService
 @inject IDataSyncService DataSyncService
@@ -95,6 +97,10 @@
         <!-- body positioning; different if drawer visible (offset) -->
         <MudMainContent>
             <SectionOutlet SectionName="SignInWarning" />
+            @if (Logout.IsSaving)
+            {
+                <MudAlert Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</MudAlert>
+            }
             @if (AuthProvider.SessionRestoreFailed || _initialLoadError is not null)
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
@@ -105,7 +111,7 @@
 
             <AuthorizeView>
                 <Authorized>
-                    <div class="col-12  col-xxl-10" style="margin-left: 8px;">
+                    <div class="col-12  col-xxl-10" style="margin-left: 8px;" inert="@Logout.IsActive">
                         @Body
                     </div>
                 </Authorized>
@@ -133,6 +139,32 @@
 
 </MudLayout>
 
+@if (Logout.IsChoosing)
+{
+    <div class="mud-dialog-container mud-dialog-center">
+        <MudOverlay Visible="true" DarkBackground="true" ZIndex="0" />
+        <MudPaper Class="mud-dialog" Style="position: relative; z-index: 1;" Elevation="24"
+                  role="dialog" aria-modal="true" aria-labelledby="save-choice-message">
+            <MudFocusTrap>
+                <div class="mud-dialog-content pt-4">
+                    <MudText id="save-choice-message">@(Logout.RequiresLogin ? "Your latest changes couldn't be saved." : "Your latest changes haven't been saved.")</MudText>
+                </div>
+                <div class="mud-dialog-actions">
+                    @if (Logout.RequiresLogin)
+                    {
+                        <MudButton OnClick="@(() => Logout.Choose(true))">Continue</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton OnClick="@(() => Logout.Choose(false))">Stay signed in</MudButton>
+                        <MudButton OnClick="@(() => Logout.Choose(true))" Color="Color.Primary">Sign out anyway</MudButton>
+                    }
+                </div>
+            </MudFocusTrap>
+        </MudPaper>
+    </div>
+}
+
 @code {
     [CascadingParameter]
     public Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -140,9 +172,13 @@
     [Inject]
     protected AppState AppState { get; private set; } = default!;
 
+    protected override void OnInitialized() => Logout.Changed += LogoutChanged;
+    public void Dispose() => Logout.Changed -= LogoutChanged;
+    private void LogoutChanged() => _ = InvokeAsync(StateHasChanged);
+
     protected bool _drawerOpen = true;
     private bool _isDarkMode = true;
-    private bool _loadingData;
+    private CancellationToken? _loadingSession;
     private bool _retrying;
     private string? _initialLoadError;
     private AuthStateProvider AuthProvider => (AuthStateProvider)AuthenticationProvider;
@@ -176,7 +212,7 @@
         {
             _initialLoadError = null;
         }
-        else if (!DataService.IsDataStateLoaded() && _initialLoadError is null)
+        else if (!Logout.IsActive && !DataService.IsDataStateLoaded() && _initialLoadError is null)
         {
             await LoadInitialDataAsync();
         }
@@ -184,12 +220,13 @@
 
     private async Task LoadInitialDataAsync()
     {
-        if (_loadingData)
+        var session = DataService.SessionToken;
+        if (_loadingSession == session)
         {
             return;
         }
 
-        _loadingData = true;
+        _loadingSession = session;
         try
         {
             var success = await DataSyncService.TrySync(onFailure: error =>
@@ -203,20 +240,20 @@
                     _ => ApiRequest.RequestFailedMessage
                 };
             });
-            if (success)
+            if (success && !session.IsCancellationRequested)
             {
                 _initialLoadError = null;
             }
         }
         finally
         {
-            _loadingData = false;
+            if (_loadingSession == session) _loadingSession = null;
         }
     }
 
     private async Task RetryAsync()
     {
-        if (_retrying)
+        if (_retrying || Logout.IsActive)
         {
             return;
         }

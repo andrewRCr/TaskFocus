@@ -14,8 +14,7 @@ namespace TaskFocusUI.Library.Data.State
         Projects,
         Contexts,
         SyncStatus,
-        SyncResult,
-        AppRequestedSyncCompleted
+        SyncResult
     }
 
     public enum ESyncStatus
@@ -81,16 +80,7 @@ namespace TaskFocusUI.Library.Data.State
             }
         }
 
-        private bool _appRequestedSyncCompleted = false;
-        bool IDataStateInternal.AppRequestedSyncCompleted
-        {
-            get { return _appRequestedSyncCompleted; }
-            set
-            {
-                _appRequestedSyncCompleted = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.AppRequestedSyncCompleted), this);
-            }
-        }
+        ClientSession IDataStateInternal.Session { get; set; } = new();
 
         private UserDisplayModel? _currentUser;
         UserDisplayModel? IDataStateInternal.CurrentUser

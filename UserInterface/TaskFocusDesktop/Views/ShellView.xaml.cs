@@ -14,6 +14,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using TaskFocusDesktop.ViewModels;
 
 namespace TaskFocusDesktop.Views
 {
@@ -26,6 +27,38 @@ namespace TaskFocusDesktop.Views
         public ShellView()
         {
             InitializeComponent();
+        }
+
+        private bool _closePending;
+        private bool _closeApproved;
+
+        protected override async void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (_closeApproved || DataContext is not ShellViewModel shell) return;
+
+            e.Cancel = true;
+            if (_closePending) return;
+            _closePending = true;
+            try
+            {
+                if (!await shell.RequestCloseAsync()) return;
+                shell.EndSessionForClose();
+                await System.Windows.Threading.Dispatcher.Yield();
+                _closeApproved = true;
+                Close();
+            }
+            finally
+            {
+                _closePending = false;
+            }
+        }
+
+        internal void CommitFocusedEditor()
+        {
+            if (Keyboard.FocusedElement is TextBox editor)
+                editor.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            Keyboard.ClearFocus();
         }
 
         void Window_SourceInitialized(object sender, EventArgs e)
