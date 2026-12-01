@@ -401,7 +401,11 @@ namespace TaskFocusDesktop.ViewModels
         {
             bool authenticated = message.NewAuthStatus;
             if (authenticated) await HandleLogIn();
-            else { RequestSyncAndPostActionEvent(EPostSyncAction.Logout); }
+            else
+            {
+                LoginWidgetViewModel.ForgetSavedSignIn();
+                RequestSyncAndPostActionEvent(EPostSyncAction.Logout);
+            }
         }
 
         public async Task HandleLogIn()
@@ -444,6 +448,7 @@ namespace TaskFocusDesktop.ViewModels
                     NotifyOfPropertyChange(() => IsUserLoggedIn);
                     _appState.IsAuthenticated = false;
                     _appState.ShouldAutoLogin = false;
+                    LoginWidgetViewModel.ForgetSavedSignIn();
                     UpdateMiniNavIconColor();
 
                     TopWidgetPanel = IoC.Get<LoginWidgetViewModel>();
