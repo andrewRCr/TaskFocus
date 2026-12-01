@@ -4,7 +4,7 @@ trigger:
     include:
     - main
 
-# Pull requests are checked by GitHub Actions (.github/workflows/checks.yml). This pipeline builds, tests and
+# pull requests are checked by GitHub Actions (.github/workflows/checks.yml). this pipeline builds, tests and
 # deploys main; queue it by hand on another branch for a build to deploy to staging.
 pr: none
 
@@ -97,7 +97,7 @@ stages:
         SourceFolder: '$(build.artifactStagingDirectory)'
         Contents: '**'
 
-    # Only releases use the desktop package and only deployments use the auth database script, so runs on other
+    # only releases use the desktop package and only deployments use the auth database script, so runs on other
     # branches skip both. GitHub Actions compiles the desktop app for every pull request.
     - task: DotNetCoreCLI@2
       displayName: 'Build DesktopUI project'

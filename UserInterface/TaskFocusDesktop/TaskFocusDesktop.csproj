@@ -31,7 +31,7 @@
     <Content Include="Resources\Images\appicon.ico" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Pinned to 14.x because 15+ needs a commercial license. The known DoS advisories require attacker-controlled object graphs. TaskFocus maps a fixed set of application and display models. -->
+    <!-- pinned to 14.x because 15+ needs a commercial license. the known DoS advisories require attacker-controlled object graphs. TaskFocus maps a fixed set of application and display models. -->
     <PackageReference Include="AutoMapper" Version="14.0.0" />
     <PackageReference Include="Caliburn.Micro" Version="4.0.212" />
     <PackageReference Include="MahApps.Metro" Version="2.4.10" />
