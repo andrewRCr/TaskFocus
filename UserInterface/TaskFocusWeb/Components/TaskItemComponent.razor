@@ -364,7 +364,12 @@ Style="background-color: #27272f">
     {
         if (DataService.IsDataStateLoaded())
         {
-            TaskDisplayModel? stateTask = DataService.GetDataStateTasks()!.Find(x => x.Id == TaskParam.Id);
+            var tasks = DataService.GetDataStateTasks()!;
+            TaskDisplayModel? stateTask = TaskParam.Id is int id
+                ? tasks.Find(task => task.Id == id)
+                : TaskParam.TempLocalId is int tempId
+                    ? tasks.Find(task => task.Id == null && task.TempLocalId == tempId)
+                    : null;
             if (stateTask != null)
             {
                 TaskParam = stateTask;
