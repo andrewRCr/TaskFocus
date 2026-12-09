@@ -163,6 +163,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
 
         public async Task LogIn()
         {
+            var session = _dataService.SessionToken;
             try
             {
                 ErrorMessage = null;
@@ -170,9 +171,12 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
                 // raise show login notify message event for home view to handle (auth processing, please wait...)
                 await _events.PublishOnUIThreadAsync(new LoginNotifyEvent());
 
+                if (session.IsCancellationRequested) return;
+
                 // run pre-login checks
                 UserModel attemptLoginUserModel = new UserModel { Email = Username };
                 bool exists = await _dataService.CheckUserExists(attemptLoginUserModel);
+                if (session.IsCancellationRequested) return;
                 if (!exists)
                 {
                     _appState.AlertMessage = "No matching user found.";
@@ -181,6 +185,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
                 else
                 {
                     bool confirmed = await _dataService.CheckUserEmailConfirmed(attemptLoginUserModel);
+                    if (session.IsCancellationRequested) return;
                     if (!confirmed)
                     {
                         _appState.AlertMessage = "Please confirm your email address before logging in.";
@@ -190,6 +195,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
                     {
                         // attempt log in
                         var result = await _apiHelper.AuthenticateAsync(Username, Password);
+                        if (session.IsCancellationRequested) return;
                         if (result == null)
                         {
                             _appState.AlertMessage = "There was an error when attempting to log in. Please try again.";
@@ -200,19 +206,22 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
                             // capture user info
                             await _apiHelper.GetLoggedInUserInfoAsync(result.AccessToken);
 
+                            if (session.IsCancellationRequested) return;
+
                             // save the credential to the credential manager
                             var vault = new PasswordVault();
                             vault.Add(new PasswordCredential(_resourceName, Username, Password));
                             RemoveSavedSignIns(Username);
 
                             // raise auth status log on event for shell view to handle
-                            await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(true));
+                            await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(true, session));
                         }
                     }
                 }
             }
             catch (Exception ex)
             {
+                if (session.IsCancellationRequested) return;
                 ErrorMessage = ex.Message;
                 Console.WriteLine(ex.Message.ToString());
                 _appState.AlertMessage = ex.Message;

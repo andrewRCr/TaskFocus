@@ -56,7 +56,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         private async Task OnSelectedContextChanged()
         {
 
-            if (SelectedContext != null)
+            if (CanUseSession && SelectedContext?.Id != null)
             {
                 var focusedContextChangedEvent = new FocusedContextChangedEvent((int)SelectedContext.Id!, SelectedContext.ContextName);
                 await _events.PublishOnUIThreadAsync(focusedContextChangedEvent);
@@ -81,6 +81,13 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
+        internal void ClearSelection()
+        {
+            SelectedContext = null;
+            LocalContexts = null;
+            ContextCount = 0;
+        }
+
         protected override void LoadLocalContextData()
         {
             if (_dataService.IsDataStateLoaded())
@@ -96,7 +103,9 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         // saves updated context data to local data state on property change
         protected override async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
 
             string? changedProperty = e.PropertyName;
             ContextDisplayModel senderContext = (ContextDisplayModel)sender;

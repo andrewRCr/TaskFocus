@@ -299,6 +299,7 @@ namespace TaskFocusUI.Library.Data.Services
         // task is still on the server and the next sync tries again.
         async Task<DataSyncResult> IDataServiceInternal.DeleteExpiredTasks()
         {
+            var session = _dataState.GetSession();
             DataSyncResult result = new();
             // a delay changed during this sync applies once it is saved
             if (_dataState.GetChangedSettingsData() != null) return result;
@@ -308,6 +309,7 @@ namespace TaskFocusUI.Library.Data.Services
             foreach (var task in expiredTasks)
             {
                 TaskModel? serverTask = await _taskEndpoint.GetTaskById(task.Id!.Value);
+                session.Check();
                 // a delay changed, or this task edited (such as reopened), while the earlier ones were deleted is sent first
                 if (_dataState.GetChangedSettingsData() != null) break;
                 if (QueuedChange(task) != null) continue;
@@ -320,7 +322,9 @@ namespace TaskFocusUI.Library.Data.Services
                 _dataState.GetWorkingTasks()?.RemoveAll(x => x.Id == task.Id);
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
 
+                session.Check();
                 await _taskEndpoint.DeleteTask(serverTask);
+                session.Check();
                 result.NumRowsDeleted++;
             }
 
@@ -371,7 +375,9 @@ namespace TaskFocusUI.Library.Data.Services
         // for populating local data state
         public async Task FetchRemoteTaskData()
         {
+            var session = _dataState.GetSession();
             var taskList = await _taskEndpoint.GetAllTasksForUser();
+            session.Check();
             var displayTaskList = _mapper.Map<List<TaskDisplayModel>>(taskList);
             _dataState.SetTasks(displayTaskList);
             UpdateWorkingTasksFromDataState();
@@ -382,6 +388,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public void AddTask(TaskDisplayModel workingTask)
         {
+            if (!CanEdit) return;
             if (string.IsNullOrWhiteSpace(workingTask.TaskName)) { return; }
 
             if (workingTask.ProjectName == null || workingTask.ContextName == null)
@@ -416,6 +423,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local delete, flags for sync, refreshes UI
         public void DeleteTask(TaskDisplayModel workingTask)
         {
+            if (!CanEdit) return;
             // update local data state
             if (workingTask.Id == null) // never existed on server; insert was pending push
             {
@@ -423,7 +431,15 @@ namespace TaskFocusUI.Library.Data.Services
                 var dataStateTask = _dataState.GetTasks()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
                 if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
                 var changedTask = _dataState.GetChangedTaskData().Find(x => x.TempLocalId == workingTask.TempLocalId);
-                if (changedTask != null) _dataState.GetChangedTaskData().Remove(changedTask!);
+                if (changedTask != null)
+                {
+                    if (ReferenceEquals(_dataState.GetSession().Creating, changedTask))
+                    {
+                        changedTask.Deleted = DateTimeOffset.Now;
+                        changedTask.ClientLastUpdated = changedTask.Deleted.Value;
+                    }
+                    else _dataState.GetChangedTaskData().Remove(changedTask);
+                }
                 _dataState.GetWorkingTasks()!.Remove(workingTask);
             }
             else
@@ -451,6 +467,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, refreshes UI
         public void UpdateTaskData(TaskDisplayModel workingTask, bool forceUpdate = false)
         {
+            if (!CanEdit) return;
             TaskDataCompareResult compareResult = _dataHelper.HasTaskDataChanged(workingTask);
 
             if (compareResult.HasChanged || forceUpdate)

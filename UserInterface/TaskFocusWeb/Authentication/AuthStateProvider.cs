@@ -16,6 +16,8 @@ namespace TaskFocusWeb.Authentication
         private readonly IAPIHelper _apiHelper;
         private readonly AppState _appState;
         private readonly AuthenticationState _anonymous;
+        private AuthenticationState _currentState;
+        private int _generation;
 
         public AuthStateProvider(HttpClient httpClient,
                                  ILocalStorageService localStorage,
@@ -29,22 +31,28 @@ namespace TaskFocusWeb.Authentication
             _apiHelper = apiHelper;
             _appState = appState;
             _anonymous = new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity(new ClaimsIdentity())));
+            _currentState = _anonymous;
         }
 
         internal bool SessionRestoreFailed { get; private set; }
 
         internal async Task RetrySessionRestoreAsync()
         {
+            int generation = _generation;
             var state = await GetAuthenticationStateAsync();
-            NotifyAuthenticationStateChanged(Task.FromResult(state));
+            if (IsCurrent(generation) && ReferenceEquals(state, _currentState))
+                NotifyAuthenticationStateChanged(Task.FromResult(state));
         }
 
         public override async Task<AuthenticationState> GetAuthenticationStateAsync()
         {
+            if (_currentState != _anonymous) return _currentState;
+            int generation = _generation;
             string? authTokenStorageKey = _config["authTokenStorageKey"];
             var token = authTokenStorageKey is null
                 ? null
                 : await _localStorage.GetItemAsync<string>(authTokenStorageKey);
+            if (generation != _generation) return _currentState;
             if (string.IsNullOrWhiteSpace(token))
             {
                 SessionRestoreFailed = false;
@@ -54,16 +62,21 @@ namespace TaskFocusWeb.Authentication
             try
             {
                 var authState = await LoadAuthenticatedStateAsync(token);
+                if (generation != _generation) return _currentState;
                 _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
                 SessionRestoreFailed = false;
-                return authState;
+                return _currentState = authState;
+            }
+            catch (Exception) when (generation != _generation)
+            {
+                return _currentState;
             }
             catch (Exception ex) when (ex is FormatException or JsonException
                 || ex is HttpRequestException requestError && CredentialsRejected(requestError))
             {
                 SessionRestoreFailed = false;
                 await ClearSessionAsync();
-                ShowSessionError("Session expired; please log in again.");
+                if (generation == _generation) ShowSessionError("Session expired; please log in again.");
             }
             catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex) || ex.StatusCode == HttpStatusCode.TooManyRequests)
             {
@@ -80,9 +93,14 @@ namespace TaskFocusWeb.Authentication
             return _anonymous;
         }
 
-        public async Task NotifyUserAuthenticationAsync(string token)
+        internal int BeginLogin() => ++_generation;
+        internal bool IsCurrent(int generation) => generation == _generation;
+
+        public async Task NotifyUserAuthenticationAsync(string token, int generation)
         {
+            if (!IsCurrent(generation)) return;
             var authState = await LoadAuthenticatedStateAsync(token);
+            if (!IsCurrent(generation)) return;
             try
             {
                 if (_config["authTokenStorageKey"] is { } key)
@@ -92,10 +110,13 @@ namespace TaskFocusWeb.Authentication
             }
             catch
             {
-                _apiHelper.LogOutUser();
+                if (IsCurrent(generation)) _apiHelper.LogOutUser();
                 throw;
             }
 
+            if (!IsCurrent(generation)) return;
+            _appState.CanRefresh = true;
+            _currentState = authState;
             _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
             NotifyAuthenticationStateChanged(Task.FromResult(authState));
         }
@@ -118,20 +139,21 @@ namespace TaskFocusWeb.Authentication
 
         public async Task NotifyUserLogoutAsync()
         {
+            int generation = ++_generation;
+            _currentState = _anonymous;
             await ClearSessionAsync();
-            NotifyAuthenticationStateChanged(Task.FromResult(_anonymous));
+            if (IsCurrent(generation)) NotifyAuthenticationStateChanged(Task.FromResult(_anonymous));
         }
 
         private async Task ClearSessionAsync()
         {
+            _apiHelper.LogOutUser();
+            _httpClient.DefaultRequestHeaders.Authorization = null;
             string? authTokenStorageKey = _config["authTokenStorageKey"];
             if (authTokenStorageKey != null)
             {
                 await _localStorage.RemoveItemAsync(authTokenStorageKey);
             }
-
-            _apiHelper.LogOutUser();
-            _httpClient.DefaultRequestHeaders.Authorization = null;
         }
     }
 }

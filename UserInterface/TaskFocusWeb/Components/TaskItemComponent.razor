@@ -260,13 +260,14 @@ Style="background-color: #27272f">
     private void SetIsDueDateClearable(bool newClearable) { _isDueDateClearable = newClearable; }
 
     private bool _deleteDialogVisible = false;
-    private void OpenDeleteDialog() => _deleteDialogVisible = true;
+    private void OpenDeleteDialog() => _deleteDialogVisible = CanUseSession;
 
     private DialogOptions dialogOptions = new() { FullWidth = true };
 
     private async Task SubmitDelete()
     {
         await VerifyAuthAndRedirectIfExpired();
+        if (!CanUseSession || !_isAuthenticated) return;
 
         DataService.DeleteTask(TaskParam);
         Snackbar.Add("Task deleted.", Severity.Success);
@@ -433,7 +434,11 @@ Style="background-color: #27272f">
         await base.OnAfterRenderAsync(firstRender);
     }
 
-    public async ValueTask DisposeAsync() => await BrowserViewportService.UnsubscribeAsync(this);
+    public async ValueTask DisposeAsync()
+    {
+        Dispose();
+        await BrowserViewportService.UnsubscribeAsync(this);
+    }
 
     Guid IBrowserViewportObserver.Id { get; } = Guid.NewGuid();
 

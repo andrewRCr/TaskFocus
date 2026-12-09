@@ -4,7 +4,7 @@
 @inherits _ComponentStateAwareBase
 @inject IDataService DataService
 @inject IDataHelper DataHelper
-@inject IAuthenticationService AuthService
+@inject SessionLogout Logout
 @inject ISnackbar Snackbar
 @inject NavigationManager NavManager
 @inject ILogger<SettingsViewPage> Logger
@@ -433,7 +433,7 @@
     private async Task ManualDataSync()
     {
         await VerifyAuthAndRedirectIfExpired();
-        DataService.InvokeSyncRequest(this.ToString()!, false);
+        if (CanUseSession) DataService.InvokeSyncRequest(this.ToString()!);
     }
 
     protected override void OnInitialized()
@@ -476,14 +476,15 @@
     {
         await VerifyAuthAndRedirectIfExpired();
 
-        if (DataService.IsDataStateLoaded()) { _userModel.Email = LocalCurrentUser.Email; }
+        if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
+        _userModel.Email = LocalCurrentUser.Email;
         errorMessage = string.Empty;
         _updateEmailDialogVisible = true;
     }
 
     private async Task SubmitUpdatedEmail()
     {
-        if (_loading)
+        if (_loading || !CanUseSession)
         {
             return;
         }
@@ -495,7 +496,7 @@
         {
             await VerifyAuthAndRedirectIfExpired();
             await _updateEmailForm.Validate();
-            if (!_isAuthenticated || !_updateEmailForm.IsValid)
+            if (!CanUseSession || !_isAuthenticated || !_updateEmailForm.IsValid)
             {
                 return;
             }
@@ -507,7 +508,10 @@
                 return;
             }
 
-            if (!await DataService.RequestUpdateEmail(updatedUser))
+            if (!CanUseSession) return;
+            var requested = await DataService.RequestUpdateEmail(updatedUser);
+            if (!CanUseSession) return;
+            if (!requested)
             {
                 errorMessage = "Could not request an email address change. Please try again.";
                 return;
@@ -530,6 +534,7 @@
     {
         await VerifyAuthAndRedirectIfExpired();
 
+        if (!CanUseSession || !_isAuthenticated) return;
         _authUserModel.Password = string.Empty;
         _authUserModel.ConfirmPassword = string.Empty;
         errorMessage = string.Empty;
@@ -538,7 +543,7 @@
 
     private async Task SubmitUpdatedPassword()
     {
-        if (_loading)
+        if (_loading || !CanUseSession)
         {
             return;
         }
@@ -549,21 +554,16 @@
         {
             await VerifyAuthAndRedirectIfExpired();
             await _updatePasswordForm.Validate();
-            if (!_isAuthenticated || !_updatePasswordForm.IsValid)
+            if (!CanUseSession || !_isAuthenticated || !_updatePasswordForm.IsValid)
             {
                 return;
             }
 
             await DataService.UpdatePassword(_authUserModel);
 
+            if (!SessionIsCurrent) return;
             _updatePasswordDialogVisible = false;
-            // update auth state: log user out
-            await AuthService.LogoutAsync();
-
-            // set Alert notification on home page
-            AppState.AlertSeverity = Severity.Success;
-            AppState.AlertMessage = "Password successfully updated. Please log in again.";
-            NavManager.NavigateTo("/");
+            await Logout.RequireLoginAsync("Password successfully updated. Please log in again.");
         }
         catch (Exception ex)
         {
@@ -668,7 +668,7 @@
         UserSettingsDisplayModel senderSettings = (UserSettingsDisplayModel)sender;
 
         await VerifyAuthAndRedirectIfExpired();
-        DataService.UpdateSettingsData(senderSettings);
+        if (CanUseSession) DataService.UpdateSettingsData(senderSettings);
     }
 
     protected async void OnExistingUserPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -678,7 +678,7 @@
 
         // will only be triggered by name changes; other properties handled via dialogs
         await VerifyAuthAndRedirectIfExpired();
-        DataService.UpdateUserNameData(senderUser);
+        if (CanUseSession) DataService.UpdateUserNameData(senderUser);
     }
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)

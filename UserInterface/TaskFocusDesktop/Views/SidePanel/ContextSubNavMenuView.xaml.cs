@@ -36,6 +36,15 @@ namespace TaskFocusDesktop.Views.SidePanel
         {
             InitializeComponent();
             _previousLocalOrder = new Dictionary<ContextDisplayModel, int>();
+            IsEnabledChanged += CancelDragWhenDisabled;
+        }
+
+        private void CancelDragWhenDisabled(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (IsEnabled || !IsDragging) return;
+
+            IsDragging = false;
+            UndoPreviewInsertContextItem();
         }
 
         private void ListItemTextBlock_SelectParentListBoxItem(object sender, RoutedEventArgs e)
@@ -173,7 +182,7 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         private void ListItem_PreviewMouseMove(object sender, MouseEventArgs e)
         {
-            if (e.LeftButton == MouseButtonState.Pressed && sender is FrameworkElement frameworkElement)
+            if (IsEnabled && e.LeftButton == MouseButtonState.Pressed && sender is FrameworkElement frameworkElement)
             {
                 // flag for highlighting
                 IsDragging = true;
@@ -205,6 +214,8 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         private void ListItem_PreviewDragEnter(object sender, DragEventArgs e)
         {
+            if (!IsEnabled || !IsDragging) return;
+
             if (sender is FrameworkElement frameworkElement)
             {
                 var targetContextItem = (ContextDisplayModel)frameworkElement.DataContext; // task dropped onto
@@ -228,6 +239,13 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         private void ListItem_PreviewDrop(object sender, DragEventArgs e)
         {
+            if (!IsEnabled || !IsDragging || !_isPreviousLocalOrderStored)
+            {
+                e.Effects = DragDropEffects.None;
+                e.Handled = true;
+                return;
+            }
+
             if (sender is FrameworkElement frameworkElement)
             {
                 // remove visual highlighting flag
@@ -262,9 +280,14 @@ namespace TaskFocusDesktop.Views.SidePanel
         public void UndoPreviewInsertContextItem()
         {
             var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            foreach (var contextIndexPair in _previousLocalOrder)
+            var items = vm?.LocalContexts;
+            if (items != null && items.Count == _previousLocalOrder.Count && items.All(_previousLocalOrder.ContainsKey))
             {
-                vm.LocalContexts!.Move(vm.LocalContexts.IndexOf(contextIndexPair.Key), _previousLocalOrder[contextIndexPair.Key]);
+                foreach (var (item, index) in _previousLocalOrder)
+                {
+                    int currentIndex = items.IndexOf(item);
+                    if (currentIndex != index) items.Move(currentIndex, index);
+                }
             }
 
             _previousLocalOrder.Clear();

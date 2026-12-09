@@ -55,7 +55,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task OnSelectedProjectChanged()
         {
-            if (SelectedProject != null) {
+            if (CanUseSession && SelectedProject?.Id != null) {
                 var focusedProjectChangedEvent = new FocusedProjectChangedEvent((int)SelectedProject.Id!, SelectedProject.ProjectName);
                 await _events.PublishOnUIThreadAsync(focusedProjectChangedEvent);
             }
@@ -79,6 +79,13 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
+        internal void ClearSelection()
+        {
+            SelectedProject = null;
+            LocalProjects = null;
+            ProjectCount = 0;
+        }
+
         protected override void LoadLocalProjectData()
         {
             if (_dataService.IsDataStateLoaded())
@@ -94,7 +101,9 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         // saves updated project data to local data state on property change
         protected override async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            if (!CanUseSession) return;
             await VerifyAuthAndRedirectIfExpired();
+            if (!CanUseSession) return;
 
             string? changedProperty = e.PropertyName;
             ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;

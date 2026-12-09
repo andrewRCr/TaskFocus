@@ -13,6 +13,10 @@
     [CascadingParameter]
     public Task<AuthenticationState> AuthState { get; set; } = default!;
 
+    private CancellationToken _session;
+    private bool _disposed;
+    protected bool SessionIsCurrent => !_session.IsCancellationRequested;
+    protected bool CanUseSession => !_disposed && SessionIsCurrent && DataService.CanEdit;
     protected bool _isAuthenticated = false;
 
     protected List<string> dataRefreshTriggers = new List<string> {
@@ -50,6 +54,7 @@
 
     private async void AppStateChanged(String propertyName, AppState appState)
     {
+        if (_disposed || !SessionIsCurrent) return;
         bool changesOccured;
         if (propertyName == nameof(AppState.CanRefresh) && appState.CanRefresh && _deferredCollectionRefresh is string collection)
         {
@@ -73,6 +78,7 @@
 
     private async void DataStateChanged(String propertyName, IDataState dataState)
     {
+        if (_disposed || !SessionIsCurrent) return;
         bool changesOccured = HandleDataStateChanged(propertyName, dataState);
         if (changesOccured)
         {
@@ -82,6 +88,7 @@
 
     public virtual void Dispose()
     {
+        _disposed = true;
         AppState.AppStateChanged -= AppStateChanged;
         DataState.DataStateChanged -= DataStateChanged;
     }
@@ -89,6 +96,7 @@
     protected override void OnInitialized()
     {
         base.OnInitialized();
+        _session = DataService.SessionToken;
 
         AppState.AppStateChanged += AppStateChanged;
         DataState.DataStateChanged += DataStateChanged;
@@ -116,7 +124,7 @@
     protected async Task VerifyAuthAndRedirectIfExpired()
     {
         await VerifyAuth();
-        if (!_isAuthenticated)
+        if (SessionIsCurrent && !_isAuthenticated)
         {
             AppState.AlertSeverity = Severity.Warning;
             AppState.AlertMessage = "Session expired; please log in again.";
@@ -188,7 +196,7 @@
         string? changedProperty = e.PropertyName;
         ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;
 
-        if (!DataService.IsProjectCurrentlyBeingUpdated(senderProject))
+        if (CanUseSession && !DataService.IsProjectCurrentlyBeingUpdated(senderProject))
         {
             DataService.UpdateProjectData(senderProject);
         }
@@ -202,7 +210,7 @@
         string? changedProperty = e.PropertyName;
         ContextDisplayModel senderContext = (ContextDisplayModel)sender;
 
-        if (!DataService.IsContextCurrentlyBeingUpdated(senderContext))
+        if (CanUseSession && !DataService.IsContextCurrentlyBeingUpdated(senderContext))
         {
             DataService.UpdateContextData(senderContext);
         }
@@ -225,7 +233,8 @@
                 statusStr = "Syncing...";
                 break;
 
-            default:
+            case ESyncStatus.SyncFailed:
+                statusStr = "Sync failed";
                 break;
         }
 

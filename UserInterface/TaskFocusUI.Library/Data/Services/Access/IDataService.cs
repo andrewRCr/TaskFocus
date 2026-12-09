@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -10,11 +11,11 @@ namespace TaskFocusUI.Library.Data.Services.Access
     public interface IDataService
     {
         event EventHandler<string>? SyncRequestHandler;
-        event EventHandler<string>? SyncWithCompletionNotifyRequestHandler;
-        void InvokeSyncRequest(string sourceName, bool notifyOnCompletion = false);
+        void InvokeSyncRequest(string sourceName);
+        CancellationToken SessionToken { get; }
+        bool CanEdit { get; }
 
         bool IsDataStateLoaded();
-        bool IsAppRequestedSyncCompleted();
         DateTimeOffset GetDataStateLastSync();
         DataSyncResult GetDataStateLastSyncResult();
         ESyncStatus GetCurrentSyncStatus();

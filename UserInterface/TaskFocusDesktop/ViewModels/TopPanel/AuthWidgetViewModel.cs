@@ -1,6 +1,8 @@
 ﻿using Caliburn.Micro;
 using System;
+using System.Threading;
 using System.Threading.Tasks;
+using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Models;
@@ -9,14 +11,15 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
 {
     public class AuthWidgetViewModel : ViewModelBase
     {
-        private ILoggedInUserModel? _loggedInUser;
+        private readonly CancellationToken _session;
 
         public AuthWidgetViewModel(ILoggedInUserModel loggedInUser,
                                    IEventAggregator events,
-                                   IAppState appState) : base(events, appState)
+                                   IAppState appState,
+                                   IDataService dataService) : base(events, appState)
         {
-            _loggedInUser = loggedInUser;
-            if (_loggedInUser != null) UserFirstNameStr = _loggedInUser.FirstName;      
+            _session = dataService.SessionToken;
+            UserFirstNameStr = loggedInUser.FirstName;
         }
 
         private string? _userFirstNameStr;
@@ -52,13 +55,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
             try
             {
                 ErrorMessage = null;
-                _loggedInUser!.ResetUserModel();
-                UserFirstNameStr = null;
-
-                // raise logout event for LoginWidget to handle 
-                await _events.PublishOnUIThreadAsync(new LogoutNotifyEvent());
-                // raise auth status changed event for ShellView to handle
-                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false));
+                await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(false, _session));
             }
             catch (Exception ex)
             {

@@ -29,7 +29,9 @@ namespace TaskFocusUI.Library.Data.Services
         // for populating local data state
         public async Task FetchRemoteSettingsData()
         {
+            var session = _dataState.GetSession();
             var userSettings = await _userEndpoint.GetCurrentUserSettings();
+            session.Check();
             var displayUserSettings = _mapper.Map<UserSettingsDisplayModel>(userSettings);
 
             _dataState.SetUserSettings(displayUserSettings); 
@@ -39,6 +41,7 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateSettingsData(UserSettingsDisplayModel workingSettings)
         {
+            if (!CanEdit) return;
             // the server takes 1 to 90 days; a delay outside that (an emptied desktop field gives 0) keeps its current
             // value, so the other settings still save and cleanup never reads it
             var settings = workingSettings.Clone();

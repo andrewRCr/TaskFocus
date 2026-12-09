@@ -8,8 +8,6 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
-        private int _userUpdateEntered = 0;
-
         // helper methods
         // ====================
 
@@ -42,7 +40,9 @@ namespace TaskFocusUI.Library.Data.Services
         // for populating local data state
         public async Task FetchRemoteUserData()
         {
+            var session = Session;
             var userData = await _userEndpoint.GetCurrentUserData();
+            session.Check();
             var displayUserData = _mapper.Map<UserDisplayModel>(userData);
             _dataState.SetCurrentUser(displayUserData); 
             UpdateWorkingCurrentUserFromDataState(); // will trigger UI update
@@ -54,54 +54,42 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateUserNameData(UserDisplayModel workingCurrentUser)
         {
+            if (!CanEdit) return;
             if (_dataState.IsDataLoaded())
             {
                 if (_dataHelper.HasUserDataChanged(workingCurrentUser))
                 {
-                    // lock
-                    if (Interlocked.CompareExchange(ref _userUpdateEntered, 1, 0) != 0) { return; }
+                    workingCurrentUser.ClientLastUpdated = DateTimeOffset.Now;
+                    _dataState.GetCurrentUser()!.ValueAssign(workingCurrentUser);
 
-                    try
-                    {
-                        // update local data state
-                        workingCurrentUser.ClientLastUpdated = DateTimeOffset.Now; // flag for sync
-                        _dataState.GetCurrentUser()!.ValueAssign(workingCurrentUser);
-
-                        // add to changedUserData
-                        // don't duplicate if already had another update prior to push; update values instead
-                        if (_dataState.GetChangedUserData() == null) _dataState.SetChangedUserData(workingCurrentUser.Clone());
-                        else _dataState.GetChangedUserData()!.ValueAssign(workingCurrentUser);
-                    }
-                    finally
-                    {
-                        Interlocked.Exchange(ref _userUpdateEntered, 0);
-                    }
+                    if (_dataState.GetChangedUserData() == null) _dataState.SetChangedUserData(workingCurrentUser.Clone());
+                    else _dataState.GetChangedUserData()!.ValueAssign(workingCurrentUser);
                 }
             }
         }
 
         public async Task<bool> RequestUpdateEmail(UserModel user)
         {
-            // lock
-            if (Interlocked.CompareExchange(ref _userUpdateEntered, 1, 0) != 0) { return false; }
+            var session = Session;
+            if (!CanEdit || Interlocked.CompareExchange(ref session.AccountRequest, 1, 0) != 0) return false;
 
             try
             {
                 bool result = await _userEndpoint.RequestUpdateEmail(user);
-                // ensure local data state updated, as this property is user-editable and visible
+                if (session.Token.IsCancellationRequested) return false;
                 InvokeSyncRequest(nameof(RequestUpdateEmail));
                 return result;
             }
             finally
             {
-                Interlocked.Exchange(ref _userUpdateEntered, 0);
+                Interlocked.Exchange(ref session.AccountRequest, 0);
             }
         }
 
         public async Task UpdatePassword(CreateUserModel updatedUserModel)
         {
-            // lock
-            if (Interlocked.CompareExchange(ref _userUpdateEntered, 1, 0) != 0)
+            var session = Session;
+            if (!CanEdit || Interlocked.CompareExchange(ref session.AccountRequest, 1, 0) != 0)
             {
                 throw new InvalidOperationException("An account update is already in progress. Please try again.");
             }
@@ -112,7 +100,7 @@ namespace TaskFocusUI.Library.Data.Services
             }
             finally
             {
-                Interlocked.Exchange(ref _userUpdateEntered, 0);
+                Interlocked.Exchange(ref session.AccountRequest, 0);
             }
         }
 

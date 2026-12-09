@@ -448,8 +448,9 @@ namespace TaskFocusUI.Library.Tests
             var sync = CreateSyncService();
             Assert.False(await sync.TrySync());
 
+            Assert.True(await sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
             _data.ResetDataStateOnLogout();
-            Assert.True(await sync.TrySync()); // signing in reloads the server lists
+            Assert.True(await sync.TrySync());
             Assert.True(await sync.TrySync());
 
             Assert.DoesNotContain(_api.Contexts, context => context.Id == 70);
@@ -529,7 +530,7 @@ namespace TaskFocusUI.Library.Tests
         [Theory]
         [InlineData(false, 1)]
         [InlineData(true, 2)]
-        public async Task RetryingCreateAfterSigningBackInLoadsAllServerContexts(bool committedBeforeFailure, int expectedRows)
+        public async Task RetryingCreateAtSignOutLoadsAllServerContextsOnSignIn(bool committedBeforeFailure, int expectedRows)
         {
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
@@ -541,13 +542,13 @@ namespace TaskFocusUI.Library.Tests
             Assert.Single(_state.GetChangedContextData());
             Assert.Equal(committedBeforeFailure ? 1 : 0, _api.Contexts.Count);
 
+            Assert.True(await sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+            AssertSingleContextInsert();
             _data.ResetDataStateOnLogout();
             Assert.True(await sync.TrySync()); // signing in reloads the server lists
-            Assert.True(await sync.TrySync()); // retry the pending create
 
             Assert.Equal(expectedRows, _api.Contexts.Count);
             AssertLocalContextsMatchServer();
-            AssertSingleContextInsert();
         }
 
         public void Dispose() => _api.Dispose();

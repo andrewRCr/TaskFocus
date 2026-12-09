@@ -77,10 +77,16 @@ namespace TaskFocusUI.Library.Data.State
         public static void SetLastSyncResult(this IDataState iface,
                                           DataSyncResult result) => ((IDataStateInternal)iface).LastSyncResult = result;
 
-        public static bool GetAppRequestedSyncCompleted(this IDataState iface) => ((IDataStateInternal)iface).AppRequestedSyncCompleted;
+        internal static ClientSession GetSession(this IDataState state) => ((IDataStateInternal)state).Session;
 
-        public static void SetAppRequestedSyncCompleted(this IDataState iface,
-                                          bool completed) => ((IDataStateInternal)iface).AppRequestedSyncCompleted = completed;
+        internal static void EndSession(this IDataState state)
+        {
+            var data = (IDataStateInternal)state;
+            var ended = data.Session;
+            data.Session = new ClientSession();
+            ended.End();
+        }
+
 
         public static UserDisplayModel? GetChangedUserData(this IDataState iface) => ((IDataStateInternal)iface).ChangedUserData;
 

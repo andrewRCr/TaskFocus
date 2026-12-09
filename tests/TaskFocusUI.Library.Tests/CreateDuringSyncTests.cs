@@ -179,12 +179,10 @@ public sealed class CreateDuringSyncTests : IDisposable
         Assert.Empty(_api.ServerIds(resource));
         Assert.Same(queued, Assert.Single(Queued(resource)));
 
-        _data.ResetDataStateOnLogout();
-        Assert.True(await _sync.TrySync());
-        _api.DeleteResponse = HttpStatusCode.OK;
-        Exception? retryError = null;
-        Assert.True(await _sync.TrySync(onFailure: error => retryError = error), retryError?.ToString());
+        _api.DeleteLookups.Clear();
+        Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
 
+        Assert.Equal((resource, queued.Id!.Value), Assert.Single(_api.DeleteLookups));
         Assert.Empty(Queued(resource));
         Assert.Empty(Page(resource));
         Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
@@ -193,13 +191,15 @@ public sealed class CreateDuringSyncTests : IDisposable
     [Theory]
     [InlineData("task")]
     [InlineData("project")]
-    public async Task RenameDuringCreatePostShowsStoredNameAfterSync(string resource)
+    public async Task RenameDuringCreatePostIsSavedOnSignOut(string resource)
     {
         await CreateWithRenameDuringPostAsync(resource);
-
         Assert.Equal("Before", Assert.Single(_api.ServerNames(resource)));
-        Assert.Equal("Before", Name(Assert.Single(Saved(resource))));
-        Assert.Equal("Before", Name(Assert.Single(Page(resource))));
+        Assert.Equal("After", Name(Assert.Single(Page(resource))));
+
+        Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+        Assert.Equal("After", Assert.Single(_api.ServerNames(resource)));
+        Assert.Equal("After", Name(Assert.Single(Saved(resource))));
         Assert.Empty(Queued(resource));
     }
 
@@ -211,11 +211,11 @@ public sealed class CreateDuringSyncTests : IDisposable
         await CreateWithRenameDuringPostAsync(resource);
 
         Assert.Equal("Before", Assert.Single(_api.ServerNames(resource)));
-        Rename(Assert.Single(Page(resource)), "After");
+        Rename(Assert.Single(Page(resource)), "Final name");
         Assert.True(await _sync.TrySync());
 
-        Assert.Equal("After", Assert.Single(_api.ServerNames(resource)));
-        Assert.Equal("After", Name(Assert.Single(Page(resource))));
+        Assert.Equal("Final name", Assert.Single(_api.ServerNames(resource)));
+        Assert.Equal("Final name", Name(Assert.Single(Page(resource))));
     }
 
     [Fact]
@@ -501,6 +501,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         public Func<string, Task>? BeforeList { get; set; }
         public Action? BeforeCreateReply { get; set; }
         public HttpStatusCode DeleteResponse { get; set; } = HttpStatusCode.OK;
+        public List<(string Resource, int Id)> DeleteLookups { get; } = new();
         public List<string> PostedNames { get; } = new();
         public List<int?> PostedProjectOrders { get; } = new();
         public DateTime CompletionDate { get; } = DateTime.UtcNow;
@@ -540,10 +541,14 @@ public sealed class CreateDuringSyncTests : IDisposable
                 case "task" when path[3] == "GetTaskById":
                     return Reply(Tasks[int.Parse(path[4])]);
                 case "project" when path[3] == "GetProjectById":
-                    return Projects.TryGetValue(int.Parse(path[4]), out var existingProject)
+                    int projectId = int.Parse(path[4]);
+                    DeleteLookups.Add(("project", projectId));
+                    return Projects.TryGetValue(projectId, out var existingProject)
                         ? Reply(existingProject) : new(HttpStatusCode.NoContent);
                 case "context" when path[3] == "GetContextById":
-                    return Contexts.TryGetValue(int.Parse(path[4]), out var existingContext)
+                    int contextId = int.Parse(path[4]);
+                    DeleteLookups.Add(("context", contextId));
+                    return Contexts.TryGetValue(contextId, out var existingContext)
                         ? Reply(existingContext) : new(HttpStatusCode.NoContent);
                 case "task" when request.Method == HttpMethod.Post:
                     var task = (await request.Content!.ReadFromJsonAsync<TaskModel>(cancellationToken))!;
