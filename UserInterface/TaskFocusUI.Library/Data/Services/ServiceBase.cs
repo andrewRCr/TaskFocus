@@ -45,8 +45,15 @@ namespace TaskFocusUI.Library.Data.Services
         // wrapper/alt for logging in either client
         private void CreateLogMessage(string message, string logLevel)
         {
-            if (_logger != null) _logger.LogInformation($"{"WebUI -"} [{GetTimestamp()}] {string.Format(message)}");         
-            else  Debug.WriteLine($"DesktopUI - {GetTopLevelString(this.ToString()!)} - {logLevel}: [{GetTimestamp()}] {message}");          
+            if (_logger != null)
+            {
+                var level = logLevel == "ERROR" ? LogLevel.Error : LogLevel.Information;
+                _logger.Log(level, "{Message}", $"WebUI - [{GetTimestamp()}] {message}");
+            }
+            else
+            {
+                Debug.WriteLine($"DesktopUI - {GetTopLevelString(this.ToString()!)} - {logLevel}: [{GetTimestamp()}] {message}");
+            }
         }
 
         protected string GetTopLevelString(string thisStr)
