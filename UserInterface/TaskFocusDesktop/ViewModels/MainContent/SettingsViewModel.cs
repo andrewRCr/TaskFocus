@@ -249,8 +249,10 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             UserSettingsDisplayModel senderSettings = (UserSettingsDisplayModel)sender;
 
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
+            _dataService.AdmitEdit(edit);
             _dataService.UpdateSettingsData(senderSettings);
         }
 
@@ -262,8 +264,10 @@ namespace TaskFocusDesktop.ViewModels.MainContent
 
             // will only be triggered by name changes; other properties handled via dialogs
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
+            _dataService.AdmitEdit(edit);
             _dataService.UpdateUserNameData(senderUser);         
         }
 

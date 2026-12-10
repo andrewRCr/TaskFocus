@@ -31,8 +31,7 @@ namespace TaskFocusUI.Library.Models
             get { return _projectName; }
             set
             {
-                _projectName = value;
-                CallPropertyChanged(nameof(ProjectName));
+                ScalarChange.Set(this, ref _projectName, value, nameof(ProjectName), PropertyChanged);
             }
         }
 
@@ -75,15 +74,23 @@ namespace TaskFocusUI.Library.Models
         public ProjectDisplayModel Clone()
         {
             var serialized = JsonConvert.SerializeObject(this);
-            return JsonConvert.DeserializeObject<ProjectDisplayModel>(serialized)!;
+            var copy = JsonConvert.DeserializeObject<ProjectDisplayModel>(serialized)!;
+            ScalarChange.CopyChanges(this, copy);
+            return copy;
         }
 
         // for updating while maintaining references
+        internal void ApplyName(string value, ScalarChange? attempt)
+        {
+            if (attempt == null) ScalarChange.Copy(this, ref _projectName, value, nameof(ProjectName), PropertyChanged);
+            else ScalarChange.Set(this, ref _projectName, value, nameof(ProjectName), PropertyChanged, attempt);
+        }
+
         public void ValueAssign(ProjectDisplayModel source)
         {
             Id = source.Id;
             UserId = source.UserId;
-            ProjectName = source.ProjectName;
+            ScalarChange.Copy(this, ref _projectName, source.ProjectName, nameof(ProjectName), PropertyChanged);
             OrderIndex = source.OrderIndex;
             ContextId = source.ContextId;
             ContextName = source.ContextName;
@@ -94,6 +101,7 @@ namespace TaskFocusUI.Library.Models
             ClientLastUpdated = source.ClientLastUpdated;
             Deleted = source.Deleted;
             TempLocalId = source.TempLocalId;
+            ScalarChange.CopyChanges(source, this);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

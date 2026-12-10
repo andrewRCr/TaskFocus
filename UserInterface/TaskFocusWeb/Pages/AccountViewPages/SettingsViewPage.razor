@@ -667,8 +667,13 @@
         string? changedProperty = e.PropertyName;
         UserSettingsDisplayModel senderSettings = (UserSettingsDisplayModel)sender;
 
+        using var edit = DataService.CaptureEdit(sender, e);
         await VerifyAuthAndRedirectIfExpired();
-        if (CanUseSession) DataService.UpdateSettingsData(senderSettings);
+        if (CanUseSession)
+        {
+            DataService.AdmitEdit(edit);
+            DataService.UpdateSettingsData(senderSettings);
+        }
     }
 
     protected async void OnExistingUserPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -677,8 +682,13 @@
         UserDisplayModel senderUser = (UserDisplayModel)sender;
 
         // will only be triggered by name changes; other properties handled via dialogs
+        using var edit = DataService.CaptureEdit(sender, e);
         await VerifyAuthAndRedirectIfExpired();
-        if (CanUseSession) DataService.UpdateUserNameData(senderUser);
+        if (CanUseSession)
+        {
+            DataService.AdmitEdit(edit);
+            DataService.UpdateUserNameData(senderUser);
+        }
     }
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)

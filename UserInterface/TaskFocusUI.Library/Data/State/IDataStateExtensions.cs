@@ -14,6 +14,12 @@ namespace TaskFocusUI.Library.Data.State
 
         public static UserDisplayModel? GetWorkingCurrentUser(this IDataState iface) => ((IDataStateInternal)iface).WorkingCurrentUser;
 
+        internal static void SetWorkingCurrentUser(this IDataState state, UserDisplayModel? value, bool notify) =>
+            ((IDataStateInternal)state).SetWorkingCurrentUser(value, notify);
+
+        internal static void SetWorkingUserSettings(this IDataState state, UserSettingsDisplayModel? value, bool notify) =>
+            ((IDataStateInternal)state).SetWorkingUserSettings(value, notify);
+
         public static void SetWorkingCurrentUser(this IDataState iface,
                                           UserDisplayModel? workingUser) => ((IDataStateInternal)iface).WorkingCurrentUser = workingUser;
 
@@ -83,8 +89,8 @@ namespace TaskFocusUI.Library.Data.State
         {
             var data = (IDataStateInternal)state;
             var ended = data.Session;
-            data.Session = new ClientSession();
             ended.End();
+            data.Session = new ClientSession();
         }
 
 

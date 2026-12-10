@@ -202,7 +202,7 @@ namespace TaskFocusUI.Library.Data.Services
         private static int NextIndex(IEnumerable<TaskDisplayModel> tasks, Func<TaskDisplayModel, int?> index) => (tasks.Max(index) ?? -1) + 1;
 
         // processes updated task data locally + flags for sync
-        private void ProcessLocalTaskUpdate(TaskDataCompareResult compareResult, TaskDisplayModel workingTask)
+        private void ProcessLocalTaskUpdate(ClientSession session, TaskDataCompareResult compareResult, TaskDisplayModel workingTask)
         {
             if (!compareResult.IndicesOnly)
             {
@@ -214,31 +214,17 @@ namespace TaskFocusUI.Library.Data.Services
                 HandleTaskViewChanges(workingTask);
             }
 
-            // update data state Tasks object from WorkingTasks copy
-            workingTask.ClientLastUpdated = DateTimeOffset.Now; // flag for sync
-            if (workingTask.Id == null) // task hasn't yet been inserted on server; pending push
+            lock (session.Gate)
             {
-                // update standard client data state copy
-                var dataStateTask = _dataState.GetTasks()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
-                if (dataStateTask != null) dataStateTask.ValueAssign(workingTask);
+                if (session != Session || session.Leaving) return;
+                workingTask.ClientLastUpdated = DateTimeOffset.Now;
+                FindRow(_dataState.GetTasks(), workingTask)?.ValueAssign(workingTask);
 
-                // update changedTaskData copy of task
-                // note: only need to track pending property changes in ChangedTaskData if task has never been pushed
-                var queuedChangedTask = _dataState.GetChangedTaskData()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
-                if (queuedChangedTask != null) queuedChangedTask.ValueAssign(workingTask);
-            }
-            else
-            {
-                // update standard client data state copy
-                var dataStateTask = _dataState.GetTasks()!.Find(x => x.Id == workingTask.Id);
-                if (dataStateTask != null) dataStateTask.ValueAssign(workingTask);
-
-                // add copy to ChangedTaskData
-                // don't duplicate if already had another update pending prior to push; update values instead
-                var alreadyQueued = _dataState.GetChangedTaskData().Where(
-                    x => x.Id == workingTask.Id);
-                if (!alreadyQueued.Any())  _dataState.GetChangedTaskData().Add(workingTask.Clone()); 
-                else alreadyQueued.FirstOrDefault()!.ValueAssign(workingTask);
+                var queue = _dataState.GetChangedTaskData();
+                var queued = FindRow(queue, workingTask);
+                if (queued != null) queued.ValueAssign(workingTask);
+                else if (workingTask.Id.HasValue) queue.Add(queued = workingTask.Clone());
+                if (queued != null) session.Restamp(queued);
             }
         }
 
@@ -318,8 +304,13 @@ namespace TaskFocusUI.Library.Data.Services
                 // taken off this device, and the page, before the delete is sent, so it can't be edited while or after it
                 // goes. if the delete fails (or its reply is lost), the task may still be on the server; the next sign-in
                 // loads it and its first sync deletes it.
-                _dataState.GetTasks()!.Remove(task);
-                _dataState.GetWorkingTasks()?.RemoveAll(x => x.Id == task.Id);
+                lock (session.Gate)
+                {
+                    session.Check();
+                    EndRow(session, task);
+                    _dataState.GetTasks()!.Remove(task);
+                    _dataState.GetWorkingTasks()?.RemoveAll(x => x.Id == task.Id);
+                }
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
 
                 session.Check();
@@ -388,7 +379,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public void AddTask(TaskDisplayModel workingTask)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             if (string.IsNullOrWhiteSpace(workingTask.TaskName)) { return; }
 
             if (workingTask.ProjectName == null || workingTask.ContextName == null)
@@ -404,17 +396,23 @@ namespace TaskFocusUI.Library.Data.Services
                 workingTask.TodayIndex = NextIndex(_dataState.GetTasks()!, x => x.TodayIndex);
             }
 
-            // give temp local tracking id
-            var currentTempId = _dataState.GetTempTaskId();
-            workingTask.TempLocalId = _dataState.SetTempTaskId(++currentTempId);
+            lock (session.Gate)
+            {
+                if (session != Session || session.Leaving) return;
+                // give temp local tracking id
+                var currentTempId = _dataState.GetTempTaskId();
+                workingTask.TempLocalId = _dataState.SetTempTaskId(++currentTempId);
 
-            // flag for sync
-            workingTask.ClientLastUpdated = DateTimeOffset.Now;
-            _dataState.GetChangedTaskData().Add(workingTask.Clone());
+                // flag for sync
+                workingTask.ClientLastUpdated = DateTimeOffset.Now;
+                var queued = workingTask.Clone();
+                _dataState.GetChangedTaskData().Add(queued);
+                session.Restamp(queued);
 
-            // update local data state
-            _dataState.GetWorkingTasks()!.Add(workingTask.Clone());
-            _dataState.GetTasks()!.Add(workingTask.Clone());
+                // update local data state
+                _dataState.GetWorkingTasks()!.Add(workingTask.Clone());
+                _dataState.GetTasks()!.Add(workingTask.Clone());
+            }
 
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
@@ -423,41 +421,49 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local delete, flags for sync, refreshes UI
         public void DeleteTask(TaskDisplayModel workingTask)
         {
-            if (!CanEdit) return;
-            // update local data state
-            if (workingTask.Id == null) // never existed on server; insert was pending push
+            var session = Session;
+            if (session.Leaving) return;
+            lock (session.Gate)
             {
-                // local delete
-                var dataStateTask = _dataState.GetTasks()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
-                if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
-                var changedTask = _dataState.GetChangedTaskData().Find(x => x.TempLocalId == workingTask.TempLocalId);
-                if (changedTask != null)
+                if (session != Session || session.Leaving) return;
+                EndRow(session, workingTask);
+                // update local data state
+                if (workingTask.Id == null) // never existed on server; insert was pending push
                 {
-                    if (ReferenceEquals(_dataState.GetSession().Creating, changedTask))
+                    // local delete
+                    var dataStateTask = _dataState.GetTasks()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
+                    if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
+                    var changedTask = _dataState.GetChangedTaskData().Find(x => x.TempLocalId == workingTask.TempLocalId);
+                    if (changedTask != null)
                     {
-                        changedTask.Deleted = DateTimeOffset.Now;
-                        changedTask.ClientLastUpdated = changedTask.Deleted.Value;
+                        if (ReferenceEquals(_dataState.GetSession().Creating, changedTask))
+                        {
+                            changedTask.Deleted = DateTimeOffset.Now;
+                            changedTask.ClientLastUpdated = changedTask.Deleted.Value;
+                            session.Restamp(changedTask);
+                        }
+                        else _dataState.GetChangedTaskData().Remove(changedTask);
                     }
-                    else _dataState.GetChangedTaskData().Remove(changedTask);
+                    _dataState.GetWorkingTasks()!.Remove(workingTask);
                 }
-                _dataState.GetWorkingTasks()!.Remove(workingTask);
-            }
-            else
-            {
-                TaskDisplayModel dataStateTask = _dataState.GetTasks()!.Find(x => x.Id == workingTask.Id)!;
-                // flag for server delete on sync
-                dataStateTask.Deleted = DateTimeOffset.Now;
-                dataStateTask.ClientLastUpdated = DateTimeOffset.Now;
+                else
+                {
+                    TaskDisplayModel dataStateTask = _dataState.GetTasks()!.Find(x => x.Id == workingTask.Id)!;
+                    // flag for server delete on sync
+                    dataStateTask.Deleted = DateTimeOffset.Now;
+                    dataStateTask.ClientLastUpdated = DateTimeOffset.Now;
 
-                // if had an update pending push, turn it into the delete instead of adding a duplicate to changedTaskData
-                // only mark it: a push may already be sending its values
-                var queuedTask = _dataState.GetChangedTaskData().Find(x => x.Id == dataStateTask.Id);
-                if (queuedTask == null) _dataState.GetChangedTaskData().Add(dataStateTask.Clone());
-                else queuedTask.Deleted = dataStateTask.Deleted;
+                    // if had an update pending push, turn it into the delete instead of adding a duplicate to changedTaskData
+                    // only mark it: a push may already be sending its values
+                    var queuedTask = _dataState.GetChangedTaskData().Find(x => x.Id == dataStateTask.Id);
+                    if (queuedTask == null) _dataState.GetChangedTaskData().Add(queuedTask = dataStateTask.Clone());
+                    else queuedTask.Deleted = dataStateTask.Deleted;
+                    session.Restamp(queuedTask);
 
-                // local delete
-                if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
-                _dataState.GetWorkingTasks()!.Remove(workingTask);
+                    // local delete
+                    if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
+                    _dataState.GetWorkingTasks()!.Remove(workingTask);
+                }
             }
 
             // trigger UI update
@@ -467,7 +473,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, refreshes UI
         public void UpdateTaskData(TaskDisplayModel workingTask, bool forceUpdate = false)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             TaskDataCompareResult compareResult = _dataHelper.HasTaskDataChanged(workingTask);
 
             if (compareResult.HasChanged || forceUpdate)
@@ -489,7 +496,7 @@ namespace TaskFocusUI.Library.Data.Services
 
                 // do any additional required processing (updating indices, etc)
                 // as well as update non-working local copies + flag for sync
-                ProcessLocalTaskUpdate(compareResult, workingTask);
+                ProcessLocalTaskUpdate(session, compareResult, workingTask);
 
                 // unlock
                 Interlocked.Exchange(ref _taskUpdateEntered, 0);

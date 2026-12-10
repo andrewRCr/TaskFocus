@@ -191,6 +191,7 @@
     // saves updated project data to local data state on property change
     protected async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        using var edit = DataService.CaptureEdit(sender, e);
         await VerifyAuthAndRedirectIfExpired();
 
         string? changedProperty = e.PropertyName;
@@ -198,6 +199,7 @@
 
         if (CanUseSession && !DataService.IsProjectCurrentlyBeingUpdated(senderProject))
         {
+            DataService.AdmitEdit(edit);
             DataService.UpdateProjectData(senderProject);
         }
     }
@@ -205,6 +207,7 @@
     // saves updated context data to local data state on property change
     protected async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        using var edit = DataService.CaptureEdit(sender, e);
         await VerifyAuthAndRedirectIfExpired();
 
         string? changedProperty = e.PropertyName;
@@ -212,6 +215,7 @@
 
         if (CanUseSession && !DataService.IsContextCurrentlyBeingUpdated(senderContext))
         {
+            DataService.AdmitEdit(edit);
             DataService.UpdateContextData(senderContext);
         }
     }

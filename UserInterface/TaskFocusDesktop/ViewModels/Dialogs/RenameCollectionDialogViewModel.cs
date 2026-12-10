@@ -59,6 +59,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     return;
                 }
 
+                using var attempt = _dataService.CaptureRename(SelectedProject, UpdatedCollectionName ?? string.Empty);
                 if (string.IsNullOrWhiteSpace(UpdatedCollectionName))
                 {
                     IsFeedbackError = true;
@@ -74,7 +75,8 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     IsFeedbackError = false;
                     FeedbackMessage = null;
 
-                    SelectedProject.ProjectName = UpdatedCollectionName!;
+                    _dataService.ApplyRename(SelectedProject, attempt, UpdatedCollectionName!);
+                    _dataService.AdmitEdit(attempt);
                     _dataService.UpdateProjectData(SelectedProject);
 
                     FeedbackMessage = "Project renamed!";
@@ -93,6 +95,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     return;
                 }
 
+                using var attempt = _dataService.CaptureRename(SelectedContext, UpdatedCollectionName ?? string.Empty);
                 if (string.IsNullOrWhiteSpace(UpdatedCollectionName))
                 {
                     IsFeedbackError = true;
@@ -108,7 +111,8 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                     IsFeedbackError = false;
                     FeedbackMessage = null;
 
-                    SelectedContext.ContextName = UpdatedCollectionName!;
+                    _dataService.ApplyRename(SelectedContext, attempt, UpdatedCollectionName!);
+                    _dataService.AdmitEdit(attempt);
                     _dataService.UpdateContextData(SelectedContext);
 
                     FeedbackMessage = "Context renamed!";

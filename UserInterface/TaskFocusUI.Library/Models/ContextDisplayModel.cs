@@ -26,8 +26,7 @@ namespace TaskFocusUI.Library.Models
             get { return _contextName; }
             set
             {
-                _contextName = value;
-                CallPropertyChanged(nameof(ContextName));
+                ScalarChange.Set(this, ref _contextName, value, nameof(ContextName), PropertyChanged);
             }
         }
 
@@ -71,20 +70,29 @@ namespace TaskFocusUI.Library.Models
         public ContextDisplayModel Clone()
         {
             var serialized = JsonConvert.SerializeObject(this);
-            return JsonConvert.DeserializeObject<ContextDisplayModel>(serialized)!;
+            var copy = JsonConvert.DeserializeObject<ContextDisplayModel>(serialized)!;
+            ScalarChange.CopyChanges(this, copy);
+            return copy;
         }
 
         // for updating while maintaining references
+        internal void ApplyName(string value, ScalarChange? attempt)
+        {
+            if (attempt == null) ScalarChange.Copy(this, ref _contextName, value, nameof(ContextName), PropertyChanged);
+            else ScalarChange.Set(this, ref _contextName, value, nameof(ContextName), PropertyChanged, attempt);
+        }
+
         public void ValueAssign(ContextDisplayModel source)
         {
             Id = source.Id;
             UserId = source.UserId;
-            ContextName = source.ContextName;
+            ScalarChange.Copy(this, ref _contextName, source.ContextName, nameof(ContextName), PropertyChanged);
             OrderIndex = source.OrderIndex;
             ServerLastUpdated = source.ServerLastUpdated;
             ClientLastUpdated = source.ClientLastUpdated;
             Deleted = source.Deleted;
             TempLocalId = source.TempLocalId;
+            ScalarChange.CopyChanges(source, this);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

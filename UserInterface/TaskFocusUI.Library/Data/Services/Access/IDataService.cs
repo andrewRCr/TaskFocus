@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.State;
@@ -14,6 +15,10 @@ namespace TaskFocusUI.Library.Data.Services.Access
         void InvokeSyncRequest(string sourceName);
         CancellationToken SessionToken { get; }
         bool CanEdit { get; }
+        ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification);
+        ScalarEdit? CaptureRename(ICollectionDisplayModel working, string name);
+        void ApplyRename(ICollectionDisplayModel working, ScalarEdit? attempt, string currentName);
+        void AdmitEdit(ScalarEdit? edit);
 
         bool IsDataStateLoaded();
         DateTimeOffset GetDataStateLastSync();

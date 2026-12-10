@@ -307,6 +307,7 @@ namespace TaskFocusDesktop.ViewModels.Base
         protected virtual async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
@@ -318,6 +319,7 @@ namespace TaskFocusDesktop.ViewModels.Base
                 if (changedProperty!.Contains("Index") && !CanUpdateOrderingIndices) return;
 
                 //_logger.Info($"{this.ToString()}: workingTask property changed: {senderTask.TaskName}'s property {changedProperty} was changed.");
+                _dataService.AdmitEdit(edit);
                 _dataService.UpdateTaskData(senderTask);
             }
         }
@@ -326,6 +328,7 @@ namespace TaskFocusDesktop.ViewModels.Base
         protected virtual async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
@@ -338,7 +341,8 @@ namespace TaskFocusDesktop.ViewModels.Base
 
                 // only ProjectSubNavMenuViewModel handles reorder updates
                 if (changedProperty!.Contains("Index")) return;
-                else _dataService.UpdateProjectData(senderProject);
+                _dataService.AdmitEdit(edit);
+                _dataService.UpdateProjectData(senderProject);
             }
         }
 
@@ -346,6 +350,7 @@ namespace TaskFocusDesktop.ViewModels.Base
         protected virtual async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
@@ -358,7 +363,8 @@ namespace TaskFocusDesktop.ViewModels.Base
 
                 // only ContextSubNavMenuViewModel handles reorder updates
                 if (changedProperty!.Contains("Index"))return;
-                else _dataService.UpdateContextData(senderContext);
+                _dataService.AdmitEdit(edit);
+                _dataService.UpdateContextData(senderContext);
             }
         }
 

@@ -82,6 +82,18 @@ namespace TaskFocusUI.Library.Data.State
 
         ClientSession IDataStateInternal.Session { get; set; } = new();
 
+        private void SetWorkingRows<T>(ref List<T>? working, List<T>? value, List<T>? saved, EDataRefreshType type)
+            where T : ISyncableData
+        {
+            var session = ((IDataStateInternal)this).Session;
+            lock (session.Gate)
+            {
+                working = value;
+                session.RemoveMissingRows(saved, working);
+            }
+            DataStateChanged?.Invoke(type.ToString(), this);
+        }
+
         private UserDisplayModel? _currentUser;
         UserDisplayModel? IDataStateInternal.CurrentUser
         {
@@ -93,11 +105,13 @@ namespace TaskFocusUI.Library.Data.State
         UserDisplayModel? IDataStateInternal.WorkingCurrentUser
         {
             get => _workingCurrentUser;
-            set 
-            {
-                _workingCurrentUser = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.User), this);
-            }
+            set => ((IDataStateInternal)this).SetWorkingCurrentUser(value, true);
+        }
+
+        void IDataStateInternal.SetWorkingCurrentUser(UserDisplayModel? value, bool notify)
+        {
+            _workingCurrentUser = value;
+            if (notify) DataStateChanged?.Invoke(nameof(EDataRefreshType.User), this);
         }
 
         private UserSettingsDisplayModel? _userSettings = default!;
@@ -111,11 +125,13 @@ namespace TaskFocusUI.Library.Data.State
         UserSettingsDisplayModel? IDataStateInternal.WorkingUserSettings
         {
             get => _workingUserSettings;
-            set 
-            {
-                _workingUserSettings = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.Settings), this);
-            }
+            set => ((IDataStateInternal)this).SetWorkingUserSettings(value, true);
+        }
+
+        void IDataStateInternal.SetWorkingUserSettings(UserSettingsDisplayModel? value, bool notify)
+        {
+            _workingUserSettings = value;
+            if (notify) DataStateChanged?.Invoke(nameof(EDataRefreshType.Settings), this);
         }
 
         private List<TaskDisplayModel>? _tasks;
@@ -129,11 +145,7 @@ namespace TaskFocusUI.Library.Data.State
         List<TaskDisplayModel>? IDataStateInternal.WorkingTasks
         {
             get => _workingTasks;
-            set 
-            {
-                _workingTasks = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.Tasks), this);
-            }
+            set => SetWorkingRows(ref _workingTasks, value, _tasks, EDataRefreshType.Tasks);
         }
 
         private List<ProjectDisplayModel>? _projects;
@@ -147,11 +159,7 @@ namespace TaskFocusUI.Library.Data.State
         List<ProjectDisplayModel>? IDataStateInternal.WorkingProjects
         {
             get => _workingProjects;
-            set 
-            {
-                _workingProjects = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.Projects), this);
-            }
+            set => SetWorkingRows(ref _workingProjects, value, _projects, EDataRefreshType.Projects);
         }
 
         private List<ContextDisplayModel>? _contexts;
@@ -165,11 +173,7 @@ namespace TaskFocusUI.Library.Data.State
         List<ContextDisplayModel>? IDataStateInternal.WorkingContexts
         {
             get => _workingContexts;
-            set 
-            { 
-                _workingContexts = value;
-                DataStateChanged?.Invoke(nameof(EDataRefreshType.Contexts), this);
-            }
+            set => SetWorkingRows(ref _workingContexts, value, _contexts, EDataRefreshType.Contexts);
         }
 
         bool IDataStateInternal.IsDataLoaded()

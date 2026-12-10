@@ -22,8 +22,7 @@ namespace TaskFocusUI.Library.Models
             get { return _cleanUpImmediately; }
             set
             {
-                _cleanUpImmediately = value;
-                CallPropertyChanged(nameof(CleanUpImmediately));
+                ScalarChange.Set(this, ref _cleanUpImmediately, value, nameof(CleanUpImmediately), PropertyChanged);
             }
         }
 
@@ -33,8 +32,7 @@ namespace TaskFocusUI.Library.Models
             get { return _cleanUpDelayDays; }
             set
             {
-                _cleanUpDelayDays = value;
-                CallPropertyChanged(nameof(CleanUpDelayDays));
+                ScalarChange.Set(this, ref _cleanUpDelayDays, value, nameof(CleanUpDelayDays), PropertyChanged);
             }
         }
 
@@ -44,26 +42,28 @@ namespace TaskFocusUI.Library.Models
             get { return _deleteDelayDays; }
             set
             {
-                _deleteDelayDays = value;
-                CallPropertyChanged(nameof(DeleteDelayDays));
+                ScalarChange.Set(this, ref _deleteDelayDays, value, nameof(DeleteDelayDays), PropertyChanged);
             }
         }
 
         public UserSettingsDisplayModel Clone()
         {
             var serialized = JsonConvert.SerializeObject(this);
-            return JsonConvert.DeserializeObject<UserSettingsDisplayModel>(serialized)!;
+            var copy = JsonConvert.DeserializeObject<UserSettingsDisplayModel>(serialized)!;
+            ScalarChange.CopyChanges(this, copy);
+            return copy;
         }
 
         // for updating while maintaining references
         public void ValueAssign(UserSettingsDisplayModel source)
         {
             Id = source.Id;
-            CleanUpImmediately = source.CleanUpImmediately;
-            CleanUpDelayDays = source.CleanUpDelayDays;
-            DeleteDelayDays = source.DeleteDelayDays;
+            ScalarChange.Copy(this, ref _cleanUpImmediately, source.CleanUpImmediately, nameof(CleanUpImmediately), PropertyChanged);
+            ScalarChange.Copy(this, ref _cleanUpDelayDays, source.CleanUpDelayDays, nameof(CleanUpDelayDays), PropertyChanged);
+            ScalarChange.Copy(this, ref _deleteDelayDays, source.DeleteDelayDays, nameof(DeleteDelayDays), PropertyChanged);
             ServerLastUpdated = source.ServerLastUpdated;
             ClientLastUpdated = source.ClientLastUpdated;
+            ScalarChange.CopyChanges(source, this);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
