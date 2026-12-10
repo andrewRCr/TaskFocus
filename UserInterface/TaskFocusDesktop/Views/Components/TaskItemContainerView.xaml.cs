@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -14,6 +15,8 @@ using TaskFocusDesktop.Commands;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusUI.Library.Models;
+
+[assembly: InternalsVisibleTo("TaskFocusDesktop.Tests")]
 
 namespace TaskFocusDesktop.Views.Components
 {
@@ -124,20 +127,19 @@ namespace TaskFocusDesktop.Views.Components
                     return;
                 }
 
-                // flag for highlighting
-                IsDragging = true;
-                //Debug.WriteLine("MOUSE DOWN - DRAGGING");
-
                 object taskItem = frameworkElement.DataContext;
-                DragDropEffects dragDropResult = DragDrop.DoDragDrop(frameworkElement,
-                    new DataObject(DataFormats.Serializable, taskItem), DragDropEffects.Move);
+                RunDrag(() => DragDrop.DoDragDrop(frameworkElement,
+                    new DataObject(DataFormats.Serializable, taskItem), DragDropEffects.Move));
+            }
+        }
 
-                if (dragDropResult == DragDropEffects.None)
-                {
-                    UndoPreviewInsertTaskItem();
-                    IsDragging = false;
-                    //Debug.WriteLine("MOUSE UP - DRAGGING STOPPED");
-                }
+        internal void RunDrag(Func<DragDropEffects> drag)
+        {
+            IsDragging = true;
+            if (drag() == DragDropEffects.None)
+            {
+                UndoPreviewInsertTaskItem();
+                IsDragging = false;
             }
         }
 
@@ -147,32 +149,36 @@ namespace TaskFocusDesktop.Views.Components
             {
                 var targetTaskItem = (TaskDisplayModel)frameworkElement.DataContext; // task dropped onto
                 var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable); // dropped task
+                PreviewDrag(insertedTaskItem, targetTaskItem);
+            }
+        }
 
-                if (!_isPreviousLocalOrderStored)
+        internal void PreviewDrag(TaskDisplayModel insertedTaskItem, TaskDisplayModel targetTaskItem)
+        {
+            if (!_isPreviousLocalOrderStored)
+            {
+                _previousLocalOrder.Clear();
+
+                if (IsProjectContainer)
                 {
-                    _previousLocalOrder.Clear();
-
-                    if (IsProjectContainer)
-                    {
-                        var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                        foreach (var task in vm.FocusedProjectTasks!) { _previousLocalOrder.Add(task, vm.FocusedProjectTasks!.IndexOf(task)); }
-                    }
-                    else if (IsContextContainer)
-                    {
-                        var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                        foreach (var task in vm.FocusedContextTasks!) { _previousLocalOrder.Add(task, vm.FocusedContextTasks!.IndexOf(task)); }
-                    }
-                    else
-                    {
-                        var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                        foreach (var task in vm.LocalTasks!) { _previousLocalOrder.Add(task, vm.LocalTasks!.IndexOf(task)); }
-                    }
-
-                    _isPreviousLocalOrderStored = true;
+                    var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
+                    foreach (var task in vm.FocusedProjectTasks!) { _previousLocalOrder.Add(task, vm.FocusedProjectTasks!.IndexOf(task)); }
+                }
+                else if (IsContextContainer)
+                {
+                    var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
+                    foreach (var task in vm.FocusedContextTasks!) { _previousLocalOrder.Add(task, vm.FocusedContextTasks!.IndexOf(task)); }
+                }
+                else
+                {
+                    var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
+                    foreach (var task in vm.LocalTasks!) { _previousLocalOrder.Add(task, vm.LocalTasks!.IndexOf(task)); }
                 }
 
-                PreviewInsertTaskItem(insertedTaskItem, targetTaskItem);
+                _isPreviousLocalOrderStored = true;
             }
+
+            PreviewInsertTaskItem(insertedTaskItem, targetTaskItem);
         }
 
         private void TaskItem_DragLeave(object sender, DragEventArgs e)
@@ -190,38 +196,41 @@ namespace TaskFocusDesktop.Views.Components
         {
             if (sender is FrameworkElement frameworkElement && CanReorder)
             {
-                // remove visual highlighting flag
-                IsDragging = false;
-                //Debug.WriteLine("DRAGGING STOPPED");
+                var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable);
+                CompleteDrop(insertedTaskItem);
+            }
+        }
 
-                // drag/drop action was fully completed; update remote order accordingly
-                if (IsProjectContainer)
-                {
-                    var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                    var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable);
-                    int previousIndex = _previousLocalOrder[insertedTaskItem];
+        internal void CompleteDrop(TaskDisplayModel insertedTaskItem)
+        {
+            // remove visual highlighting flag
+            IsDragging = false;
+            //Debug.WriteLine("DRAGGING STOPPED");
 
-                    bool orderChanged = previousIndex != vm.FocusedProjectTasks!.IndexOf(insertedTaskItem);
-                    if (orderChanged) { UpdateDataStateOrder(); }
-                }
-                else if (IsContextContainer)
-                {
-                    var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                    var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable);
-                    int previousIndex = _previousLocalOrder[insertedTaskItem];
+            // drag/drop action was fully completed; update remote order accordingly
+            if (IsProjectContainer)
+            {
+                var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
+                int previousIndex = _previousLocalOrder[insertedTaskItem];
 
-                    bool orderChanged = previousIndex != vm.FocusedContextTasks!.IndexOf(insertedTaskItem);
-                    if (orderChanged) { UpdateDataStateOrder(); }
-                }
-                else
-                {
-                    var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                    var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable);
-                    int previousIndex = _previousLocalOrder[insertedTaskItem];
+                bool orderChanged = previousIndex != vm.FocusedProjectTasks!.IndexOf(insertedTaskItem);
+                if (orderChanged) { UpdateDataStateOrder(); }
+            }
+            else if (IsContextContainer)
+            {
+                var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
+                int previousIndex = _previousLocalOrder[insertedTaskItem];
 
-                    bool orderChanged = previousIndex != vm.LocalTasks!.IndexOf(insertedTaskItem);
-                    if (orderChanged) { UpdateDataStateOrder(); }
-                }
+                bool orderChanged = previousIndex != vm.FocusedContextTasks!.IndexOf(insertedTaskItem);
+                if (orderChanged) { UpdateDataStateOrder(); }
+            }
+            else
+            {
+                var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
+                int previousIndex = _previousLocalOrder[insertedTaskItem];
+
+                bool orderChanged = previousIndex != vm.LocalTasks!.IndexOf(insertedTaskItem);
+                if (orderChanged) { UpdateDataStateOrder(); }
             }
         }
 

@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="../../UserInterface/TaskFocusUI.Library/TaskFocusUI.Library.csproj" />
     <Using Include="Xunit" />
+    <InternalsVisibleTo Include="TaskFocusDesktop.Tests" />
   </ItemGroup>
 
 </Project>

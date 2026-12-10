@@ -185,20 +185,19 @@ namespace TaskFocusDesktop.Views.SidePanel
         {
             if (IsEnabled && e.LeftButton == MouseButtonState.Pressed && sender is FrameworkElement frameworkElement)
             {
-                // flag for highlighting
-                IsDragging = true;
-                //Debug.WriteLine("MOUSE DOWN - DRAGGING");
-
                 object projectItem = frameworkElement.DataContext;
-                DragDropEffects dragDropResult = DragDrop.DoDragDrop(frameworkElement,
-                    new DataObject(DataFormats.Serializable, projectItem), DragDropEffects.Move);
+                RunDrag(() => DragDrop.DoDragDrop(frameworkElement,
+                    new DataObject(DataFormats.Serializable, projectItem), DragDropEffects.Move));
+            }
+        }
 
-                if (dragDropResult == DragDropEffects.None)
-                {
-                    UndoPreviewInsertProjectItem();
-                    IsDragging = false;
-                    //Debug.WriteLine("MOUSE UP - DRAGGING STOPPED");
-                }
+        internal void RunDrag(Func<DragDropEffects> drag)
+        {
+            IsDragging = true;
+            if (drag() == DragDropEffects.None)
+            {
+                UndoPreviewInsertProjectItem();
+                IsDragging = false;
             }
         }
 
@@ -221,10 +220,14 @@ namespace TaskFocusDesktop.Views.SidePanel
             {
                 var targetProjectItem = (ProjectDisplayModel)frameworkElement.DataContext; // task dropped onto
                 var insertedProjectItem = (ProjectDisplayModel)e.Data.GetData(DataFormats.Serializable); // dropped task
-
-                if (!_isPreviousLocalOrderStored) { StoreLocalOrder(); }
-                PreviewInsertProjectItem(insertedProjectItem, targetProjectItem);
+                PreviewDrag(insertedProjectItem, targetProjectItem);
             }
+        }
+
+        internal void PreviewDrag(ProjectDisplayModel insertedProjectItem, ProjectDisplayModel targetProjectItem)
+        {
+            if (!_isPreviousLocalOrderStored) { StoreLocalOrder(); }
+            PreviewInsertProjectItem(insertedProjectItem, targetProjectItem);
         }
 
         private void ListItem_PreviewDragLeave(object sender, DragEventArgs e)
@@ -249,18 +252,23 @@ namespace TaskFocusDesktop.Views.SidePanel
 
             if (sender is FrameworkElement frameworkElement)
             {
-                // remove visual highlighting flag
-                IsDragging = false;
-                //Debug.WriteLine("DRAGGING STOPPED");
-
-                // drag/drop action was fully completed; update remote order accordingly
-                var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
                 var insertedProjectItem = (ProjectDisplayModel)e.Data.GetData(DataFormats.Serializable);
-                int previousIndex = _previousLocalOrder[insertedProjectItem];
-
-                bool orderChanged = previousIndex != vm.LocalProjects!.IndexOf(insertedProjectItem);
-                if (orderChanged) UpdateDataStateOrder();
+                CompleteDrop(insertedProjectItem);
             }
+        }
+
+        internal void CompleteDrop(ProjectDisplayModel insertedProjectItem)
+        {
+            // remove visual highlighting flag
+            IsDragging = false;
+            //Debug.WriteLine("DRAGGING STOPPED");
+
+            // drag/drop action was fully completed; update remote order accordingly
+            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
+            int previousIndex = _previousLocalOrder[insertedProjectItem];
+
+            bool orderChanged = previousIndex != vm.LocalProjects!.IndexOf(insertedProjectItem);
+            if (orderChanged) UpdateDataStateOrder();
         }
 
         public void PreviewInsertProjectItem(ProjectDisplayModel insertedProjectItem, ProjectDisplayModel targetProjectItem)

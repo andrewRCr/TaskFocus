@@ -455,6 +455,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
     internal Dictionary<string, Account> Accounts { get; } = new() { ["first"] = new("first"), ["second"] = new("second") };
     internal List<string> Writes { get; } = [];
     internal List<string> TaskPuts { get; } = [];
+    internal Action<object>? RecordPut { get; set; }
     internal int Requests { get; private set; }
     internal bool RejectWrites { get; set; }
     internal bool RejectTaskLists { get; set; }
@@ -519,6 +520,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
         rows.RemoveAll(r => id(r) == id(sent));
         if (request.Method == HttpMethod.Put)
         {
+            RecordPut?.Invoke(sent!);
             rows.Add(sent);
             if (sent is TaskModel task) TaskPuts.Add(task.TaskName);
         }
