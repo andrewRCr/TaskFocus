@@ -101,18 +101,15 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         // saves updated project data to local data state on property change
         protected override async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!CanUseSession) return;
+            if (!CanUseSession || (e.PropertyName == nameof(ProjectDisplayModel.OrderIndex) && !OwnsOrderingChange(sender, e.PropertyName))) return;
             using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
-            string? changedProperty = e.PropertyName;
             ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;
-            //_logger.Info($"{senderProject.ProjectName}'s property {changedProperty} was changed.");
 
             if (!_dataService.IsProjectCurrentlyBeingUpdated(senderProject))
             {
-                if (changedProperty!.Contains("Index") && !CanUpdateOrderingIndices) return;
                 _dataService.AdmitEdit(edit);
                 _dataService.UpdateProjectData(senderProject);
             }

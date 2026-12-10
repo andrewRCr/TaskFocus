@@ -283,6 +283,7 @@ internal sealed class EditFixture : IDisposable
     private readonly ClientWriteRevisionTests.Fixture _fixture = new();
     internal DataService Data => _fixture.Data;
     internal DataState State => _fixture.State;
+    internal Data.Utilities.IDataHelper Helper => _fixture.Helper;
     internal Data.Services.Synchronization.DataSyncService Sync => _fixture.Sync;
     internal ClientWriteRevisionTests.Transport Wire => _fixture.Wire;
     internal SessionApi Api => Wire.Api;
@@ -291,6 +292,17 @@ internal sealed class EditFixture : IDisposable
         set => Wire.APIClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", value);
     }
     internal SessionApi.Account Account => _fixture.Account;
+    internal IEnumerable<(int? Id, long Revision)> QueuedWrites(ESyncableDataType type)
+    {
+        IEnumerable<ISyncableData> rows = type switch
+        {
+            ESyncableDataType.Task => State.GetChangedTaskData(),
+            ESyncableDataType.Project => State.GetChangedProjectData(),
+            ESyncableDataType.Context => State.GetChangedContextData(),
+            _ => throw new ArgumentOutOfRangeException(nameof(type))
+        };
+        return rows.Select(row => (row.Id, State.GetSession().RevisionOf(row)));
+    }
     internal async Task SignIn() => Assert.True(await Sync.TrySync());
     internal TaskDisplayModel Task() => Data.GetDataStateTasks()!.Single(t => t.Id == 1);
     internal ICollectionDisplayModel Collection(bool context, int id = 1) => context

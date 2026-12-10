@@ -71,6 +71,17 @@ jobs:
             -p API/TaskFocusAPI/TaskFocusAPI.csproj -o "$RUNNER_TEMP/migrate.sql"
           test -s "$RUNNER_TEMP/migrate.sql"
 
+  desktop-tests:
+    name: Desktop WPF tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *dotnet
+      - *nuget-cache
+      - shell: bash
+        run: scripts/check.sh desktop-tests
+
   sql:
     name: SQL database build
     runs-on: windows-latest
@@ -91,7 +102,7 @@ jobs:
     name: PR checks
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [integration, clients, api, sql]
+    needs: [integration, clients, api, desktop-tests, sql]
     if: ${{ always() }}
     steps:
       - name: Require every job to succeed
@@ -100,4 +111,4 @@ jobs:
         # The count makes a job added to or dropped from "needs" fail here until it's updated.
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
-          jq -e 'length == 4 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null
+          jq -e 'length == 5 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null

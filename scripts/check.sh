@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run one TaskFocus check from the repository root, locally, in CI or on an arc-offload runner
 #
-#   scripts/check.sh <unit|integration|build-api|build-desktop|publish-web> [extra dotnet arguments...]
+#   scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web> [extra dotnet arguments...]
 #   scripts/check.sh probe <script.py> [arguments...]
 #
 # arc-offload routes by this script's path and the subcommand, so keep both stable. the exit status is the
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/check.sh <unit|integration|build-api|build-desktop|publish-web> [extra dotnet arguments...]" >&2
+  echo "usage: scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web> [extra dotnet arguments...]" >&2
   echo "       scripts/check.sh probe <script.py> [arguments...]" >&2
   exit 2
 }
@@ -18,6 +18,13 @@ check=$1
 shift
 
 cd "$(dirname "$0")/.."
+
+if [ "$check" = desktop-tests ]; then
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) ;;
+    *) echo "check.sh: desktop-tests requires Windows and the WPF runtime" >&2; exit 2 ;;
+  esac
+fi
 
 # the .NET 10 SDK: a user install wins, because a system dotnet may be older
 if [ -x "$HOME/.dotnet/dotnet" ]; then
@@ -81,6 +88,10 @@ case "$check" in
   build-desktop)
     exec "$dotnet" build UserInterface/TaskFocusDesktop/TaskFocusDesktop.csproj "${common[@]}" \
       --runtime win-x64 -p:EnableWindowsTargeting=true "$@"
+    ;;
+  desktop-tests)
+    exec "$dotnet" test tests/TaskFocusDesktop.Tests/TaskFocusDesktop.Tests.csproj "${common[@]}" \
+      --runtime win-x64 -p:SelfContained=true --blame-hang-timeout 90s --blame-hang-dump-type none "$@"
     ;;
   publish-web)
     # inside the checkout (ignored), because an offloaded run works in a snapshot of it

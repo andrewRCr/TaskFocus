@@ -8,6 +8,7 @@ scripts/check.sh unit            # client-library tests, no containers
 scripts/check.sh integration     # API tests against a SQL Server container
 scripts/check.sh build-api
 scripts/check.sh build-desktop   # cross-targets win-x64 when not on Windows
+scripts/check.sh desktop-tests   # Windows only, run from Bash
 scripts/check.sh publish-web     # writes artifacts/publish-web
 scripts/check.sh probe review-probes/check.py   # a Python Playwright script (needs uv)
 ```
@@ -29,6 +30,10 @@ removes test containers a cancelled run left behind more than 30 minutes earlier
 The API fixture uses a disposable SQL Server, applies the Identity migrations, and reads the TaskFocusData scripts
 directly from the checkout. Email stays in memory.
 
-Pull requests into `main` run both test projects and build checks on GitHub Actions. Azure Pipelines builds,
-tests and deploys `main`. Its Ubuntu `Test` job runs both test projects through the script alongside the Windows
-build and publishes TRX and Cobertura results. Deployment requires the whole `Build` stage to succeed.
+The desktop tests run the WPF views and view models on a shared STA dispatcher without opening a window.
+They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows for pull requests into
+`main`. The desktop test project is outside the solution used by Azure Pipelines.
+
+Azure Pipelines builds, tests and deploys `main`. Its Ubuntu `Test` job runs unit and integration tests through
+the script alongside the Windows build and publishes TRX and Cobertura results. Deployment requires the whole
+`Build` stage to succeed.

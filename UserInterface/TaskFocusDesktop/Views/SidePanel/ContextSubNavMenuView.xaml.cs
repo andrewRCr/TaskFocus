@@ -1,6 +1,7 @@
 ﻿using MaterialDesignThemes.Wpf;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
@@ -17,9 +18,8 @@ namespace TaskFocusDesktop.Views.SidePanel
     /// </summary>
     public partial class ContextSubNavMenuView : UserControl
     {
-        private bool _isPreviousLocalOrderStored = false;
-        private Dictionary<ContextDisplayModel, int> _previousLocalOrder;
-        private string _orderingIndex = "OrderIndex";
+        private ObservableCollection<ContextDisplayModel>? _dragRows;
+        private ContextDisplayModel[]? _previousLocalOrder;
 
         private object? _lastSelection;
 
@@ -35,7 +35,6 @@ namespace TaskFocusDesktop.Views.SidePanel
         public ContextSubNavMenuView()
         {
             InitializeComponent();
-            _previousLocalOrder = new Dictionary<ContextDisplayModel, int>();
             IsEnabledChanged += CancelDragWhenDisabled;
         }
 
@@ -184,33 +183,23 @@ namespace TaskFocusDesktop.Views.SidePanel
         {
             if (IsEnabled && e.LeftButton == MouseButtonState.Pressed && sender is FrameworkElement frameworkElement)
             {
-                // flag for highlighting
-                IsDragging = true;
-                //Debug.WriteLine("MOUSE DOWN - DRAGGING");
-
                 object contextItem = frameworkElement.DataContext;
-                DragDropEffects dragDropResult = DragDrop.DoDragDrop(frameworkElement,
-                    new DataObject(DataFormats.Serializable, contextItem), DragDropEffects.Move);
-
-                if (dragDropResult == DragDropEffects.None)
-                {
-                    UndoPreviewInsertContextItem();
-                    IsDragging = false;
-                    //Debug.WriteLine("MOUSE UP - DRAGGING STOPPED");
-                }
+                RunDrag(() => DragDrop.DoDragDrop(frameworkElement,
+                    new DataObject(DataFormats.Serializable, contextItem), DragDropEffects.Move));
             }
         }
 
-        private void StoreLocalOrder()
+        internal void RunDrag(Func<DragDropEffects> drag)
         {
-            _previousLocalOrder.Clear();
-
-            var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            foreach (var context in vm.LocalContexts!) { _previousLocalOrder.Add(context, vm.LocalContexts!.IndexOf(context)); }
-
-            _isPreviousLocalOrderStored = true;
+            IsDragging = true;
+            try { drag(); }
+            finally
+            {
+                // the list background can report Move without a row receiving Drop
+                IsDragging = false;
+                UndoPreviewInsertContextItem();
+            }
         }
-
 
         private void ListItem_PreviewDragEnter(object sender, DragEventArgs e)
         {
@@ -220,10 +209,22 @@ namespace TaskFocusDesktop.Views.SidePanel
             {
                 var targetContextItem = (ContextDisplayModel)frameworkElement.DataContext; // task dropped onto
                 var insertedContextItem = (ContextDisplayModel)e.Data.GetData(DataFormats.Serializable); // dropped task
-
-                if (!_isPreviousLocalOrderStored) { StoreLocalOrder(); }
-                PreviewInsertContextItem(insertedContextItem, targetContextItem);
+                PreviewDrag(insertedContextItem, targetContextItem);
             }
+        }
+
+        internal void PreviewDrag(ContextDisplayModel insertedContextItem, ContextDisplayModel targetContextItem)
+        {
+            var vm = (ContextSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            var rows = vm?.LocalContexts;
+            if (rows == null) return;
+            if (_previousLocalOrder == null)
+            {
+                _dragRows = rows;
+                _previousLocalOrder = rows.ToArray();
+            }
+
+            if (ReferenceEquals(rows, _dragRows)) PreviewInsertContextItem(insertedContextItem, targetContextItem);
         }
 
         private void ListItem_PreviewDragLeave(object sender, DragEventArgs e)
@@ -239,8 +240,9 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         private void ListItem_PreviewDrop(object sender, DragEventArgs e)
         {
-            if (!IsEnabled || !IsDragging || !_isPreviousLocalOrderStored)
+            if (!IsEnabled || !IsDragging || _previousLocalOrder == null)
             {
+                UndoPreviewInsertContextItem();
                 e.Effects = DragDropEffects.None;
                 e.Handled = true;
                 return;
@@ -248,72 +250,58 @@ namespace TaskFocusDesktop.Views.SidePanel
 
             if (sender is FrameworkElement frameworkElement)
             {
-                // remove visual highlighting flag
-                IsDragging = false;
-                //Debug.WriteLine("DRAGGING STOPPED");
-
-                // drag/drop action was fully completed; update remote order accordingly
-                var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
                 var insertedContextItem = (ContextDisplayModel)e.Data.GetData(DataFormats.Serializable);
-                int previousIndex = _previousLocalOrder[insertedContextItem];
+                CompleteDrop(insertedContextItem);
+            }
+        }
 
-                bool orderChanged = previousIndex != vm.LocalContexts!.IndexOf(insertedContextItem);
-                if (orderChanged) { UpdateRemoteOrder(); }
+        internal void CompleteDrop(ContextDisplayModel insertedContextItem)
+        {
+            IsDragging = false;
+            var previousOrder = _previousLocalOrder;
+            var rows = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
+
+            var vm = (ContextSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            if (vm == null || previousOrder == null || rows == null || vm.LocalContexts != rows ||
+                !previousOrder.Contains(insertedContextItem) || rows.SequenceEqual(previousOrder)) return;
+
+            // a save can rebuild the list before the next row is numbered
+            var changes = rows.Select((item, index) => (item, index))
+                .Where(change => change.item.OrderIndex != change.index).ToArray();
+            foreach (var (item, index) in changes)
+            {
+                vm.SetOrderingIndex(item, nameof(ContextDisplayModel.OrderIndex), () => item.OrderIndex = index);
             }
         }
 
         public void PreviewInsertContextItem(ContextDisplayModel insertedContextItem, ContextDisplayModel targetContextItem)
         {
-            if (insertedContextItem == targetContextItem) { return; }
+            if (insertedContextItem == targetContextItem) return;
 
-            var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            int oldIndex = vm.LocalContexts!.IndexOf(insertedContextItem);
-            int nextIndex = vm.LocalContexts!.IndexOf(targetContextItem);
+            var items = ((ContextSubNavMenuViewModel?)subNavMenuListBox.DataContext)?.LocalContexts;
+            if (items == null) return;
 
-            if (oldIndex != -1 && nextIndex != -1)
-            {
-                // update local order
-                vm.LocalContexts.Move(oldIndex, nextIndex);
-            }
+            int oldIndex = items.IndexOf(insertedContextItem);
+            int nextIndex = items.IndexOf(targetContextItem);
+            if (oldIndex != -1 && nextIndex != -1) items.Move(oldIndex, nextIndex);
         }
 
         public void UndoPreviewInsertContextItem()
         {
-            var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            var items = vm?.LocalContexts;
-            if (items != null && items.Count == _previousLocalOrder.Count && items.All(_previousLocalOrder.ContainsKey))
+            var previousOrder = _previousLocalOrder;
+            var items = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
+
+            var vm = (ContextSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            if (previousOrder == null || items == null || vm?.LocalContexts != items) return;
+
+            for (int index = 0; index < previousOrder.Length; index++)
             {
-                foreach (var (item, index) in _previousLocalOrder)
-                {
-                    int currentIndex = items.IndexOf(item);
-                    if (currentIndex != index) items.Move(currentIndex, index);
-                }
-            }
-
-            _previousLocalOrder.Clear();
-            _isPreviousLocalOrderStored = false;
-        }
-
-        private void UpdateRemoteOrder()
-        {
-            var vm = (ContextSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            vm.CanUpdateOrderingIndices = false;
-
-            foreach (var item in vm.LocalContexts!)
-            {
-                if (vm.LocalContexts.IndexOf(item) == vm.LocalContexts.Count - 1)
-                {
-                    // on last one; can update all collection indices now
-                    vm.CanUpdateOrderingIndices = true;
-                }
-
-                // will trigger a DataService.UpdateContextsOrderingIndices call
-                item[_orderingIndex] = vm.LocalContexts.IndexOf(item);
-                //Debug.WriteLine($"{item.ContextName} OrderIndex: {item[_orderingIndex]}");
-
-
-                _previousLocalOrder.Clear();
-                _isPreviousLocalOrderStored = false;
+                int currentIndex = items.IndexOf(previousOrder[index]);
+                if (currentIndex != -1 && currentIndex != index) items.Move(currentIndex, index);
             }
         }
 

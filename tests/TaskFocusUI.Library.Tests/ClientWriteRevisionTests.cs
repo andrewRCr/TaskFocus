@@ -52,6 +52,7 @@ public sealed class ClientWriteRevisionTests
     {
         internal readonly Transport Wire = new();
         internal readonly DataState State = new();
+        internal readonly DataHelper Helper;
         internal readonly DataService Data;
         internal readonly DataSyncService Sync;
         internal SessionApi.Account Account => Wire.Api.Accounts["first"];
@@ -65,13 +66,13 @@ public sealed class ClientWriteRevisionTests
                 c.CreateMap<ProjectModel, ProjectDisplayModel>().ReverseMap();
                 c.CreateMap<ContextModel, ContextDisplayModel>().ReverseMap();
             }).CreateMapper();
-            var helper = new DataHelper(mapper, State);
+            Helper = new DataHelper(mapper, State);
             var u = new UserEndpoint(Wire);
             var t = new TaskEndpoint(Wire);
             var p = new ProjectEndpoint(Wire);
             var c = new ContextEndpoint(Wire);
-            Data = new(mapper, helper, State, u, t, p, c, NullLogger<DataService>.Instance);
-            Sync = new(mapper, helper, State, u, t, p, c, NullLogger<DataSyncService>.Instance, Data);
+            Data = new(mapper, Helper, State, u, t, p, c, NullLogger<DataService>.Instance);
+            Sync = new(mapper, Helper, State, u, t, p, c, NullLogger<DataSyncService>.Instance, Data);
         }
         internal DateTimeOffset Edit(string kind, int value, DateTimeOffset? stamp = null, bool create = false)
         {

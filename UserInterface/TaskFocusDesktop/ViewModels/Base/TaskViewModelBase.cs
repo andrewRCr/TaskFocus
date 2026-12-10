@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Dynamic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -96,12 +97,18 @@ namespace TaskFocusDesktop.ViewModels.Base
             }
         }
 
-        private bool _canUpdateOrderingIndices;
-        public bool CanUpdateOrderingIndices
+        private (INotifyPropertyChanged? Row, string? Property) _orderingChange;
+
+        internal void SetOrderingIndex(INotifyPropertyChanged row, string property, System.Action setIndex)
         {
-            get { return _canUpdateOrderingIndices; }
-            set { _canUpdateOrderingIndices = value; }
+            var previous = _orderingChange;
+            _orderingChange = (row, property);
+            try { setIndex(); }
+            finally { _orderingChange = previous; }
         }
+
+        protected bool OwnsOrderingChange(object row, string? property) =>
+            ReferenceEquals(_orderingChange.Row, row) && _orderingChange.Property == property;
 
         private ObservableCollection<TaskDisplayModel>? _localTasks;
         public ObservableCollection<TaskDisplayModel>? LocalTasks
@@ -306,18 +313,15 @@ namespace TaskFocusDesktop.ViewModels.Base
         // saves updated task data to local data state on property change
         protected virtual async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!CanUseSession) return;
+            if (!CanUseSession || (e.PropertyName!.Contains("Index") && !OwnsOrderingChange(sender, e.PropertyName))) return;
             using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
-            string? changedProperty = e.PropertyName;
             TaskDisplayModel senderTask = (TaskDisplayModel)sender;
 
             if (!_dataService.IsTaskCurrentlyBeingUpdated(senderTask))
             {
-                if (changedProperty!.Contains("Index") && !CanUpdateOrderingIndices) return;
-
                 //_logger.Info($"{this.ToString()}: workingTask property changed: {senderTask.TaskName}'s property {changedProperty} was changed.");
                 _dataService.AdmitEdit(edit);
                 _dataService.UpdateTaskData(senderTask);
