@@ -52,8 +52,8 @@ namespace TaskFocusDesktop.Views.Components
             set { SetValue(IsContextContainerProperty, value); }
         }
 
-        private bool _isPreviousLocalOrderStored = false;
-        private Dictionary<TaskDisplayModel, int> _previousLocalOrder;
+        private ObservableCollection<TaskDisplayModel>? _dragRows;
+        private TaskDisplayModel[]? _previousLocalOrder;
 
         private object? _lastSelection;
 
@@ -106,7 +106,6 @@ namespace TaskFocusDesktop.Views.Components
         {
             InitializeComponent();
 
-            _previousLocalOrder = new Dictionary<TaskDisplayModel, int>();
         }
 
         private void TaskItem_MouseMove(object sender, MouseEventArgs e)
@@ -136,16 +135,18 @@ namespace TaskFocusDesktop.Views.Components
         internal void RunDrag(Func<DragDropEffects> drag)
         {
             IsDragging = true;
-            if (drag() == DragDropEffects.None)
+            try { drag(); }
+            finally
             {
-                UndoPreviewInsertTaskItem();
+                // the list background can report Move without a row receiving Drop
                 IsDragging = false;
+                UndoPreviewInsertTaskItem();
             }
         }
 
         private void TaskItem_DragEnter(object sender, DragEventArgs e)
         {
-            if (sender is FrameworkElement frameworkElement && CanReorder)
+            if (sender is FrameworkElement frameworkElement && CanReorder && IsDragging)
             {
                 var targetTaskItem = (TaskDisplayModel)frameworkElement.DataContext; // task dropped onto
                 var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable); // dropped task
@@ -155,30 +156,16 @@ namespace TaskFocusDesktop.Views.Components
 
         internal void PreviewDrag(TaskDisplayModel insertedTaskItem, TaskDisplayModel targetTaskItem)
         {
-            if (!_isPreviousLocalOrderStored)
+            var vm = (TaskViewModelBase?)TaskContainerListBox.DataContext;
+            var rows = vm?.LocalTasks;
+            if (rows == null) return;
+            if (_previousLocalOrder == null)
             {
-                _previousLocalOrder.Clear();
-
-                if (IsProjectContainer)
-                {
-                    var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                    foreach (var task in vm.FocusedProjectTasks!) { _previousLocalOrder.Add(task, vm.FocusedProjectTasks!.IndexOf(task)); }
-                }
-                else if (IsContextContainer)
-                {
-                    var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                    foreach (var task in vm.FocusedContextTasks!) { _previousLocalOrder.Add(task, vm.FocusedContextTasks!.IndexOf(task)); }
-                }
-                else
-                {
-                    var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                    foreach (var task in vm.LocalTasks!) { _previousLocalOrder.Add(task, vm.LocalTasks!.IndexOf(task)); }
-                }
-
-                _isPreviousLocalOrderStored = true;
+                _dragRows = rows;
+                _previousLocalOrder = rows.ToArray();
             }
 
-            PreviewInsertTaskItem(insertedTaskItem, targetTaskItem);
+            if (ReferenceEquals(rows, _dragRows)) PreviewInsertTaskItem(insertedTaskItem, targetTaskItem);
         }
 
         private void TaskItem_DragLeave(object sender, DragEventArgs e)
@@ -194,43 +181,37 @@ namespace TaskFocusDesktop.Views.Components
 
         private void TaskItem_Drop(object sender, DragEventArgs e)
         {
-            if (sender is FrameworkElement frameworkElement && CanReorder)
+            if (sender is FrameworkElement frameworkElement && CanReorder && IsDragging)
             {
                 var insertedTaskItem = (TaskDisplayModel)e.Data.GetData(DataFormats.Serializable);
                 CompleteDrop(insertedTaskItem);
+            }
+            else
+            {
+                IsDragging = false;
+                UndoPreviewInsertTaskItem();
             }
         }
 
         internal void CompleteDrop(TaskDisplayModel insertedTaskItem)
         {
-            // remove visual highlighting flag
             IsDragging = false;
-            //Debug.WriteLine("DRAGGING STOPPED");
+            var previousOrder = _previousLocalOrder;
+            var rows = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
 
-            // drag/drop action was fully completed; update remote order accordingly
-            if (IsProjectContainer)
+            var vm = (TaskViewModelBase?)TaskContainerListBox.DataContext;
+            if (vm == null || previousOrder == null || rows == null || vm.LocalTasks != rows ||
+                !previousOrder.Contains(insertedTaskItem) || rows.SequenceEqual(previousOrder)) return;
+
+            string orderingIndex = OrderingIndex;
+            // a save can rebuild the list before the next row is numbered
+            var changes = rows.Select((item, index) => (item, index))
+                .Where(change => (int?)change.item[orderingIndex] != change.index).ToArray();
+            foreach (var (item, index) in changes)
             {
-                var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                int previousIndex = _previousLocalOrder[insertedTaskItem];
-
-                bool orderChanged = previousIndex != vm.FocusedProjectTasks!.IndexOf(insertedTaskItem);
-                if (orderChanged) { UpdateDataStateOrder(); }
-            }
-            else if (IsContextContainer)
-            {
-                var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                int previousIndex = _previousLocalOrder[insertedTaskItem];
-
-                bool orderChanged = previousIndex != vm.FocusedContextTasks!.IndexOf(insertedTaskItem);
-                if (orderChanged) { UpdateDataStateOrder(); }
-            }
-            else
-            {
-                var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                int previousIndex = _previousLocalOrder[insertedTaskItem];
-
-                bool orderChanged = previousIndex != vm.LocalTasks!.IndexOf(insertedTaskItem);
-                if (orderChanged) { UpdateDataStateOrder(); }
+                vm.SetOrderingIndex(item, orderingIndex, () => item[orderingIndex] = index);
             }
         }
 
@@ -238,138 +219,28 @@ namespace TaskFocusDesktop.Views.Components
         {
             if (insertedTaskItem == targetTaskItem) return;
 
-            if (IsProjectContainer)
-            {
-                var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                int oldIndex = vm.FocusedProjectTasks!.IndexOf(insertedTaskItem);
-                int nextIndex = vm.FocusedProjectTasks!.IndexOf(targetTaskItem);
+            var items = ((TaskViewModelBase?)TaskContainerListBox.DataContext)?.LocalTasks;
+            if (items == null) return;
 
-                if (oldIndex != -1 && nextIndex != -1)
-                {
-                    // update local order
-                    vm.FocusedProjectTasks.Move(oldIndex, nextIndex);
-                }
-            }
-            else if (IsContextContainer)
-            {
-                var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                int oldIndex = vm.FocusedContextTasks!.IndexOf(insertedTaskItem);
-                int nextIndex = vm.FocusedContextTasks!.IndexOf(targetTaskItem);
-
-                if (oldIndex != -1 && nextIndex != -1)
-                {
-                    // update local order
-                    vm.FocusedContextTasks.Move(oldIndex, nextIndex);
-                }
-            }
-            else
-            {
-                var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                int oldIndex = vm.LocalTasks!.IndexOf(insertedTaskItem);
-                int nextIndex = vm.LocalTasks!.IndexOf(targetTaskItem);
-
-                if (oldIndex != -1 && nextIndex != -1)
-                {
-                    // update local order
-                    vm.LocalTasks.Move(oldIndex, nextIndex);
-                }
-            }
+            int oldIndex = items.IndexOf(insertedTaskItem);
+            int nextIndex = items.IndexOf(targetTaskItem);
+            if (oldIndex != -1 && nextIndex != -1) items.Move(oldIndex, nextIndex);
         }
 
         public void UndoPreviewInsertTaskItem()
         {
-            if (IsProjectContainer)
+            var previousOrder = _previousLocalOrder;
+            var items = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
+
+            var vm = (TaskViewModelBase?)TaskContainerListBox.DataContext;
+            if (previousOrder == null || items == null || vm?.LocalTasks != items) return;
+
+            for (int index = 0; index < previousOrder.Length; index++)
             {
-                var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                foreach (var taskIndexPair in _previousLocalOrder)
-                {
-                    vm.FocusedProjectTasks!.Move(vm.FocusedProjectTasks.IndexOf(taskIndexPair.Key), _previousLocalOrder[taskIndexPair.Key]);
-                }
-            }
-            else if (IsContextContainer)
-            {
-                var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                foreach (var taskIndexPair in _previousLocalOrder)
-                {
-                    vm.FocusedContextTasks!.Move(vm.FocusedContextTasks.IndexOf(taskIndexPair.Key), _previousLocalOrder[taskIndexPair.Key]);
-                }
-            }
-            else
-            {
-                var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-
-                foreach (var taskIndexPair in _previousLocalOrder)
-                {
-                    vm.LocalTasks!.Move(vm.LocalTasks.IndexOf(taskIndexPair.Key), _previousLocalOrder[taskIndexPair.Key]);
-                }
-            }
-
-            _previousLocalOrder.Clear();
-            _isPreviousLocalOrderStored = false;
-        }
-
-        private void UpdateDataStateOrder()
-        {
-            if (IsProjectContainer)
-            {
-                var vm = (ProjectsViewModel)TaskContainerListBox.DataContext;
-                vm.CanUpdateOrderingIndices = false;
-
-                foreach (var item in vm.FocusedProjectTasks!)
-                {
-                    if (vm.FocusedProjectTasks.IndexOf(item) == vm.FocusedProjectTasks.Count - 1)
-                    {
-                        // on last one; can update all collection indices now
-                        vm.CanUpdateOrderingIndices = true;
-                    }
-
-                    // will trigger a PropertyChanged -> UpdateTaskData call
-                    bool changed = (int?)item[OrderingIndex] != vm.FocusedProjectTasks.IndexOf(item);
-                    if (changed) item[OrderingIndex] = vm.FocusedProjectTasks.IndexOf(item);
-                    //Debug.WriteLine($"{item.TaskName} OrderingIndex({OrderingIndex}): {item[OrderingIndex]}");
-
-                    // ensure rebuilt local on next drag/drop
-                    _previousLocalOrder.Clear();
-                    _isPreviousLocalOrderStored = false;
-                }
-            }
-            else if (IsContextContainer)
-            {
-                var vm = (ContextsViewModel)TaskContainerListBox.DataContext;
-                vm.CanUpdateOrderingIndices = false;
-
-                foreach (var item in vm.FocusedContextTasks!)
-                {
-                    if (vm.FocusedContextTasks.IndexOf(item) == vm.FocusedContextTasks.Count - 1)
-                    {
-                        // on last one; can update all collection indices now
-                        vm.CanUpdateOrderingIndices = true;
-                    }
-
-                    // will trigger a PropertyChanged -> UpdateTaskData call
-                    bool changed = (int?)item[OrderingIndex] != vm.FocusedContextTasks.IndexOf(item);
-                    if (changed) item[OrderingIndex] = vm.FocusedContextTasks.IndexOf(item);
-                    //Debug.WriteLine($"{item.TaskName} OrderingIndex({OrderingIndex}): {item[OrderingIndex]}");
-                }
-            }
-            else
-            {
-                var vm = (TaskViewModelBase)TaskContainerListBox.DataContext;
-                vm.CanUpdateOrderingIndices = false;
-
-                foreach (var item in vm.LocalTasks!)
-                {
-                    if (vm.LocalTasks.IndexOf(item) == vm.LocalTasks.Count - 1)
-                    {
-                        // on last one; can update all collection indices now
-                        vm.CanUpdateOrderingIndices = true;
-                    }
-
-                    // will trigger a PropertyChanged -> UpdateTaskData call
-                    bool changed = (int?)item[OrderingIndex] != vm.LocalTasks.IndexOf(item);
-                    if (changed) item[OrderingIndex] = vm.LocalTasks.IndexOf(item);
-                    //Debug.WriteLine($"{item.TaskName} OrderingIndex({OrderingIndex}): {item[OrderingIndex]}");
-                }
+                int currentIndex = items.IndexOf(previousOrder[index]);
+                if (currentIndex != -1 && currentIndex != index) items.Move(currentIndex, index);
             }
         }
 

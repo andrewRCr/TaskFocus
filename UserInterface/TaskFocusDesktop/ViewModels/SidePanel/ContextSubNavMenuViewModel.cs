@@ -103,18 +103,15 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         // saves updated context data to local data state on property change
         protected override async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
-            if (!CanUseSession) return;
+            if (!CanUseSession || (e.PropertyName == nameof(ContextDisplayModel.OrderIndex) && !OwnsOrderingChange(sender, e.PropertyName))) return;
             using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
-            string? changedProperty = e.PropertyName;
             ContextDisplayModel senderContext = (ContextDisplayModel)sender;
-            //_logger.Info($"{senderContext.ContextName}'s property {changedProperty} was changed.");
 
             if (!_dataService.IsContextCurrentlyBeingUpdated(senderContext))
             {
-                if (changedProperty!.Contains("Index") && !CanUpdateOrderingIndices) return;
                 _dataService.AdmitEdit(edit);
                 _dataService.UpdateContextData(senderContext);
             }

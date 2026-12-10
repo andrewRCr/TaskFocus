@@ -1,6 +1,7 @@
 ﻿using MaterialDesignThemes.Wpf;
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
 using System.Windows;
@@ -18,9 +19,8 @@ namespace TaskFocusDesktop.Views.SidePanel
     /// </summary>
     public partial class ProjectSubNavMenuView : UserControl
     {
-        private bool _isPreviousLocalOrderStored = false;
-        private Dictionary<ProjectDisplayModel, int> _previousLocalOrder;
-        private string _orderingIndex = "OrderIndex";
+        private ObservableCollection<ProjectDisplayModel>? _dragRows;
+        private ProjectDisplayModel[]? _previousLocalOrder;
 
         private object? _lastSelection;
 
@@ -36,7 +36,6 @@ namespace TaskFocusDesktop.Views.SidePanel
         public ProjectSubNavMenuView()
         {
             InitializeComponent();
-            _previousLocalOrder = new Dictionary<ProjectDisplayModel, int>();
             IsEnabledChanged += CancelDragWhenDisabled;
         }
 
@@ -194,23 +193,14 @@ namespace TaskFocusDesktop.Views.SidePanel
         internal void RunDrag(Func<DragDropEffects> drag)
         {
             IsDragging = true;
-            if (drag() == DragDropEffects.None)
+            try { drag(); }
+            finally
             {
-                UndoPreviewInsertProjectItem();
+                // the list background can report Move without a row receiving Drop
                 IsDragging = false;
+                UndoPreviewInsertProjectItem();
             }
         }
-
-        private void StoreLocalOrder()
-        {
-            _previousLocalOrder.Clear();
-
-            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            foreach (var project in vm.LocalProjects!) { _previousLocalOrder.Add(project, vm.LocalProjects!.IndexOf(project)); }
-
-            _isPreviousLocalOrderStored = true;
-        }
-
 
         private void ListItem_PreviewDragEnter(object sender, DragEventArgs e)
         {
@@ -226,8 +216,16 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         internal void PreviewDrag(ProjectDisplayModel insertedProjectItem, ProjectDisplayModel targetProjectItem)
         {
-            if (!_isPreviousLocalOrderStored) { StoreLocalOrder(); }
-            PreviewInsertProjectItem(insertedProjectItem, targetProjectItem);
+            var vm = (ProjectSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            var rows = vm?.LocalProjects;
+            if (rows == null) return;
+            if (_previousLocalOrder == null)
+            {
+                _dragRows = rows;
+                _previousLocalOrder = rows.ToArray();
+            }
+
+            if (ReferenceEquals(rows, _dragRows)) PreviewInsertProjectItem(insertedProjectItem, targetProjectItem);
         }
 
         private void ListItem_PreviewDragLeave(object sender, DragEventArgs e)
@@ -243,8 +241,9 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         private void ListItem_PreviewDrop(object sender, DragEventArgs e)
         {
-            if (!IsEnabled || !IsDragging || !_isPreviousLocalOrderStored)
+            if (!IsEnabled || !IsDragging || _previousLocalOrder == null)
             {
+                UndoPreviewInsertProjectItem();
                 e.Effects = DragDropEffects.None;
                 e.Handled = true;
                 return;
@@ -259,70 +258,51 @@ namespace TaskFocusDesktop.Views.SidePanel
 
         internal void CompleteDrop(ProjectDisplayModel insertedProjectItem)
         {
-            // remove visual highlighting flag
             IsDragging = false;
-            //Debug.WriteLine("DRAGGING STOPPED");
+            var previousOrder = _previousLocalOrder;
+            var rows = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
 
-            // drag/drop action was fully completed; update remote order accordingly
-            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            int previousIndex = _previousLocalOrder[insertedProjectItem];
+            var vm = (ProjectSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            if (vm == null || previousOrder == null || rows == null || vm.LocalProjects != rows ||
+                !previousOrder.Contains(insertedProjectItem) || rows.SequenceEqual(previousOrder)) return;
 
-            bool orderChanged = previousIndex != vm.LocalProjects!.IndexOf(insertedProjectItem);
-            if (orderChanged) UpdateDataStateOrder();
+            // a save can rebuild the list before the next row is numbered
+            var changes = rows.Select((item, index) => (item, index))
+                .Where(change => change.item.OrderIndex != change.index).ToArray();
+            foreach (var (item, index) in changes)
+            {
+                vm.SetOrderingIndex(item, nameof(ProjectDisplayModel.OrderIndex), () => item.OrderIndex = index);
+            }
         }
 
         public void PreviewInsertProjectItem(ProjectDisplayModel insertedProjectItem, ProjectDisplayModel targetProjectItem)
         {
             if (insertedProjectItem == targetProjectItem) return;
 
-            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            int oldIndex = vm.LocalProjects!.IndexOf(insertedProjectItem);
-            int nextIndex = vm.LocalProjects!.IndexOf(targetProjectItem);
+            var items = ((ProjectSubNavMenuViewModel?)subNavMenuListBox.DataContext)?.LocalProjects;
+            if (items == null) return;
 
-            if (oldIndex != -1 && nextIndex != -1)
-            {
-                // update local order
-                vm.LocalProjects.Move(oldIndex, nextIndex);
-            }
+            int oldIndex = items.IndexOf(insertedProjectItem);
+            int nextIndex = items.IndexOf(targetProjectItem);
+            if (oldIndex != -1 && nextIndex != -1) items.Move(oldIndex, nextIndex);
         }
 
         public void UndoPreviewInsertProjectItem()
         {
-            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            var items = vm?.LocalProjects;
-            if (items != null && items.Count == _previousLocalOrder.Count && items.All(_previousLocalOrder.ContainsKey))
+            var previousOrder = _previousLocalOrder;
+            var items = _dragRows;
+            _previousLocalOrder = null;
+            _dragRows = null;
+
+            var vm = (ProjectSubNavMenuViewModel?)subNavMenuListBox.DataContext;
+            if (previousOrder == null || items == null || vm?.LocalProjects != items) return;
+
+            for (int index = 0; index < previousOrder.Length; index++)
             {
-                foreach (var (item, index) in _previousLocalOrder)
-                {
-                    int currentIndex = items.IndexOf(item);
-                    if (currentIndex != index) items.Move(currentIndex, index);
-                }
-            }
-
-            _previousLocalOrder.Clear();
-            _isPreviousLocalOrderStored = false;
-        }
-
-        private void UpdateDataStateOrder()
-        {
-            var vm = (ProjectSubNavMenuViewModel)subNavMenuListBox.DataContext;
-            vm.CanUpdateOrderingIndices = false;
-
-            foreach (var item in vm.LocalProjects!)
-            {
-                if (vm.LocalProjects.IndexOf(item) == vm.LocalProjects.Count - 1)
-                {
-                    // on last one; can update all collection indices now
-                    vm.CanUpdateOrderingIndices = true;
-                }
-
-                // will trigger a local update with new index
-                item[_orderingIndex] = vm.LocalProjects.IndexOf(item);
-                //Debug.WriteLine($"{item.ProjectName} OrderIndex: {item[_orderingIndex]}");
-
-
-                _previousLocalOrder.Clear();
-                _isPreviousLocalOrderStored = false;
+                int currentIndex = items.IndexOf(previousOrder[index]);
+                if (currentIndex != -1 && currentIndex != index) items.Move(currentIndex, index);
             }
         }
 
