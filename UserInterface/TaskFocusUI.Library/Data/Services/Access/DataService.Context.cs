@@ -21,21 +21,22 @@ namespace TaskFocusUI.Library.Data.Services
 
         private void ProcessLocalContextUpdate(ClientSession session, ContextDisplayModel workingContext, bool nameChanged = false)
         {
+            if (nameChanged && FindRow(_dataState.GetContexts(), workingContext) is { } previous)
+            {
+                // keep the previous name saved until task edits are queued so a rename keeps their positions
+                foreach (var task in ContextTasks(previous.Id, previous.ContextName))
+                {
+                    task.ContextName = workingContext.ContextName;
+                    UpdateTaskData(task);
+                }
+            }
+
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return;
                 workingContext.ClientLastUpdated = DateTimeOffset.Now;
                 if (FindRow(_dataState.GetContexts(), workingContext) is { } saved)
                 {
-                    if (nameChanged)
-                    {
-                        // keep the previous name saved until task edits are queued so a rename keeps their positions
-                        foreach (var task in ContextTasks(saved.Id, saved.ContextName))
-                        {
-                            task.ContextName = workingContext.ContextName;
-                            UpdateTaskData(task);
-                        }
-                    }
                     session.ClearWinnerName(saved);
                     saved.ValueAssign(workingContext);
                 }

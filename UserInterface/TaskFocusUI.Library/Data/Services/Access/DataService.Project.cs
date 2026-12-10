@@ -19,21 +19,22 @@ namespace TaskFocusUI.Library.Data.Services
 
         private void ProcessLocalProjectUpdate(ClientSession session, ProjectDisplayModel workingProject, bool nameChanged = false)
         {
+            if (nameChanged && FindRow(_dataState.GetProjects(), workingProject) is { } previous)
+            {
+                // keep the previous name saved until task edits are queued so a rename keeps their positions
+                foreach (var task in ProjectTasks(previous.Id, previous.ProjectName))
+                {
+                    task.ProjectName = workingProject.ProjectName;
+                    UpdateTaskData(task);
+                }
+            }
+
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return;
                 workingProject.ClientLastUpdated = DateTimeOffset.Now;
                 if (FindRow(_dataState.GetProjects(), workingProject) is { } saved)
                 {
-                    if (nameChanged)
-                    {
-                        // keep the previous name saved until task edits are queued so a rename keeps their positions
-                        foreach (var task in ProjectTasks(saved.Id, saved.ProjectName))
-                        {
-                            task.ProjectName = workingProject.ProjectName;
-                            UpdateTaskData(task);
-                        }
-                    }
                     session.ClearWinnerName(saved);
                     saved.ValueAssign(workingProject);
                 }
