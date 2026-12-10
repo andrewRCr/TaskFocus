@@ -207,6 +207,52 @@ stages:
               package: '$(Pipeline.Workspace)/API_drop/TaskFocusWeb.zip'
               deploymentMethod: 'auto'
 
+  # its own job, so a static site problem can't hold up the databases, API or current web app
+  - deployment: Deploy_Static_Site
+    displayName: 'Deploy (static site) job'
+    dependsOn: Deploy_Linux
+    pool:
+      vmImage: 'ubuntu-latest'
+    environment: dev
+    strategy:
+      runOnce:
+        deploy:
+
+          steps:
+          - download: current
+            displayName: 'Download web artifact'
+            artifact: API_drop
+
+          - task: ExtractFiles@1
+            displayName: 'Unpack TaskFocusWeb for the static site'
+            inputs:
+              archiveFilePatterns: '$(Pipeline.Workspace)/API_drop/TaskFocusWeb.zip'
+              destinationFolder: '$(Pipeline.Workspace)/static-site'
+
+          # read at deploy time through the service connection, so the pipeline stores no deployment token
+          - task: AzureCLI@2
+            displayName: 'Get the static site deployment token'
+            inputs:
+              azureSubscription: 'Azure subscription 1(0af9f1a9-e361-440d-926a-b29173434193)'
+              scriptType: 'bash'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                set -euo pipefail
+                token=$(az staticwebapp secrets list --name taskfocus-web --resource-group TaskFocus --query properties.apiKey --output tsv)
+                test -n "$token"
+                echo "##vso[task.setvariable variable=StaticSiteToken;issecret=true]$token"
+
+          - task: AzureStaticWebApp@0
+            displayName: 'Deploy TaskFocusWeb UI static site'
+            inputs:
+              workingDirectory: '$(Pipeline.Workspace)/static-site'
+              app_location: '/wwwroot'
+              output_location: ''
+              config_file_location: '/'
+              skip_app_build: true
+              skip_api_build: true
+              azure_static_web_apps_api_token: '$(StaticSiteToken)'
+
   - deployment: Deploy_Win
     displayName: 'Deploy (Windows) job'
     pool:
