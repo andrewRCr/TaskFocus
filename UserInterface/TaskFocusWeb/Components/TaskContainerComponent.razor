@@ -6,9 +6,9 @@
     T="TaskDisplayModel"
     Items="@ContainerTaskItemsParam"
     ItemsSelector="@ContainerItemsSelectorParam"
-    ItemPicked="()=>SetCanRefresh(false)"
+    ItemPicked="OnItemPicked"
     ItemDropped="OnItemDropped"
-    @ondragend="OnDragEnded">
+    @ontouchcancel="() => _container.CancelTransaction()">
 
         <ChildContent>
             <MudDropZone T="TaskDisplayModel"
@@ -65,6 +65,7 @@ else
     private string _orderingIndex = string.Empty;
     private List<TaskDisplayModel> _shownItems = [];
     private bool _refreshItems;
+    private Action? _endDrag;
 
     protected override void CustomAuthenticatedOnInit()
     {
@@ -98,16 +99,35 @@ else
         return !CanReorderParam;
     }
 
-    private void OnDragEnded()
+    // MudBlazor ends every drag through TransactionEnded, except a touch the browser cancels (ontouchcancel above)
+    private void OnItemPicked()
     {
-        if (SessionIsCurrent) SetCanRefresh(true);
+        if (!CanUseSession || !AppState.CanRefresh) return;
+
+        var container = _container;
+        void EndDrag(object? sender, EventArgs? args)
+        {
+            container.TransactionEnded -= EndDrag;
+            _endDrag = null;
+            if (SessionIsCurrent) SetCanRefresh(true);
+        }
+
+        _endDrag = () => EndDrag(null, null);
+        container.TransactionEnded += EndDrag;
+        SetCanRefresh(false);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        // a removed list gets no TransactionEnded
+        _endDrag?.Invoke();
     }
 
     private void OnItemDropped(MudItemDropInfo<TaskDisplayModel> dropItem)
     {
         if (!CanUseSession) return;
         UpdateLocalOrder(dropItem);
-        SetCanRefresh(true);
     }
 
     private void UpdateLocalOrder(MudItemDropInfo<TaskDisplayModel> reorderedDropItem)
@@ -118,7 +138,7 @@ else
         if (oldIndex > -1)
         {
             var oldItem = ContainerTaskItemsParam[oldIndex];
-            if (newIndex > -1)
+            if (newIndex > -1 && newIndex != oldIndex)
             {
                 ContainerTaskItemsParam.RemoveAt(oldIndex);
                 ContainerTaskItemsParam.Insert(newIndex, oldItem);
@@ -129,15 +149,12 @@ else
 
     private void UpdateDataStateOrder(MudItemDropInfo<TaskDisplayModel> reorderedDropItem)
     {
-        AppState.CanRefresh = false;
-
         foreach (var item in ContainerTaskItemsParam)
         {
             // will trigger a PropertyChanged -> UpdateTaskData call
             bool changed = (int?)item[_orderingIndex] != ContainerTaskItemsParam.IndexOf(item);
             if (changed) item[_orderingIndex] = ContainerTaskItemsParam.IndexOf(item);
         }
-        AppState.CanRefresh = true;
     }
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)
