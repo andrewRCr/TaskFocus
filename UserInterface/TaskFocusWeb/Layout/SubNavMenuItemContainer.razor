@@ -6,8 +6,9 @@
     T="ProjectDisplayModel"
     Items="@ContainerProjectsParam"
     ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="()=>SetCanRefresh(false)"
-    ItemDropped="OnProjectItemDropped">
+    ItemPicked="() => OnItemPicked(_projectContainer)"
+    ItemDropped="OnProjectItemDropped"
+    @ontouchcancel="() => _projectContainer.CancelTransaction()">
 
         <ChildContent>
             <MudDropZone T="ProjectDisplayModel"
@@ -28,8 +29,9 @@ else
     T="ContextDisplayModel"
     Items="@ContainerContextsParam"
     ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="()=>SetCanRefresh(false)"
-    ItemDropped="OnContextItemDropped">
+    ItemPicked="() => OnItemPicked(_contextContainer)"
+    ItemDropped="OnContextItemDropped"
+    @ontouchcancel="() => _contextContainer.CancelTransaction()">
 
         <ChildContent>
             <MudDropZone T="ContextDisplayModel"
@@ -61,19 +63,43 @@ else
     private MudDropContainer<ProjectDisplayModel> _projectContainer = default!;
     private MudDropContainer<ContextDisplayModel> _contextContainer = default!;
     private bool _refreshItems;
+    private Action? _endDrag;
+
+    // MudBlazor ends every drag through TransactionEnded, except a touch the browser cancels (ontouchcancel above)
+    private void OnItemPicked<T>(MudDropContainer<T> container) where T : notnull
+    {
+        if (!CanUseSession || !AppState.CanRefresh) return;
+
+        void EndDrag(object? sender, MudDragAndDropTransactionFinishedEventArgs<T>? e)
+        {
+            container.TransactionEnded -= EndDrag;
+            _endDrag = null;
+            if (SessionIsCurrent) SetCanRefresh(true);
+            if (e?.Success == true && CanUseSession) AppState.RequestManualRefresh();
+        }
+
+        _endDrag = () => EndDrag(null, null);
+        container.TransactionEnded += EndDrag;
+        SetCanRefresh(false);
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        // a removed list gets no TransactionEnded
+        _endDrag?.Invoke();
+    }
 
     private void OnProjectItemDropped(MudItemDropInfo<ProjectDisplayModel> dropItem)
     {
+        if (!CanUseSession) return;
         UpdateLocalOrder(dropItem, ContainerProjectsParam);
-        SetCanRefresh(true);
-        AppState.RequestManualRefresh(); // refresh ProjectsTaskViewPage
     }
 
     private void OnContextItemDropped(MudItemDropInfo<ContextDisplayModel> dropItem)
     {
+        if (!CanUseSession) return;
         UpdateLocalOrder(dropItem, ContainerContextsParam);
-        SetCanRefresh(true);
-        AppState.RequestManualRefresh(); // refresh ContextsTaskViewPage
     }
 
     protected override void OnAfterRender(bool firstRender)
@@ -94,7 +120,7 @@ else
         if (oldIndex > -1)
         {
             var oldItem = ContainerCollectionParam[oldIndex];
-            if (newIndex > -1)
+            if (newIndex > -1 && newIndex != oldIndex)
             {
                 ContainerCollectionParam.RemoveAt(oldIndex);
                 ContainerCollectionParam.Insert(newIndex, oldItem);
@@ -105,8 +131,6 @@ else
 
     private void UpdateDataStateOrder<T>(List<T> ContainerCollectionParam) where T : ICollectionDisplayModel
     {
-        AppState.CanRefresh = false;
-
         // a saved position can make the live list re-sort, so number the items in the order they were dropped
         var items = ContainerCollectionParam.ToList();
         for (int i = 0; i < items.Count; i++)
@@ -114,8 +138,6 @@ else
             // will trigger a PropertyChanged -> UpdateProjectData/UpdateContextData call
             if (items[i].OrderIndex != i) items[i].OrderIndex = i;
         }
-
-        AppState.CanRefresh = true;
     }
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)
