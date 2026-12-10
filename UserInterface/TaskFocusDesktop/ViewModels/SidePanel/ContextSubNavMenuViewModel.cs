@@ -71,13 +71,13 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task RequestRenameSelectedContextDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameContextDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameContextDialog, SelectedContext);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
         private async Task RequestDeleteSelectedContextDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteContextDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteContextDialog, SelectedContext);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 

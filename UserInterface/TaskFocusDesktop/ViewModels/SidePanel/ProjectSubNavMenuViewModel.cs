@@ -69,13 +69,13 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task RequestRenameSelectedProjectDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameProjectDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameProjectDialog, SelectedProject);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
         private async Task RequestDeleteSelectedProjectDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteProjectDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteProjectDialog, SelectedProject);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 

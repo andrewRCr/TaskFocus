@@ -1,0 +1,355 @@
+using System.Reflection;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Caliburn.Micro;
+using TaskFocusDesktop.EventModels;
+using TaskFocusDesktop.Utilities;
+using TaskFocusDesktop.ViewModels;
+using TaskFocusDesktop.ViewModels.Base;
+using TaskFocusDesktop.ViewModels.Dialogs;
+using TaskFocusDesktop.ViewModels.MainContent;
+using TaskFocusDesktop.ViewModels.SidePanel;
+using TaskFocusDesktop.ViewModels.TopPanel;
+using TaskFocusUI.Library.Models;
+using TaskFocusUI.Library.Tests;
+
+namespace TaskFocusDesktop.Tests;
+
+public sealed class CollectionDialogTests
+{
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public Task PendingRowIsTheTargetEvenWithAnotherRowOpen(bool context, bool previouslyOpened, bool delete) =>
+        WpfThread.Run(async () =>
+        {
+            using var f = new Fixture(context);
+            await f.Start();
+            if (previouslyOpened) f.Select(f.Rows.Single());
+            var page = f.Shell.MainContentPanel;
+            var activeView = f.Shell.ActiveMainContentView;
+            using var hold = f.HoldCreate();
+            var draft = f.Add("Draft");
+            await hold.Arrived;
+
+            f.Select(draft);
+            var dialog = await f.Open(delete, "Draft");
+            Submit(dialog, delete);
+            if (delete) Assert.DoesNotContain(draft, f.Rows);
+            else Assert.Equal("Renamed", Name(draft));
+            Assert.Equal(new[] { f.CreateWrite }, f.Edits.Api.Writes);
+            Assert.Equal(((int?)1, f.FirstName, (int?)0), f.ServerRows[0]);
+            Assert.Equal("Draft", f.ServerRows[1].Name);
+
+            hold.Release();
+            await f.Sync();
+            Assert.Equal(new[] { f.CreateWrite, delete ? "first:DELETE:delete" : "first:PUT:put" }, f.Edits.Api.Writes);
+            if (delete) Assert.Equal(new[] { ((int?)1, f.FirstName, (int?)0) }, f.ServerRows);
+            else Assert.Equal(new[] { f.FirstName, "Renamed" }, f.ServerRows.Select(row => row.Name));
+
+            await f.Close();
+            Assert.Same(page, f.Shell.MainContentPanel);
+            Assert.Equal(activeView, f.Shell.ActiveMainContentView);
+            await f.Press(f.Shell.OpenNewTaskDialogCommand);
+            var newTask = Assert.IsType<NewTaskDialogViewModel>(f.Shell.Dialog).NewTask!;
+            Assert.Equal(previouslyOpened ? f.FirstName : null, context ? newTask.ContextName : newTask.ProjectName);
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task CreateCanFinishWhileTheDialogIsOpen(bool context, bool delete) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        f.Select(f.Rows.Single());
+        using var hold = f.HoldCreate();
+        var draft = f.Add("Draft");
+        await hold.Arrived;
+        f.Select(draft);
+        var dialog = await f.Open(delete, "Draft");
+
+        hold.Release();
+        await f.Sync();
+        var savedId = Assert.IsType<int>(draft.Id);
+        Assert.Null(draft.TempLocalId);
+        Submit(dialog, delete);
+        await f.Sync();
+
+        Assert.Equal(new[] { f.CreateWrite, delete ? "first:DELETE:delete" : "first:PUT:put" }, f.Edits.Api.Writes);
+        if (delete) Assert.Equal(new[] { ((int?)1, f.FirstName, (int?)0) }, f.ServerRows);
+        else Assert.Equal(new[] { ((int?)1, f.FirstName, (int?)0), ((int?)savedId, "Renamed", (int?)1) }, f.ServerRows);
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task DialogFollowsADraftThroughAListRefreshAndCreate(bool context, bool delete) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        using var earlier = f.HoldCreate();
+        f.Add("Earlier");
+        await earlier.Arrived;
+        var draft = f.Add("Draft");
+        f.Select(draft);
+        var dialog = await f.Open(delete, "Draft");
+
+        using var held = f.HoldCreate();
+        earlier.Release();
+        await held.Arrived;
+        var refreshed = f.Rows.Single(row => Name(row) == "Draft");
+        Assert.NotSame(draft, refreshed);
+        Assert.Null(refreshed.Id);
+        held.Release();
+        await f.Sync();
+        Assert.NotNull(refreshed.Id);
+
+        Submit(dialog, delete);
+        await f.Sync();
+        Assert.Equal(new[] { f.CreateWrite, f.CreateWrite, delete ? "first:DELETE:delete" : "first:PUT:put" }, f.Edits.Api.Writes);
+        Assert.Equal(delete ? new[] { f.FirstName, "Earlier" } : new[] { f.FirstName, "Earlier", "Renamed" },
+            f.ServerRows.Select(row => row.Name));
+    });
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public Task MissingRowIsUnavailableEvenIfItsTemporaryIdIsReused(bool context, bool reuse, bool delete) =>
+        WpfThread.Run(async () =>
+        {
+            using var f = new Fixture(context);
+            await f.Start();
+            f.Select(f.Rows.Single());
+            using var first = f.HoldCreate();
+            var draft = f.Add("Draft");
+            await first.Arrived;
+            var tempId = Assert.IsType<int>(draft.TempLocalId);
+            f.Select(draft);
+            var dialog = await f.Open(delete, "Draft");
+            f.Delete(draft);
+            first.Release();
+            await f.Sync();
+            Assert.Null(draft.Id);
+            Assert.DoesNotContain(draft, f.Rows);
+
+            using var next = f.HoldCreate();
+            if (reuse)
+            {
+                // projects normally keep incrementing their counter, so force reuse to test the dialog's identity rule
+                if (!context)
+                    f.Edits.State.GetType().GetProperty("TaskFocusUI.Library.Data.State.IDataStateInternal.TempProjectId",
+                        BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Edits.State, tempId - 1);
+                var replacement = f.Add("Replacement");
+                await next.Arrived;
+                Assert.Equal(tempId, replacement.TempLocalId);
+            }
+
+            dialog.UpdatedCollectionName = "Renamed";
+            dialog.ProcessSubmitActionCommand.Execute(null);
+            Assert.True(dialog.IsFeedbackError);
+            Assert.Equal($"This {f.Resource} is no longer available.", dialog.FeedbackMessage);
+            Assert.Equal(reuse ? new[] { f.FirstName, "Replacement" } : new[] { f.FirstName }, f.Rows.Select(Name));
+            next.Release();
+            await f.Sync();
+
+            var writes = new[] { f.CreateWrite, "first:DELETE:delete" };
+            Assert.Equal(reuse ? writes.Append(f.CreateWrite) : writes, f.Edits.Api.Writes);
+            Assert.Equal(reuse ? new[] { f.FirstName, "Replacement" } : new[] { f.FirstName }, f.ServerRows.Select(row => row.Name));
+        });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task SavedRowSendsOnlyItsChangeAndAnyShiftedNeighbourPositions(bool context, bool delete) =>
+        WpfThread.Run(async () =>
+        {
+            using var f = new Fixture(context);
+            await f.Start();
+            f.Add("Second");
+            await f.Sync();
+            f.Add("Third");
+            await f.Sync();
+            var second = f.Rows.Single(row => Name(row) == "Second").Id;
+            var third = f.Rows.Single(row => Name(row) == "Third").Id;
+            f.Edits.Api.Writes.Clear();
+            var puts = new List<(int? Id, int? Index)>();
+            f.Edits.Api.RecordPut = body => puts.Add(body switch
+            {
+                ProjectModel project => (project.Id, project.OrderIndex),
+                ContextModel contextRow => (contextRow.Id, contextRow.OrderIndex),
+                _ => throw new InvalidOperationException("Unexpected PUT body.")
+            });
+            f.Select(f.Rows.Single(row => row.Id == 1));
+            var dialog = await f.Open(delete, f.FirstName);
+
+            Submit(dialog, delete);
+            await f.Sync();
+
+            if (delete)
+            {
+                Assert.Equal(new[] { "first:DELETE:delete", "first:PUT:put", "first:PUT:put" }, f.Edits.Api.Writes);
+                Assert.Equal(new[] { (second, (int?)0), (third, (int?)1) }, puts);
+                Assert.Equal(new[] { (second, "Second", (int?)0), (third, "Third", (int?)1) }, f.ServerRows);
+            }
+            else
+            {
+                Assert.Equal(new[] { "first:PUT:put" }, f.Edits.Api.Writes);
+                Assert.Equal(new[] { ((int?)1, (int?)0) }, puts);
+                Assert.Equal(new[] { ((int?)1, "Renamed", (int?)0), (second, "Second", (int?)1), (third, "Third", (int?)2) }, f.ServerRows);
+            }
+        });
+
+    private static void Submit(DialogViewModelBase dialog, bool delete)
+    {
+        if (!delete) dialog.UpdatedCollectionName = "Renamed";
+        dialog.ProcessSubmitActionCommand.Execute(null);
+        Assert.False(dialog.IsFeedbackError, dialog.FeedbackMessage);
+    }
+
+    private static string Name(ISyncableData row) => row is ContextDisplayModel context
+        ? context.ContextName
+        : ((ProjectDisplayModel)row).ProjectName;
+
+    private sealed class Fixture(bool context) : IDisposable
+    {
+        private readonly EventAggregator _events = new();
+        private readonly AppState _app = new() { IsAuthenticated = true, AppWindowHeight = 800 };
+        private TaskViewModelBase? _menu;
+        internal EditFixture Edits { get; } = new();
+        internal TestShell Shell { get; private set; } = null!;
+        internal string Resource => context ? "context" : "project";
+        internal string FirstName => $"first {Resource}";
+        private string CreateAction => context ? "PostWithResult" : "post";
+        internal string CreateWrite => $"first:POST:{CreateAction}";
+        internal IEnumerable<ISyncableData> Rows => context ? Edits.Data.GetDataStateContexts()! : Edits.Data.GetDataStateProjects()!;
+        internal (int? Id, string Name, int? Index)[] ServerRows => (context
+            ? Edits.Account.Contexts.Select(row => (row.Id, row.ContextName, row.OrderIndex))
+            : Edits.Account.Projects.Select(row => (row.Id, row.ProjectName, row.OrderIndex))).OrderBy(row => row.Id).ToArray();
+
+        internal async Task Start()
+        {
+            await Edits.SignIn();
+            var user = new LoggedInUserModel { Token = "first", FirstName = "first" };
+            var getInstance = IoC.GetInstance;
+            IoC.GetInstance = (type, _) => type == typeof(AuthWidgetViewModel)
+                ? new AuthWidgetViewModel(user, _events, _app, Edits.Data)
+                : type == typeof(NavMenuViewModel)
+                    ? new NavMenuViewModel(_events, _app)
+                    : new InboxViewModel(_events, _app, null!, Edits.State, Edits.Data, Edits.Helper);
+            try { Shell = new TestShell(Edits, _events, _app, user); }
+            finally { IoC.GetInstance = getInstance; }
+
+            _menu = context
+                ? new ContextSubNavMenuViewModel(_events, _app, null!, Edits.State, Edits.Data, Edits.Helper)
+                : new ProjectSubNavMenuViewModel(_events, _app, null!, Edits.State, Edits.Data, Edits.Helper);
+            var page = context ? ViewCatalog.MainContentView.Contexts : ViewCatalog.MainContentView.Projects;
+            Shell.ActiveMainContentView = page;
+            await _menu.HandleAsync(new ViewSwitchedEvent(ViewCatalog.ContentPanel.MainContent, page), default);
+        }
+
+        internal void Select(ISyncableData row)
+        {
+            if (_menu is ContextSubNavMenuViewModel contexts)
+            {
+                contexts.SelectedContext = (ContextDisplayModel)row;
+                contexts.SelectedContextChangedCommand.Execute(null);
+            }
+            else if (_menu is ProjectSubNavMenuViewModel projects)
+            {
+                projects.SelectedProject = (ProjectDisplayModel)row;
+                projects.SelectedProjectChangedCommand.Execute(null);
+            }
+        }
+
+        internal async Task<DialogViewModelBase> Open(bool delete, string name)
+        {
+            await Press(_menu switch
+            {
+                ContextSubNavMenuViewModel contexts => delete ? contexts.RequestDeleteSelectedContextDialogCommand : contexts.RequestRenameSelectedContextDialogCommand,
+                ProjectSubNavMenuViewModel projects => delete ? projects.RequestDeleteSelectedProjectDialogCommand : projects.RequestRenameSelectedProjectDialogCommand,
+                _ => throw new InvalidOperationException("No sidebar selected.")
+            });
+            if (delete) Assert.Equal(name, Assert.IsType<DeleteCollectionDialogViewModel>(Shell.Dialog).FocusedCollectionName);
+            else Assert.Equal(name, Assert.IsType<RenameCollectionDialogViewModel>(Shell.Dialog).UpdatedCollectionName);
+            return Shell.Dialog!;
+        }
+
+        internal async Task Press(ICommand command)
+        {
+            command.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        }
+
+        internal async Task Close()
+        {
+            Shell.Close();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        }
+
+        internal ISyncableData Add(string name)
+        {
+            if (context) Edits.Data.AddContext(new() { ContextName = name });
+            else Edits.Data.AddProject(new() { ProjectName = name });
+            return Rows.Single(row => Name(row) == name);
+        }
+
+        internal void Delete(ISyncableData row)
+        {
+            if (row is ContextDisplayModel contextRow) Edits.Data.DeleteContext(contextRow);
+            else Edits.Data.DeleteProject((ProjectDisplayModel)row);
+        }
+
+        internal SessionApi.HeldReply HoldCreate() => Edits.Api.Hold(Resource, CreateAction);
+        internal async Task Sync() => Assert.True(await Edits.Sync.TrySync()
+            .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        public void Dispose()
+        {
+            Shell?.Close();
+            _menu?.StopWatchingTaskData();
+            (Shell?.MainContentPanel as TaskViewModelBase)?.StopWatchingTaskData();
+            Edits.Data.ResetDataStateOnLogout();
+            Edits.Dispose();
+        }
+    }
+
+    private sealed class TestShell(EditFixture edits, EventAggregator events, AppState app, LoggedInUserModel user)
+        : ShellViewModel(edits.Wire, user, events, edits.Data, edits.Sync, edits.Helper, edits.State, app)
+    {
+        internal DialogViewModelBase? Dialog { get; private set; }
+        private TaskCompletionSource? _closed;
+
+        internal override Task PresentDialog(DialogViewModelBase dialog, bool bindView)
+        {
+            Dialog = dialog;
+            _closed = new TaskCompletionSource();
+            return _closed.Task;
+        }
+
+        internal void Close()
+        {
+            Dialog?.StopWatchingTaskData();
+            Dialog = null;
+            _closed?.TrySetResult();
+        }
+    }
+}
