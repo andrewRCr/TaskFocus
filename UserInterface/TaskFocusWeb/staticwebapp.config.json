@@ -1,0 +1,22 @@
+{
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": [ "/_framework/*", "/_content/*", "/css/*", "/img/*" ]
+  },
+  "routes": [
+    { "route": "/service-worker.js", "headers": { "Cache-Control": "no-store" } },
+    { "route": "/service-worker-assets.js", "headers": { "Cache-Control": "no-store" } }
+  ],
+  "globalHeaders": {
+    "Cache-Control": "no-cache",
+    "Vary": "Accept-Encoding"
+  },
+  "mimeTypes": {
+    ".blat": "application/octet-stream",
+    ".dat": "application/octet-stream",
+    ".dll": "application/octet-stream",
+    ".json": "application/json",
+    ".wasm": "application/wasm",
+    ".webcil": "application/octet-stream"
+  }
+}
