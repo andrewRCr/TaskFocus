@@ -713,7 +713,9 @@ namespace TaskFocusDesktop.ViewModels
             await ShowDialog(message.RequestedDialogView, message.CollectionTarget);
         }
 
-        public async Task ShowDialog(ViewCatalog.DialogView requestedDialogView, ISyncableData? collectionTarget = null)
+        public Task ShowDialog(ViewCatalog.DialogView requestedDialogView) => ShowDialog(requestedDialogView, null);
+
+        private async Task ShowDialog(ViewCatalog.DialogView requestedDialogView, CollectionDialogTarget? collectionTarget)
         {
             if (_transition != null || !IsUserLoggedIn ||
                 DialogHost.IsDialogOpen(_dialogIdentifier)) return;
@@ -734,7 +736,6 @@ namespace TaskFocusDesktop.ViewModels
             object? dialogVM = null;
             IWindowManager dummyWindow = new WindowManager();
             object? extendedDialogVM = null;
-            DataStateChangedHandler? refreshTarget = null;
 
             var focusedProject = _focusedProjectId is int focusedProjectId
                 ? _dataService.GetDataStateProjects()?.Find(x => x.Id == focusedProjectId)
@@ -758,24 +759,15 @@ namespace TaskFocusDesktop.ViewModels
                         _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, focusedProject?.ProjectName, focusedContext?.ContextName);
                     break;
 
-                case ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog
-                    when collectionTarget is ProjectDisplayModel project:
-                    var resolveProject = TrackCollection(_dataService.GetDataStateProjects, project, out refreshTarget);
-                    extendedDialogVM = requestedDialogView == ViewCatalog.DialogView.RenameProjectDialog
+                case ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog or
+                     ViewCatalog.DialogView.RenameContextDialog or ViewCatalog.DialogView.DeleteContextDialog
+                    when collectionTarget != null:
+                    bool isProject = requestedDialogView is ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog;
+                    extendedDialogVM = requestedDialogView is ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.RenameContextDialog
                         ? new RenameCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
-                            _dataHelper, true, resolveProject, project.ProjectName)
+                            _dataHelper, isProject, collectionTarget.Resolve, collectionTarget.Name)
                         : new DeleteCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
-                            _dataHelper, true, resolveProject, project.ProjectName);
-                    break;
-
-                case ViewCatalog.DialogView.RenameContextDialog or ViewCatalog.DialogView.DeleteContextDialog
-                    when collectionTarget is ContextDisplayModel context:
-                    var resolveContext = TrackCollection(_dataService.GetDataStateContexts, context, out refreshTarget);
-                    extendedDialogVM = requestedDialogView == ViewCatalog.DialogView.RenameContextDialog
-                        ? new RenameCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
-                            _dataHelper, false, resolveContext, context.ContextName)
-                        : new DeleteCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
-                            _dataHelper, false, resolveContext, context.ContextName);
+                            _dataHelper, isProject, collectionTarget.Resolve, collectionTarget.Name);
                     break;
 
                 case ViewCatalog.DialogView.UpdateEmailDialog:
@@ -795,14 +787,12 @@ namespace TaskFocusDesktop.ViewModels
             var owned = (DialogViewModelBase?)(dialogVM ?? extendedDialogVM);
             if (owned == null) return;
             _ownedDialog = owned;
-            if (refreshTarget != null) _dataState.DataStateChanged += refreshTarget;
             try
             {
                 await PresentDialog(owned, bindView: dialogVM == null);
             }
             finally
             {
-                if (refreshTarget != null) _dataState.DataStateChanged -= refreshTarget;
                 owned.Dismiss();
                 if (ReferenceEquals(_ownedDialog, owned)) _ownedDialog = null;
             }
@@ -814,35 +804,6 @@ namespace TaskFocusDesktop.ViewModels
             UIElement view = ViewLocator.LocateForModel(dialog, null, null);
             ViewModelBinder.Bind(dialog, view, null);
             return DialogHost.Show(view, _dialogIdentifier);
-        }
-
-        private static Func<T?> TrackCollection<T>(Func<List<T>?> getRows, T target,
-            out DataStateChangedHandler? refreshTarget) where T : class, ISyncableData
-        {
-            T? tracked = target;
-            var previousRows = getRows();
-            refreshTarget = target.Id.HasValue ? null : (_, _) =>
-            {
-                var rows = getRows();
-                if (tracked?.Id != null || ReferenceEquals(rows, previousRows)) return;
-
-                // sync can clone a draft before posting it, but a local delete removes it from the previous list
-                var copies = tracked?.TempLocalId is int tempId && previousRows?.Contains(tracked) == true
-                    ? rows?.Where(row => row.Id == null && row.TempLocalId == tempId).Take(2).ToArray()
-                    : null;
-                tracked = copies is { Length: 1 } ? copies[0] : null;
-                previousRows = rows;
-            };
-
-            return () =>
-            {
-                var rows = getRows();
-                // create assigns the server ID to the working row before sync refreshes the list
-                if (tracked?.Id is int id) return rows?.Find(row => row.Id == id);
-                if (rows == null || tracked?.TempLocalId is not int tempId ||
-                    rows.Exists(row => !ReferenceEquals(row, tracked) && row.Id == null && row.TempLocalId == tempId)) return null;
-                return rows.Find(row => ReferenceEquals(row, tracked));
-            };
         }
 
         // FocusedProjectChangedEvent handler

@@ -166,7 +166,8 @@ namespace TaskFocusUI.Library.Data.Services
             // that will be caught and processed in the next step when UpdateTaskData is called
 
             // handle context's tasks - remove assigned context
-            List<TaskDisplayModel> contextTasks = _dataState.GetWorkingTasks()!.Where(x => x.ContextId == context.Id).ToList();
+            List<TaskDisplayModel> contextTasks = _dataState.GetWorkingTasks()!.Where(x => x.ContextId == context.Id &&
+                (context.Id.HasValue || x.ContextName == context.ContextName)).ToList();
             foreach (TaskDisplayModel task in contextTasks)
             {
                 task.ContextName = null;

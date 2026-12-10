@@ -165,7 +165,8 @@ namespace TaskFocusUI.Library.Data.Services
             // that will be caught and processed in the next step when UpdateTaskData is called
 
             // handle project's tasks - remove assigned project
-            List<TaskDisplayModel> projectTasks = _dataState.GetWorkingTasks()!.Where(x => x.ProjectId == project.Id).ToList();
+            List<TaskDisplayModel> projectTasks = _dataState.GetWorkingTasks()!.Where(x => x.ProjectId == project.Id &&
+                (project.Id.HasValue || x.ProjectName == project.ProjectName)).ToList();
             foreach (TaskDisplayModel task in projectTasks)
             {
                 task.ProjectName = null;

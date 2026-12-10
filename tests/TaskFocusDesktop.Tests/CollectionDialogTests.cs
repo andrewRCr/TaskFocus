@@ -1,5 +1,9 @@
 using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Caliburn.Micro;
 using TaskFocusDesktop.EventModels;
@@ -10,6 +14,7 @@ using TaskFocusDesktop.ViewModels.Dialogs;
 using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusDesktop.ViewModels.SidePanel;
 using TaskFocusDesktop.ViewModels.TopPanel;
+using TaskFocusDesktop.Views.SidePanel;
 using TaskFocusUI.Library.Models;
 using TaskFocusUI.Library.Tests;
 
@@ -218,6 +223,116 @@ public sealed class CollectionDialogTests
             }
         });
 
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public Task RightClickTargetSurvivesRefreshBeforeChoosingAction(bool context, bool draft, bool delete) =>
+        WpfThread.Run(async () =>
+        {
+            using var f = new Fixture(context);
+            await f.Start();
+            using var earlier = f.HoldCreate();
+            f.Add("Earlier");
+            await earlier.Arrived;
+            var chosen = draft ? f.Add("Draft") : f.Rows.Single(row => row.Id == 1);
+            var name = Name(chosen);
+            using var sidebar = new Sidebar(f.Menu);
+            var action = await sidebar.Open(chosen, delete);
+
+            using var next = f.HoldCreate();
+            earlier.Release();
+            if (draft) await next.Arrived;
+            else await f.Sync();
+            Assert.NotSame(chosen, f.Rows.Single(row => Name(row) == name));
+            if (!draft) f.Select(f.Rows.Single(row => Name(row) == "Earlier"));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(sidebar.Menu.IsOpen);
+
+            await f.Press(Assert.IsAssignableFrom<ICommand>(action.Command));
+            var dialog = f.ShownDialog(delete, name);
+            next.Release();
+            await f.Sync();
+            var targetId = f.ServerRows.Single(row => row.Name == name).Id;
+            f.Edits.Api.Writes.Clear();
+            Submit(dialog, delete);
+            await f.Sync();
+
+            string[] expectedWrites = (delete, draft) switch
+            {
+                (false, _) => ["first:PUT:put"],
+                (true, true) => ["first:DELETE:delete"],
+                _ => ["first:DELETE:delete", "first:PUT:put"]
+            };
+            Assert.Equal(expectedWrites, f.Edits.Api.Writes);
+            Assert.Contains(f.ServerRows, row => row.Name == "Earlier");
+            if (delete) Assert.DoesNotContain(f.ServerRows, row => row.Id == targetId);
+            else Assert.Contains(f.ServerRows, row => row.Id == targetId && row.Name == "Renamed");
+        });
+
+    private sealed class Sidebar : IDisposable
+    {
+        private readonly UserControl _view;
+        private readonly HwndSource _root;
+        internal ContextMenu Menu { get; private set; } = null!;
+
+        internal Sidebar(TaskViewModelBase model)
+        {
+            _view = model is ContextSubNavMenuViewModel ? new ContextSubNavMenuView() : new ProjectSubNavMenuView();
+            _view.DataContext = model;
+            _root = new HwndSource(new HwndSourceParameters("Sidebar tests")
+                { WindowStyle = unchecked((int)0x80000000), Width = 280, Height = 600, PositionX = -20000, PositionY = -20000 });
+            _root.RootVisual = _view;
+            typeof(TaskViewModelBase).GetMethod("OnViewLoaded", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(model, [_view]);
+        }
+
+        internal async Task<MenuItem> Open(ISyncableData row, bool delete)
+        {
+            var list = (ListBox)_view.FindName("subNavMenuListBox");
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var size = new Size(280, 600);
+            _view.Measure(size);
+            _view.Arrange(new Rect(size));
+            _view.UpdateLayout();
+            var item = Descendants(list).OfType<ListBoxItem>()
+                .Single(child => child.Name == "ListItem" && ReferenceEquals(child.DataContext, row));
+            Menu = (ContextMenu)_view.FindResource("collectionEditContextMenu");
+            Menu.Opacity = 0;
+            Menu.StaysOpen = true;
+            var handler = _view.GetType().GetMethod("ListItem_PreviewMouseRightButtonDown", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Right);
+            handler.Invoke(_view, [item, click]);
+            if (!Menu.IsOpen) handler.Invoke(_view, [item, click]);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(Menu.IsOpen);
+            var action = (MenuItem)Menu.Items[delete ? 1 : 0];
+            Assert.NotNull(action.Command);
+            return action;
+        }
+
+        private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                var child = VisualTreeHelper.GetChild(parent, i);
+                yield return child;
+                foreach (var descendant in Descendants(child)) yield return descendant;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Menu != null) Menu.IsOpen = false;
+            _root.Dispose();
+        }
+    }
+
     private static void Submit(DialogViewModelBase dialog, bool delete)
     {
         if (!delete) dialog.UpdatedCollectionName = "Renamed";
@@ -234,6 +349,7 @@ public sealed class CollectionDialogTests
         private readonly EventAggregator _events = new();
         private readonly AppState _app = new() { IsAuthenticated = true, AppWindowHeight = 800 };
         private TaskViewModelBase? _menu;
+        internal TaskViewModelBase Menu => _menu!;
         internal EditFixture Edits { get; } = new();
         internal TestShell Shell { get; private set; } = null!;
         internal string Resource => context ? "context" : "project";
@@ -282,12 +398,20 @@ public sealed class CollectionDialogTests
 
         internal async Task<DialogViewModelBase> Open(bool delete, string name)
         {
-            await Press(_menu switch
+            var menu = new ContextMenu { PlacementTarget = new ListBoxItem { DataContext = Rows.Single(row => Name(row) == name) } };
+            Menu.GetType().GetMethod("CaptureMenuTarget", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(Menu, [menu, new RoutedEventArgs(ContextMenu.OpenedEvent)]);
+            await Press(Menu switch
             {
                 ContextSubNavMenuViewModel contexts => delete ? contexts.RequestDeleteSelectedContextDialogCommand : contexts.RequestRenameSelectedContextDialogCommand,
                 ProjectSubNavMenuViewModel projects => delete ? projects.RequestDeleteSelectedProjectDialogCommand : projects.RequestRenameSelectedProjectDialogCommand,
                 _ => throw new InvalidOperationException("No sidebar selected.")
             });
+            return ShownDialog(delete, name);
+        }
+
+        internal DialogViewModelBase ShownDialog(bool delete, string name)
+        {
             if (delete) Assert.Equal(name, Assert.IsType<DeleteCollectionDialogViewModel>(Shell.Dialog).FocusedCollectionName);
             else Assert.Equal(name, Assert.IsType<RenameCollectionDialogViewModel>(Shell.Dialog).UpdatedCollectionName);
             return Shell.Dialog!;

@@ -85,18 +85,22 @@ namespace TaskFocusUI.Library.Data.State
         {
             if (!_captures.TryGetValue(change, out var captured))
             {
-                if (!_rows.TryGetValue((kind, identity), out var row))
-                {
-                    long? localCreateId = identity is ISyncableData ? ++_localCreateId : null;
-                    _rows.Add((kind, identity), row = new EditedRow(kind, identity, localCreateId));
-                }
-
-                captured = new ScalarEdit(this, row, change);
+                captured = new ScalarEdit(this, GetOrAddRow(kind, identity), change);
                 _captures.Add(change, captured);
             }
 
             captured.Callbacks++;
             return captured;
+        }
+
+        internal EditedRow GetOrAddRow(Type kind, object identity)
+        {
+            if (!_rows.TryGetValue((kind, identity), out var row))
+            {
+                long? localCreateId = identity is ISyncableData ? ++_localCreateId : null;
+                _rows.Add((kind, identity), row = new EditedRow(kind, identity, localCreateId));
+            }
+            return row;
         }
 
         internal void Admit(ScalarEdit edit, bool valid)

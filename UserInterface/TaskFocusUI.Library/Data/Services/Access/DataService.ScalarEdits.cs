@@ -9,6 +9,26 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
+        public Func<ICollectionDisplayModel?> CaptureCollectionTarget(ICollectionDisplayModel working)
+        {
+            var session = Session;
+            var kind = working.GetType();
+            EditedRow target;
+            lock (session.Gate)
+            {
+                if (session.Leaving || session != Session || !WorkingRows(kind).Any(row => ReferenceEquals(row, working)) ||
+                    EditIdentity(working) is not { } identity) return () => null;
+
+                target = session.GetOrAddRow(kind, identity);
+            }
+
+            return () =>
+            {
+                lock (session.Gate)
+                    return session != Session || session.Leaving || target.Ended ? null : FindWorkingRow(target) as ICollectionDisplayModel;
+            };
+        }
+
         public ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification)
         {
             if (notification is not ScalarChange change || (!change.IsEdit && !change.ExplicitSave)) return null;
@@ -69,10 +89,13 @@ namespace TaskFocusUI.Library.Data.Services
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving || edit.Row.Ended) return;
-                var working = WorkingRows(edit.Row.Kind).FirstOrDefault(row => Equals(EditIdentity(row), edit.Row.Identity));
+                var working = FindWorkingRow(edit.Row);
                 session.Admit(edit, working != null && edit.Change.IsEdit && IsValid(working, edit.Change));
             }
         }
+
+        private object? FindWorkingRow(EditedRow target) =>
+            WorkingRows(target.Kind).FirstOrDefault(row => Equals(EditIdentity(row), target.Identity));
 
         private bool IsValid(object row, ScalarChange change) => row switch
         {

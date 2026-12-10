@@ -3,6 +3,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 using TaskFocusDesktop.Commands;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.Utilities;
@@ -30,6 +33,8 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         public RelayCommand RequestAddNewContextDialogCommand => new RelayCommand(async execute => await RequestAddNewContextDialog());
         public RelayCommand RequestDeleteSelectedContextDialogCommand => new RelayCommand(async execute => await RequestDeleteSelectedContextDialog());
         public RelayCommand RequestRenameSelectedContextDialogCommand => new RelayCommand(async execute => await RequestRenameSelectedContextDialog());
+
+        private CollectionDialogTarget? _menuTarget;
 
         private int _contextCount;
         public int ContextCount
@@ -71,18 +76,42 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task RequestRenameSelectedContextDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameContextDialog, SelectedContext);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameContextDialog, _menuTarget);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
         private async Task RequestDeleteSelectedContextDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteContextDialog, SelectedContext);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteContextDialog, _menuTarget);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
+        }
+
+        protected override void OnViewLoaded(object view)
+        {
+            base.OnViewLoaded(view);
+            if (view is FrameworkElement element && element.TryFindResource("collectionEditContextMenu") is ContextMenu menu)
+            {
+                menu.Opened -= CaptureMenuTarget;
+                menu.Opened += CaptureMenuTarget;
+                // the clicked container can leave the tree while the menu is still open
+                foreach (var item in menu.Items.OfType<MenuItem>())
+                {
+                    if (BindingOperations.GetBinding(item, MenuItem.CommandProperty)?.Path is { } path)
+                        item.SetBinding(MenuItem.CommandProperty, new Binding { Path = path, Source = element });
+                }
+            }
+        }
+
+        private void CaptureMenuTarget(object sender, RoutedEventArgs e)
+        {
+            _menuTarget = ((ContextMenu)sender).PlacementTarget is ListBoxItem { DataContext: ContextDisplayModel row }
+                ? new CollectionDialogTarget(row.ContextName, _dataService.CaptureCollectionTarget(row))
+                : null;
         }
 
         internal void ClearSelection()
         {
+            _menuTarget = null;
             SelectedContext = null;
             LocalContexts = null;
             ContextCount = 0;
