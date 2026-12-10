@@ -275,6 +275,42 @@ public sealed class CollectionDialogTests
             else Assert.Contains(f.ServerRows, row => row.Id == targetId && row.Name == "Renamed");
         });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RenameThenDeleteDraftThroughMenuClearsTaskAssignment(bool context) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        f.Edits.DispatchSyncManually();
+        var draft = f.Add("Draft");
+        var task = f.Edits.Task();
+        if (context) task.ContextName = "Draft";
+        else task.ProjectName = "Draft";
+        f.Edits.Data.UpdateTaskData(task);
+        (int? Id, string? Name, int? Index) Assignment() => context
+            ? (task.ContextId, task.ContextName, task.ContextIndex)
+            : (task.ProjectId, task.ProjectName, task.ProjectIndex);
+        Assert.Equal((null, "Draft", 0), Assignment());
+
+        using var sidebar = new Sidebar(f.Menu);
+        var rename = await sidebar.Open(draft, false);
+        await f.Press(rename.Command!);
+        Submit(f.ShownDialog(false, "Draft"), false);
+        var renamed = Assignment();
+        sidebar.Menu.IsOpen = false;
+        await f.Close();
+
+        var delete = await sidebar.Open(f.Rows.Single(row => Name(row) == "Renamed"), true);
+        await f.Press(delete.Command!);
+        Submit(f.ShownDialog(true, "Renamed"), true);
+        Assert.Equal((null, "Renamed", 0), renamed);
+        Assert.Equal((null, null, null), Assignment());
+        await f.Sync();
+        var stored = f.Edits.Account.Tasks.Single(row => row.Id == task.Id);
+        Assert.Null(context ? stored.ContextIndex : stored.ProjectIndex);
+    });
+
     private sealed class Sidebar : IDisposable
     {
         private readonly UserControl _view;

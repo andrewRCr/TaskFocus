@@ -244,6 +244,9 @@ namespace TaskFocusUI.Library.Data.Services
             ? _dataState.GetChangedTaskData().Find(x => x.TempLocalId == task.TempLocalId)
             : _dataState.GetChangedTaskData().Find(x => x.Id == task.Id);
 
+        private static bool IsAssignedToCollection(int? taskCollectionId, string? taskCollectionName, int? id, string name) =>
+            taskCollectionId.HasValue ? taskCollectionId == id : taskCollectionName == name;
+
         // each local edit gives the task and its queued change the same time. after signing in again, the task is the
         // server's row while an older change to it may still wait to be sent; an automatic change to the row would
         // overwrite that change, so it is left until the change is sent.
