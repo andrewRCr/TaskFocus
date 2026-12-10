@@ -102,6 +102,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         protected override async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureEdit(sender, e);
             await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
 
@@ -112,6 +113,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
             if (!_dataService.IsProjectCurrentlyBeingUpdated(senderProject))
             {
                 if (changedProperty!.Contains("Index") && !CanUpdateOrderingIndices) return;
+                _dataService.AdmitEdit(edit);
                 _dataService.UpdateProjectData(senderProject);
             }
         }

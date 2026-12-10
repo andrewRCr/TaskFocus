@@ -29,8 +29,7 @@ namespace TaskFocusUI.Library.Models
             get { return _taskName; }
             set
             {
-                _taskName = value;
-                CallPropertyChanged(nameof(TaskName));
+                ScalarChange.Set(this, ref _taskName, value, nameof(TaskName), PropertyChanged);
             }
         }
 
@@ -40,8 +39,7 @@ namespace TaskFocusUI.Library.Models
             get { return _completed; }
             set
             {
-                _completed = value;
-                CallPropertyChanged(nameof(Completed));
+                ScalarChange.Set(this, ref _completed, value, nameof(Completed), PropertyChanged);
             }
         }
 
@@ -62,8 +60,7 @@ namespace TaskFocusUI.Library.Models
             get { return _starred; }
             set
             {
-                _starred = value;
-                CallPropertyChanged(nameof(Starred));
+                ScalarChange.Set(this, ref _starred, value, nameof(Starred), PropertyChanged);
             }
         }
 
@@ -95,8 +92,7 @@ namespace TaskFocusUI.Library.Models
             get { return _dueDate; }
             set
             {
-                _dueDate = value;
-                CallPropertyChanged(nameof(DueDate));
+                ScalarChange.Set(this, ref _dueDate, value, nameof(DueDate), PropertyChanged);
             }
         }
 
@@ -176,7 +172,9 @@ namespace TaskFocusUI.Library.Models
         public TaskDisplayModel Clone()
         {
             var serialized = JsonConvert.SerializeObject(this);
-            return JsonConvert.DeserializeObject<TaskDisplayModel>(serialized)!;
+            var copy = JsonConvert.DeserializeObject<TaskDisplayModel>(serialized)!;
+            ScalarChange.CopyChanges(this, copy);
+            return copy;
         }
 
         // for updating while maintaining references
@@ -184,14 +182,14 @@ namespace TaskFocusUI.Library.Models
         {
             Id = source.Id;
             UserId = source.UserId;
-            TaskName = source.TaskName;
+            ScalarChange.Copy(this, ref _taskName, source.TaskName, nameof(TaskName), PropertyChanged);
             ProjectId = source.ProjectId;
             ProjectName = source.ProjectName;
             ContextId = source.ContextId;
             ContextName = source.ContextName;
-            DueDate = source.DueDate;
-            Starred = source.Starred;
-            Completed = source.Completed;
+            ScalarChange.Copy(this, ref _dueDate, source.DueDate, nameof(DueDate), PropertyChanged);
+            ScalarChange.Copy(this, ref _starred, source.Starred, nameof(Starred), PropertyChanged);
+            ScalarChange.Copy(this, ref _completed, source.Completed, nameof(Completed), PropertyChanged);
             DateCompleted = source.DateCompleted;
             CleanedUp = source.CleanedUp;
             InboxIndex = source.InboxIndex;
@@ -202,6 +200,7 @@ namespace TaskFocusUI.Library.Models
             ClientLastUpdated = source.ClientLastUpdated;
             Deleted = source.Deleted;
             TempLocalId = source.TempLocalId;
+            ScalarChange.CopyChanges(source, this);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

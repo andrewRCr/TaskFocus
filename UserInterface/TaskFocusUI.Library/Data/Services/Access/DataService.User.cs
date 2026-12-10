@@ -54,17 +54,19 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateUserNameData(UserDisplayModel workingCurrentUser)
         {
-            if (!CanEdit) return;
-            if (_dataState.IsDataLoaded())
+            var session = Session;
+            lock (session.Gate)
             {
-                if (_dataHelper.HasUserDataChanged(workingCurrentUser))
-                {
-                    workingCurrentUser.ClientLastUpdated = DateTimeOffset.Now;
-                    _dataState.GetCurrentUser()!.ValueAssign(workingCurrentUser);
+                if (session != Session || session.Leaving || !_dataState.IsDataLoaded() ||
+                    !_dataHelper.HasUserDataChanged(workingCurrentUser)) return;
 
-                    if (_dataState.GetChangedUserData() == null) _dataState.SetChangedUserData(workingCurrentUser.Clone());
-                    else _dataState.GetChangedUserData()!.ValueAssign(workingCurrentUser);
-                }
+                workingCurrentUser.ClientLastUpdated = DateTimeOffset.Now;
+                _dataState.GetCurrentUser()!.ValueAssign(workingCurrentUser);
+
+                var queued = _dataState.GetChangedUserData();
+                if (queued == null) _dataState.SetChangedUserData(queued = workingCurrentUser.Clone());
+                else queued.ValueAssign(workingCurrentUser);
+                session.Restamp(queued);
             }
         }
 

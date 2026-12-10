@@ -22,8 +22,7 @@ namespace TaskFocusUI.Library.Models
             get { return _firstName; }
             set
             {
-                _firstName = value;
-                CallPropertyChanged(nameof(FirstName));
+                ScalarChange.Set(this, ref _firstName, value, nameof(FirstName), PropertyChanged);
             }
         }
 
@@ -33,15 +32,16 @@ namespace TaskFocusUI.Library.Models
             get { return _lastName; }
             set
             {
-                _lastName = value;
-                CallPropertyChanged(nameof(LastName));
+                ScalarChange.Set(this, ref _lastName, value, nameof(LastName), PropertyChanged);
             }
         }
 
         public UserDisplayModel Clone()
         {
             var serialized = JsonConvert.SerializeObject(this);
-            return JsonConvert.DeserializeObject<UserDisplayModel>(serialized)!;
+            var copy = JsonConvert.DeserializeObject<UserDisplayModel>(serialized)!;
+            ScalarChange.CopyChanges(this, copy);
+            return copy;
         }
 
         // for updating while maintaining references
@@ -49,10 +49,11 @@ namespace TaskFocusUI.Library.Models
         {
             Id = source.Id;
             Email = source.Email;
-            FirstName = source.FirstName;
-            LastName = source.LastName;
+            ScalarChange.Copy(this, ref _firstName, source.FirstName, nameof(FirstName), PropertyChanged);
+            ScalarChange.Copy(this, ref _lastName, source.LastName, nameof(LastName), PropertyChanged);
             ServerLastUpdated = source.ServerLastUpdated;
             ClientLastUpdated = source.ClientLastUpdated;
+            ScalarChange.CopyChanges(source, this);
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;

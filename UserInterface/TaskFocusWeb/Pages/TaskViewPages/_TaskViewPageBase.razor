@@ -88,6 +88,7 @@
 
     protected async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
+        using var edit = DataService.CaptureEdit(sender, e);
         await VerifyAuthAndRedirectIfExpired();
 
         string? changedProperty = e.PropertyName;
@@ -96,6 +97,7 @@
         if (CanUseSession && !DataService.IsTaskCurrentlyBeingUpdated(senderTask))
         {
             //Console.WriteLine($"workingTask property changed: {senderTask.TaskName}'s property {changedProperty}");
+            DataService.AdmitEdit(edit);
             DataService.UpdateTaskData(senderTask);
         }
     }

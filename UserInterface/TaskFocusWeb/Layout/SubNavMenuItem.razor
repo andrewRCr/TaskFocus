@@ -195,6 +195,9 @@ Style="background-color: #27272f">
 
     private async Task SubmitRename()
     {
+        using var attempt = ResolveDialogTarget() is ICollectionDisplayModel working
+            ? DataService.CaptureRename(working, _itemName)
+            : null;
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated) return;
         if (!_isAuthenticated) return;
@@ -209,10 +212,10 @@ Style="background-color: #27272f">
         switch (ResolveDialogTarget())
         {
             case ProjectDisplayModel project:
-                project.ProjectName = _itemName;
+                DataService.ApplyRename(project, attempt, _itemName);
                 break;
             case ContextDisplayModel context:
-                context.ContextName = _itemName;
+                DataService.ApplyRename(context, attempt, _itemName);
                 break;
             default:
                 DismissUnavailableTarget();

@@ -38,6 +38,8 @@ namespace TaskFocusUI.Library.Data.State
         int TempProjectId { get; set; }
         int TempContextId { get; set; }
 
+        void SetWorkingCurrentUser(UserDisplayModel? value, bool notify);
+        void SetWorkingUserSettings(UserSettingsDisplayModel? value, bool notify);
         bool IsDataLoaded();
     }
 }

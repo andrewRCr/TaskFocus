@@ -164,10 +164,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
         }
 
-        private bool HasPendingChanges() =>
-            _dataState.GetChangedUserData() != null || _dataState.GetChangedSettingsData() != null ||
-            _dataState.GetChangedTaskData().Count != 0 || _dataState.GetChangedProjectData().Count != 0 ||
-            _dataState.GetChangedContextData().Count != 0;
+        private bool HasPendingChanges(ClientSession session)
+        {
+            lock (session.Gate)
+                return _dataState.GetChangedUserData() != null || _dataState.GetChangedSettingsData() != null ||
+                    _dataState.GetChangedTaskData().Count != 0 || _dataState.GetChangedProjectData().Count != 0 ||
+                    _dataState.GetChangedContextData().Count != 0;
+        }
 
         private async Task<bool> SavePendingChanges(ClientSession session, Task<bool>? running)
         {
@@ -175,11 +178,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 if (running != null) await running;
                 session.Check();
-                if (!HasPendingChanges()) return true;
+                if (!HasPendingChanges(session)) return true;
 
                 _dataState.SetCurrentSyncStatus(ESyncStatus.SyncInProgress);
                 DataSyncResult result = new();
-                while (HasPendingChanges())
+                while (HasPendingChanges(session))
                 {
                     result = _dataHelper.CombineSyncResults(result, await PushSync(session));
                     session.Check();
@@ -263,7 +266,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
 
             DataSyncResult pullResult = await PullSync(session);
-            session.Check();
+            lock (session.Gate)
+            {
+                session.Check();
+                session.RemoveDeletedRows(SavedRowExists);
+            }
             // then delete expired completed tasks, with the saved delay and the latest rows
             pushResult = _dataHelper.CombineSyncResults(pushResult, await _dataService.DeleteExpiredTasks());
             session.Check();
@@ -285,6 +292,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
             _dataState.SetLastSyncResult(_dataHelper.CombineSyncResults(pushResult, pullResult));
 
+        }
+
+        private bool SavedRowExists(Type kind, int id)
+        {
+            if (kind == typeof(TaskDisplayModel)) return _dataState.GetTasks()!.Exists(row => row.Id == id);
+            if (kind == typeof(ProjectDisplayModel)) return _dataState.GetProjects()!.Exists(row => row.Id == id);
+            return _dataState.GetContexts()!.Exists(row => row.Id == id);
         }
 
         private (string? FirstName, string? LastName, bool CleanUpImmediately, int CleanUpDelayDays, int DeleteDelayDays) GetUserPageValues()
@@ -325,8 +339,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             session.Check();
             var contexts = _dataState.GetChangedContextData();
             result = _dataHelper.CombineSyncResults(result, await PushRows(session, contexts, row => row.Clone()));
-            session.Check();
-            if (contexts.Count == 0) _dataState.SetTempContextId(0);
+            lock (session.Gate)
+            {
+                session.Check();
+                if (contexts.Count == 0) _dataState.SetTempContextId(0);
+            }
             return result;
         }
 
@@ -334,16 +351,44 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             where T : class, ISyncableData
         {
             DataSyncResult result = new();
-            foreach (var queued in queue.ToArray())
+            T[] entries;
+            lock (session.Gate) entries = queue.ToArray();
+            foreach (var queued in entries)
             {
-                if (!queue.Contains(queued)) continue;
-                var sent = clone(queued);
-                result = _dataHelper.CombineSyncResults(result, await PushSyncableData(session, sent, queued));
-                session.Check();
-                if (IsSameRevision(queued, sent))
-                    queue.Remove(queued);
-                else
-                    queued.ServerLastUpdated = sent.ServerLastUpdated;
+                T sent;
+                object? create = null;
+                ClientWrite? write = null;
+                lock (session.Gate)
+                {
+                    session.Check();
+                    if (!queue.Contains(queued)) continue;
+                    sent = clone(queued);
+                    if (sent.Id == null && !sent.Deleted.HasValue)
+                    {
+                        if (sent.ServerLastUpdated == DateTimeOffset.MinValue)
+                            sent.ServerLastUpdated = DateTimeOffset.Now;
+                        create = sent switch
+                        {
+                            TaskDisplayModel task => _mapper.Map<TaskModel>(task),
+                            ProjectDisplayModel project => _mapper.Map<ProjectModel>(project),
+                            ContextDisplayModel context => _mapper.Map<ContextModel>(context),
+                            _ => throw new InvalidOperationException()
+                        };
+                        write = session.Snapshot(queued, create, sent.ClientLastUpdated, sent.Deleted);
+                        session.Creating = queued;
+                    }
+                }
+
+                var (pushed, revision) = await PushSyncableData(session, sent, queued, create, write);
+                lock (session.Gate)
+                {
+                    session.Check();
+                    if (IsSameRevision(queued, sent) && (revision == null || session.RevisionOf(queued) == revision))
+                        queue.Remove(queued);
+                    else
+                        queued.ServerLastUpdated = sent.ServerLastUpdated;
+                }
+                result = _dataHelper.CombineSyncResults(result, pushed);
             }
             return result;
         }
@@ -351,89 +396,98 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private static bool IsSameRevision(ISyncableData queued, ISyncableData sent) =>
             queued.ClientLastUpdated == sent.ClientLastUpdated && queued.Deleted == sent.Deleted;
 
-        // process push at row level - user data
+        private static bool IsSameRevision(ClientSession session, ISyncableData queued, ClientWrite write) =>
+            session.RevisionOf(queued) == write.Revision && queued.ClientLastUpdated == write.MadeAt &&
+            queued.Deleted == write.Deleted;
+
         private async Task<DataSyncResult> PushSyncableUserData(ClientSession session, ISyncableUserData userData)
         {
             DataSyncResult result = new();
             ISyncableUserData serverData = userData.DataType == ESyncableUserDataType.User ?
                 await _userEndpoint.GetCurrentUserData() : await _userEndpoint.GetCurrentUserSettings();
 
-            session.Check();
-
-            // this push sends or drops the change as it is now; one made after this, while the request is out, stays queued
-            DateTimeOffset madeAt = userData.ClientLastUpdated;
-
-            // a change saved elsewhere after this one was made is kept (this sync's pull shows it here)
-            if (QueuedChangeLoses(serverData, userData))
+            DateTimeOffset savedAt;
+            object body;
+            ClientWrite write;
+            lock (session.Gate)
             {
-                Dequeue(userData, madeAt);
-                return result;
+                session.Check();
+                if (QueuedChangeLoses(serverData, userData))
+                {
+                    if (userData.Id is { } id) session.Discard(userData, id);
+                    Dequeue(userData);
+                    return result;
+                }
+
+                savedAt = DateTimeOffset.Now;
+                if (userData is UserDisplayModel user)
+                {
+                    var name = _mapper.Map<UserModel>(user);
+                    name.ServerLastUpdated = savedAt;
+                    body = name;
+                }
+                else
+                {
+                    var settings = _mapper.Map<UserSettingsModel>((UserSettingsDisplayModel)userData);
+                    settings.ServerLastUpdated = savedAt;
+                    body = settings;
+                }
+                write = session.Snapshot(userData, body, userData.ClientLastUpdated, null);
             }
 
-            // only the request is stamped, so a failed attempt leaves the queued change as it was
-            DateTimeOffset savedAt = DateTimeOffset.Now;
-            switch (userData)
+            if (body is UserModel sentUser) await _userEndpoint.UpdateName(sentUser);
+            else await _userEndpoint.UpdateUserSettings((UserSettingsModel)body);
+
+            EDataRefreshType? refresh = null;
+            lock (session.Gate)
             {
-                case UserDisplayModel changedClientUser:
-
-                    UserModel sentUser = _mapper.Map<UserModel>(changedClientUser);
-                    sentUser.ServerLastUpdated = savedAt;
-                    await _userEndpoint.UpdateName(sentUser);
-                    session.Check();
-                    if (userData.ClientLastUpdated != madeAt)
+                session.Check();
+                session.Acknowledge(write);
+                bool current = session.RevisionOf(userData) == write.Revision && userData.ClientLastUpdated == write.MadeAt;
+                if (body is UserModel sentName)
+                {
+                    var saved = _dataState.GetCurrentUser()!;
+                    if (current)
                     {
-                        _dataState.GetCurrentUser()!.ServerLastUpdated = savedAt;
-                        if (_dataState.GetWorkingCurrentUser() is { } working)
-                            working.ServerLastUpdated = savedAt;
-                        session.PushedUser = true;
-                        result.NumRowsUpdated++;
-                        break;
+                        saved = saved.Clone();
+                        (saved.FirstName, saved.LastName) = (sentName.FirstName, sentName.LastName);
+                        (saved.ClientLastUpdated, saved.ServerLastUpdated) = (sentName.ClientLastUpdated, savedAt);
+                        if (ShowUser(saved, notify: false)) refresh = EDataRefreshType.User;
                     }
-
-                    UserDisplayModel savedUser = _dataState.GetCurrentUser()!.Clone();
-                    (savedUser.FirstName, savedUser.LastName) = (sentUser.FirstName, sentUser.LastName);
-                    (savedUser.ClientLastUpdated, savedUser.ServerLastUpdated) = (sentUser.ClientLastUpdated, savedAt);
-                    ShowUser(savedUser);
+                    else
+                    {
+                        saved.ServerLastUpdated = savedAt;
+                        if (_dataState.GetWorkingCurrentUser() is { } working) working.ServerLastUpdated = savedAt;
+                    }
                     session.PushedUser = true;
-                    result.NumRowsUpdated++;
-
-                    break;
-
-                case UserSettingsDisplayModel changedClientSettings:
-
-                    UserSettingsModel sentSettings = _mapper.Map<UserSettingsModel>(changedClientSettings);
-                    sentSettings.ServerLastUpdated = savedAt;
-                    await _userEndpoint.UpdateUserSettings(sentSettings);
-                    session.Check();
-                    if (userData.ClientLastUpdated != madeAt)
+                }
+                else
+                {
+                    if (current)
+                    {
+                        var saved = _mapper.Map<UserSettingsDisplayModel>((UserSettingsModel)body);
+                        if (ShowSettings(saved, notify: false)) refresh = EDataRefreshType.Settings;
+                    }
+                    else
                     {
                         _dataState.GetUserSettings()!.ServerLastUpdated = savedAt;
-                        if (_dataState.GetWorkingUserSettings() is { } working)
-                            working.ServerLastUpdated = savedAt;
-                        session.PushedSettings = true;
-                        result.NumRowsUpdated++;
-                        break;
+                        if (_dataState.GetWorkingUserSettings() is { } working) working.ServerLastUpdated = savedAt;
                     }
-
-                    UserSettingsDisplayModel savedSettings = _mapper.Map<UserSettingsDisplayModel>(sentSettings);
-                    savedSettings.ServerLastUpdated = savedAt;
-                    ShowSettings(savedSettings);
                     session.PushedSettings = true;
-                    result.NumRowsUpdated++;
+                }
 
-                    break;
+                userData.ServerLastUpdated = savedAt;
+                if (current) Dequeue(userData);
+                result.NumRowsUpdated++;
             }
 
-            // a change made while the request was out is sent by the next sync, against the row as saved here
-            userData.ServerLastUpdated = savedAt;
-            Dequeue(userData, madeAt);
+            if (refresh.HasValue && !session.Token.IsCancellationRequested)
+                _dataState.InvokeDataStateChanged(refresh.Value.ToString());
             return result;
         }
 
-        // takes a sent or dropped change off the queue, unless it was changed again after it was sent
-        private void Dequeue(ISyncableUserData queued, DateTimeOffset madeAt)
+        private void Dequeue(ISyncableUserData queued)
         {
-            if (queued.ClientLastUpdated != madeAt) return;
             if (queued.DataType == ESyncableUserDataType.User) _dataState.SetChangedUserData(null);
             else _dataState.SetChangedSettingsData(null);
         }
@@ -444,58 +498,69 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private static bool QueuedChangeLoses(ISyncableUserData serverRow, ISyncableUserData queued) =>
             serverRow.ServerLastUpdated != queued.ServerLastUpdated && serverRow.ClientLastUpdated > queued.ClientLastUpdated;
 
-        private void ShowUser(UserDisplayModel user)
+        private bool ShowUser(UserDisplayModel user, bool notify = true)
         {
             _dataState.SetCurrentUser(user);
-            if (_dataState.GetWorkingCurrentUser() is not UserDisplayModel workingUser) return;
-            if (_dataHelper.HasUserDataChanged(workingUser)) _dataState.SetWorkingCurrentUser(user.Clone());
-            else (workingUser.ServerLastUpdated, workingUser.ClientLastUpdated) = (user.ServerLastUpdated, user.ClientLastUpdated);
+            if (_dataState.GetWorkingCurrentUser() is not UserDisplayModel workingUser) return false;
+            if (_dataHelper.HasUserDataChanged(workingUser))
+            {
+                _dataState.SetWorkingCurrentUser(user.Clone(), notify);
+                return true;
+            }
+            (workingUser.ServerLastUpdated, workingUser.ClientLastUpdated) = (user.ServerLastUpdated, user.ClientLastUpdated);
+            return false;
         }
 
         // as ShowUser, for settings; cleanup reads these, so it follows the saved delays
-        private void ShowSettings(UserSettingsDisplayModel settings)
+        private bool ShowSettings(UserSettingsDisplayModel settings, bool notify = true)
         {
             _dataState.SetUserSettings(settings);
-            if (_dataState.GetWorkingUserSettings() is not UserSettingsDisplayModel workingSettings) return;
-            if (_dataHelper.HasSettingsDataChanged(workingSettings)) _dataState.SetWorkingUserSettings(settings.Clone());
-            else (workingSettings.ServerLastUpdated, workingSettings.ClientLastUpdated) = (settings.ServerLastUpdated, settings.ClientLastUpdated);
+            if (_dataState.GetWorkingUserSettings() is not UserSettingsDisplayModel workingSettings) return false;
+            if (_dataHelper.HasSettingsDataChanged(workingSettings))
+            {
+                _dataState.SetWorkingUserSettings(settings.Clone(), notify);
+                return true;
+            }
+            (workingSettings.ServerLastUpdated, workingSettings.ClientLastUpdated) = (settings.ServerLastUpdated, settings.ClientLastUpdated);
+            return false;
         }
 
         // process push at row level - task/project/context data
-        private async Task<DataSyncResult> PushSyncableData(ClientSession session, ISyncableData data, ISyncableData queued)
+        private async Task<(DataSyncResult Result, long? Revision)> PushSyncableData(
+            ClientSession session, ISyncableData data, ISyncableData queued, object? create, ClientWrite? write)
         {
             DataSyncResult result = new();
+            long? revision = write?.Revision;
 
             if (data.Id == null && data.Deleted.HasValue)
             {
                 // was deleted locally before pushed to server; ignore
-                return result;
+                return (result, revision);
             }
 
             if (data.Id == null) // doesn't exist on server; insert
             {
-                if (data.ServerLastUpdated == DateTimeOffset.MinValue)
-                    data.ServerLastUpdated = DateTimeOffset.Now;
-
-                session.Creating = queued;
                 try
                 {
                     switch (data.DataType)
                     {
                         case ESyncableDataType.Task:
-                            await PushNewTask(session, (TaskDisplayModel)data, (TaskDisplayModel)queued);
+                            await PushNewTask(session, (TaskDisplayModel)data, (TaskDisplayModel)queued,
+                                (TaskModel)create!, write!);
                             break;
                         case ESyncableDataType.Project:
-                            await PushNewProject(session, (ProjectDisplayModel)data, (ProjectDisplayModel)queued);
+                            await PushNewProject(session, (ProjectDisplayModel)data, (ProjectDisplayModel)queued,
+                                (ProjectModel)create!, write!);
                             break;
                         case ESyncableDataType.Context:
-                            await PushNewContext(session, (ContextDisplayModel)data, (ContextDisplayModel)queued);
+                            await PushNewContext(session, (ContextDisplayModel)data, (ContextDisplayModel)queued,
+                                (ContextModel)create!, write!);
                             break;
                     }
                 }
                 finally
                 {
-                    session.Creating = null;
+                    lock (session.Gate) session.Creating = null;
                 }
 
                 result.NumRowsInserted++;
@@ -535,140 +600,197 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 switch (data.DataType)
                 {
                     case ESyncableDataType.Task:
-
+                    {
                         TaskModel serverTask = await _taskEndpoint.GetTaskById((int)data.Id);
-                        session.Check();
-                        if (!queued.Deleted.HasValue) ((TaskDisplayModel)data).ValueAssign((TaskDisplayModel)queued);
-                        if (serverTask.ClientLastUpdated > data.ServerLastUpdated)
+                        TaskModel sent;
+                        ClientWrite? dispatch = null;
+                        lock (session.Gate)
                         {
-                            // conflict - server data is newer than client
-                            // server wins; ignore changes and just update time
-                            serverTask.ServerLastUpdated = DateTimeOffset.Now;
-                            serverTask.ClientLastUpdated = data.ServerLastUpdated;
-                            await _taskEndpoint.UpdateTask(serverTask);
                             session.Check();
-                            // the lookup found a change from another device before this write was sent
-                            if (!queued.Deleted.HasValue) data.ClientLastUpdated = queued.ClientLastUpdated;
+                            if (!queued.Deleted.HasValue) ((TaskDisplayModel)data).ValueAssign((TaskDisplayModel)queued);
+                            if (serverTask.ClientLastUpdated > data.ServerLastUpdated)
+                            {
+                                serverTask.ServerLastUpdated = DateTimeOffset.Now;
+                                serverTask.ClientLastUpdated = data.ServerLastUpdated;
+                                sent = serverTask;
+                            }
+                            else
+                            {
+                                data.ServerLastUpdated = DateTimeOffset.Now;
+                                sent = _mapper.Map<TaskModel>(data);
+                                dispatch = session.Snapshot(queued, sent, data.ClientLastUpdated, data.Deleted);
+                            }
                         }
-                        else // client data is newer than server
-                        {
-                            data.ServerLastUpdated = DateTimeOffset.Now;
-                            var sent = _mapper.Map<TaskModel>(data);
-                            await _taskEndpoint.UpdateTask(sent);
-                            session.Check();
 
+                        await _taskEndpoint.UpdateTask(sent);
+                        lock (session.Gate)
+                        {
+                            session.Check();
+                            if (dispatch == null)
+                            {
+                                revision = AcknowledgeWinner(session, data, queued);
+                                break;
+                            }
+
+                            revision = dispatch.Revision;
+                            session.Acknowledge(dispatch);
                             session.PushedTasks.Add(sent);
                             var rows = _dataState.GetTasks()!;
                             int index = rows.FindIndex(x => x.Id == data.Id);
                             if (index >= 0)
                             {
-                                if (IsSameRevision(queued, data)) rows[index] = (TaskDisplayModel)data;
+                                if (IsSameRevision(session, queued, dispatch)) rows[index] = (TaskDisplayModel)data;
                                 else rows[index].ServerLastUpdated = data.ServerLastUpdated;
                             }
                             var page = _dataState.GetWorkingTasks()!.Find(x => x.Id == data.Id);
                             if (page != null) page.ServerLastUpdated = data.ServerLastUpdated;
-
                             result.NumRowsUpdated++;
                         }
                         break;
+                    }
 
                     case ESyncableDataType.Project:
-
+                    {
                         ProjectModel serverProject = await _projectEndpoint.GetProjectById((int)data.Id);
-                        session.Check();
-                        if (!queued.Deleted.HasValue) ((ProjectDisplayModel)data).ValueAssign((ProjectDisplayModel)queued);
-                        if (serverProject.ClientLastUpdated > data.ServerLastUpdated)
+                        ProjectModel sent;
+                        ClientWrite? dispatch = null;
+                        lock (session.Gate)
                         {
-                            // conflict - server data is newer than client
-                            // server wins; ignore changes and just update time
-                            serverProject.ServerLastUpdated = DateTimeOffset.Now;
-                            serverProject.ClientLastUpdated = data.ServerLastUpdated;
-                            await _projectEndpoint.UpdateProject(serverProject);
                             session.Check();
-                            // the lookup found a change from another device before this write was sent
-                            if (!queued.Deleted.HasValue) data.ClientLastUpdated = queued.ClientLastUpdated;
+                            if (!queued.Deleted.HasValue) ((ProjectDisplayModel)data).ValueAssign((ProjectDisplayModel)queued);
+                            if (serverProject.ClientLastUpdated > data.ServerLastUpdated)
+                            {
+                                serverProject.ServerLastUpdated = DateTimeOffset.Now;
+                                serverProject.ClientLastUpdated = data.ServerLastUpdated;
+                                sent = serverProject;
+                            }
+                            else
+                            {
+                                data.ServerLastUpdated = DateTimeOffset.Now;
+                                sent = _mapper.Map<ProjectModel>(data);
+                                dispatch = session.Snapshot(queued, sent, data.ClientLastUpdated, data.Deleted);
+                            }
                         }
-                        else // client data is newer than server
-                        {
-                            data.ServerLastUpdated = DateTimeOffset.Now;
-                            var sent = _mapper.Map<ProjectModel>(data);
-                            await _projectEndpoint.UpdateProject(sent);
-                            session.Check();
 
+                        await _projectEndpoint.UpdateProject(sent);
+                        lock (session.Gate)
+                        {
+                            session.Check();
+                            if (dispatch == null)
+                            {
+                                if (!queued.Deleted.HasValue && _dataState.GetProjects()!.Find(x => x.Id == data.Id) is { } saved)
+                                    session.SetWinnerName(saved, sent.ProjectName);
+                                revision = AcknowledgeWinner(session, data, queued);
+                                break;
+                            }
+
+                            revision = dispatch.Revision;
+                            session.Acknowledge(dispatch);
                             session.PushedProjects.Add(sent);
                             var rows = _dataState.GetProjects()!;
                             int index = rows.FindIndex(x => x.Id == data.Id);
                             if (index >= 0)
                             {
-                                if (IsSameRevision(queued, data)) rows[index] = (ProjectDisplayModel)data;
+                                if (IsSameRevision(session, queued, dispatch)) rows[index] = (ProjectDisplayModel)data;
                                 else rows[index].ServerLastUpdated = data.ServerLastUpdated;
                             }
                             var page = _dataState.GetWorkingProjects()!.Find(x => x.Id == data.Id);
                             if (page != null) page.ServerLastUpdated = data.ServerLastUpdated;
-
                             result.NumRowsUpdated++;
                         }
                         break;
+                    }
 
                     case ESyncableDataType.Context:
-
+                    {
                         ContextModel serverContext = await _contextEndpoint.GetContextById((int)data.Id);
-                        session.Check();
-                        if (!queued.Deleted.HasValue) ((ContextDisplayModel)data).ValueAssign((ContextDisplayModel)queued);
-                        if (serverContext.ClientLastUpdated > data.ServerLastUpdated)
+                        ContextModel sent;
+                        ClientWrite? dispatch = null;
+                        lock (session.Gate)
                         {
-                            // conflict - server data is newer than client
-                            // server wins; ignore changes and just update time
-                            serverContext.ServerLastUpdated = DateTimeOffset.Now;
-                            serverContext.ClientLastUpdated = data.ServerLastUpdated;
-                            await _contextEndpoint.UpdateContext(serverContext);
                             session.Check();
-                            // the lookup found a change from another device before this write was sent
-                            if (!queued.Deleted.HasValue) data.ClientLastUpdated = queued.ClientLastUpdated;
+                            if (!queued.Deleted.HasValue) ((ContextDisplayModel)data).ValueAssign((ContextDisplayModel)queued);
+                            if (serverContext.ClientLastUpdated > data.ServerLastUpdated)
+                            {
+                                serverContext.ServerLastUpdated = DateTimeOffset.Now;
+                                serverContext.ClientLastUpdated = data.ServerLastUpdated;
+                                sent = serverContext;
+                            }
+                            else
+                            {
+                                data.ServerLastUpdated = DateTimeOffset.Now;
+                                sent = _mapper.Map<ContextModel>(data);
+                                dispatch = session.Snapshot(queued, sent, data.ClientLastUpdated, data.Deleted);
+                            }
                         }
-                        else // client data is newer than server
-                        {
-                            data.ServerLastUpdated = DateTimeOffset.Now;
-                            var sent = _mapper.Map<ContextModel>(data);
-                            await _contextEndpoint.UpdateContext(sent);
-                            session.Check();
 
+                        await _contextEndpoint.UpdateContext(sent);
+                        lock (session.Gate)
+                        {
+                            session.Check();
+                            if (dispatch == null)
+                            {
+                                if (!queued.Deleted.HasValue && _dataState.GetContexts()!.Find(x => x.Id == data.Id) is { } saved)
+                                    session.SetWinnerName(saved, sent.ContextName);
+                                revision = AcknowledgeWinner(session, data, queued);
+                                break;
+                            }
+
+                            revision = dispatch.Revision;
+                            session.Acknowledge(dispatch);
                             session.PushedContexts.Add(sent);
                             var rows = _dataState.GetContexts()!;
                             int index = rows.FindIndex(x => x.Id == data.Id);
                             if (index >= 0)
                             {
-                                if (IsSameRevision(queued, data)) rows[index] = (ContextDisplayModel)data;
+                                if (IsSameRevision(session, queued, dispatch)) rows[index] = (ContextDisplayModel)data;
                                 else rows[index].ServerLastUpdated = data.ServerLastUpdated;
                             }
                             var page = _dataState.GetWorkingContexts()!.Find(x => x.Id == data.Id);
                             if (page != null) page.ServerLastUpdated = data.ServerLastUpdated;
-
                             result.NumRowsUpdated++;
                         }
                         break;
+                    }
                 }
             }
 
-            return result;
+            return (result, revision);
         }
 
-        private async Task PushNewTask(ClientSession session, TaskDisplayModel sent, TaskDisplayModel queued)
+        private static long AcknowledgeWinner(ClientSession session, ISyncableData data, ISyncableData queued)
+        {
+            // a server winner consumes the edits still queued at the reply
+            if (!queued.Deleted.HasValue)
+            {
+                data.ClientLastUpdated = queued.ClientLastUpdated;
+                session.Discard(queued, data.Id!.Value);
+            }
+            return session.RevisionOf(queued);
+        }
+
+        private async Task PushNewTask(ClientSession session, TaskDisplayModel sent, TaskDisplayModel queued,
+            TaskModel body, ClientWrite write)
         {
             var acknowledged = await _taskEndpoint.AddTask(
-                _mapper.Map<TaskModel>(sent), _dataState.GetCurrentUser()!.Id);
-            session.Check();
-            var tempId = sent.TempLocalId;
-            bool newer = queued.ClientLastUpdated != sent.ClientLastUpdated || queued.Deleted != sent.Deleted;
-            if (tempId.HasValue)
+                body, _dataState.GetCurrentUser()!.Id);
+            lock (session.Gate)
             {
-                AcknowledgeNewTask(_dataState.GetTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
-                AcknowledgeNewTask(_dataState.GetWorkingTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                session.Check();
+                var tempId = sent.TempLocalId;
+                bool newer = !IsSameRevision(session, queued, write);
+                session.Acknowledge(write);
+                session.Handoff(queued, acknowledged.Id);
+                if (tempId.HasValue)
+                {
+                    AcknowledgeNewTask(_dataState.GetTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                    AcknowledgeNewTask(_dataState.GetWorkingTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                }
+                AcknowledgeNewTask(queued, acknowledged, newer);
+                if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
+                sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
+                if (newer) session.PushedTasks.Add(acknowledged);
             }
-            AcknowledgeNewTask(queued, acknowledged, newer);
-            if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
-            sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
-            if (newer) session.PushedTasks.Add(acknowledged);
         }
 
         private static void AcknowledgeNewTask(TaskDisplayModel? row, TaskModel acknowledged, bool keepRevision)
@@ -686,22 +808,28 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
         }
 
-        private async Task PushNewProject(ClientSession session, ProjectDisplayModel sent, ProjectDisplayModel queued)
+        private async Task PushNewProject(ClientSession session, ProjectDisplayModel sent, ProjectDisplayModel queued,
+            ProjectModel body, ClientWrite write)
         {
             var acknowledged = await _projectEndpoint.AddProject(
-                _mapper.Map<ProjectModel>(sent), _dataState.GetCurrentUser()!.Id);
-            session.Check();
-            var tempId = sent.TempLocalId;
-            bool newer = queued.ClientLastUpdated != sent.ClientLastUpdated || queued.Deleted != sent.Deleted;
-            if (tempId.HasValue)
+                body, _dataState.GetCurrentUser()!.Id);
+            lock (session.Gate)
             {
-                AcknowledgeNewProject(_dataState.GetProjects()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
-                AcknowledgeNewProject(_dataState.GetWorkingProjects()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                session.Check();
+                var tempId = sent.TempLocalId;
+                bool newer = !IsSameRevision(session, queued, write);
+                session.Acknowledge(write);
+                session.Handoff(queued, acknowledged.Id);
+                if (tempId.HasValue)
+                {
+                    AcknowledgeNewProject(_dataState.GetProjects()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                    AcknowledgeNewProject(_dataState.GetWorkingProjects()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                }
+                AcknowledgeNewProject(queued, acknowledged, newer);
+                if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
+                sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
+                if (newer) session.PushedProjects.Add(acknowledged);
             }
-            AcknowledgeNewProject(queued, acknowledged, newer);
-            if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
-            sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
-            if (newer) session.PushedProjects.Add(acknowledged);
         }
 
         private static void AcknowledgeNewProject(ProjectDisplayModel? row, ProjectModel acknowledged, bool keepRevision)
@@ -719,23 +847,29 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
         }
 
-        private async Task PushNewContext(ClientSession session, ContextDisplayModel sent, ContextDisplayModel queued)
+        private async Task PushNewContext(ClientSession session, ContextDisplayModel sent, ContextDisplayModel queued,
+            ContextModel body, ClientWrite write)
         {
             var acknowledged = await _contextEndpoint.AddContext(
-                _mapper.Map<ContextModel>(sent), _dataState.GetCurrentUser()!.Id);
-            session.Check();
-            var tempId = sent.TempLocalId;
-            bool newer = queued.ClientLastUpdated != sent.ClientLastUpdated || queued.Deleted != sent.Deleted;
-            if (tempId.HasValue)
+                body, _dataState.GetCurrentUser()!.Id);
+            lock (session.Gate)
             {
-                AcknowledgeNewContext(_dataState.GetContexts()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
-                AcknowledgeNewContext(_dataState.GetWorkingContexts()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                session.Check();
+                var tempId = sent.TempLocalId;
+                bool newer = !IsSameRevision(session, queued, write);
+                session.Acknowledge(write);
+                session.Handoff(queued, acknowledged.Id);
+                if (tempId.HasValue)
+                {
+                    AcknowledgeNewContext(_dataState.GetContexts()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                    AcknowledgeNewContext(_dataState.GetWorkingContexts()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                }
+                AcknowledgeNewContext(queued, acknowledged, newer);
+                if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
+                sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
+                session.PushedContexts.Add(acknowledged);
+                if (acknowledged.Id is int createdId) session.CreatedContextIds.Add(createdId);
             }
-            AcknowledgeNewContext(queued, acknowledged, newer);
-            if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
-            sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
-            session.PushedContexts.Add(acknowledged);
-            if (acknowledged.Id is int createdId) session.CreatedContextIds.Add(createdId);
         }
 
         private static void AcknowledgeNewContext(ContextDisplayModel? row, ContextModel acknowledged, bool keepRevision)

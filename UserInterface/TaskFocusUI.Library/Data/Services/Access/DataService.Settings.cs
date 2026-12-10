@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Models;
@@ -8,8 +7,6 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
-        private int _settingsUpdateEntered = 0;
-
         // helper methods
         // ====================
 
@@ -41,30 +38,46 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateSettingsData(UserSettingsDisplayModel workingSettings)
         {
-            if (!CanEdit) return;
-            // the server takes 1 to 90 days; a delay outside that (an emptied desktop field gives 0) keeps its current
-            // value, so the other settings still save and cleanup never reads it
-            var settings = workingSettings.Clone();
-            var current = _dataState.GetUserSettings()!;
-            if (settings.CleanUpDelayDays is < 1 or > 90) settings.CleanUpDelayDays = current.CleanUpDelayDays;
-            if (settings.DeleteDelayDays is < 1 or > 90) settings.DeleteDelayDays = current.DeleteDelayDays;
-
-            if (_dataHelper.HasSettingsDataChanged(settings))
+            var session = Session;
+            lock (session.Gate)
             {
-                // lock
-                if (Interlocked.Increment(ref _settingsUpdateEntered) != 1) { return; }
+                if (session != Session || session.Leaving) return;
+                // an invalid delay keeps its saved value so the other settings can still be updated
+                var settings = workingSettings.Clone();
+                var current = _dataState.GetUserSettings()!;
+                if (settings.CleanUpDelayDays is < 1 or > 90)
+                {
+                    settings.CleanUpDelayDays = current.CleanUpDelayDays;
+                    ScalarChange.CopyChange(current, settings, nameof(settings.CleanUpDelayDays));
+                }
+                if (settings.DeleteDelayDays is < 1 or > 90)
+                {
+                    settings.DeleteDelayDays = current.DeleteDelayDays;
+                    ScalarChange.CopyChange(current, settings, nameof(settings.DeleteDelayDays));
+                }
+                if (!_dataHelper.HasSettingsDataChanged(settings))
+                {
+                    // a re-entered delay can replace the mutation carried by a write already queued for the same value
+                    var queuedSettings = _dataState.GetChangedSettingsData();
+                    CarryDelay(nameof(settings.CleanUpDelayDays), settings.CleanUpDelayDays, queuedSettings?.CleanUpDelayDays);
+                    CarryDelay(nameof(settings.DeleteDelayDays), settings.DeleteDelayDays, queuedSettings?.DeleteDelayDays);
+                    return;
 
-                // update data state Settings object from WorkingSettings copy
-                settings.ClientLastUpdated = workingSettings.ClientLastUpdated = DateTimeOffset.Now; // flag for sync
+                    void CarryDelay(string field, int value, int? queuedValue)
+                    {
+                        ScalarChange.CopyNewerChange(settings, current, field);
+                        if (queuedSettings != null && queuedValue == value)
+                            ScalarChange.CopyNewerChange(settings, queuedSettings, field);
+                    }
+                }
+
+                settings.ClientLastUpdated = workingSettings.ClientLastUpdated = DateTimeOffset.Now;
                 current.ValueAssign(settings);
 
-                // add copy to ChangedSettingsData
-                // don't duplicate if already had another update prior to push; update values instead
-                if (_dataState.GetChangedSettingsData() == null) _dataState.SetChangedSettingsData(settings.Clone());
-                else _dataState.GetChangedSettingsData()!.ValueAssign(settings);
-
-                    // unlock; UI update will be triggered by PropertyChanged call on property set
-                    Interlocked.Exchange(ref _settingsUpdateEntered, 0);
+                var queued = _dataState.GetChangedSettingsData();
+                if (queued == null) _dataState.SetChangedSettingsData(queued = settings.Clone());
+                else queued.ValueAssign(settings);
+                session.Restamp(queued);
             }
         }
     }

@@ -19,7 +19,7 @@ namespace TaskFocusUI.Library.Data.Services
         // helper methods
         // ====================
 
-        private void ProcessLocalContextUpdate(ContextDisplayModel workingContext, bool nameChanged = false)
+        private void ProcessLocalContextUpdate(ClientSession session, ContextDisplayModel workingContext, bool nameChanged = false)
         {
             if (nameChanged)
             {
@@ -36,31 +36,21 @@ namespace TaskFocusUI.Library.Data.Services
                 }
             }
 
-            // update data state Contexts object from WorkingContexts copy
-            workingContext.ClientLastUpdated = DateTimeOffset.Now; // flag for sync
-            if (workingContext.Id == null) // context hasn't yet been inserted on server; pending push
+            lock (session.Gate)
             {
-                // update standard client data state copy
-                var dataStateContext= _dataState.GetContexts()!.Find(x => x.TempLocalId == workingContext.TempLocalId);
-                if (dataStateContext != null) dataStateContext.ValueAssign(workingContext);
+                if (session != Session || session.Leaving) return;
+                workingContext.ClientLastUpdated = DateTimeOffset.Now;
+                if (FindRow(_dataState.GetContexts(), workingContext) is { } saved)
+                {
+                    session.ClearWinnerName(saved);
+                    saved.ValueAssign(workingContext);
+                }
 
-                // update changedContextData copy of task
-                // note: only need to track pending property changes in changedContextData if context has never been pushed
-                var queuedChangedContext = _dataState.GetChangedContextData().Find(x => x.TempLocalId == workingContext.TempLocalId);
-                if (queuedChangedContext != null) queuedChangedContext.ValueAssign(workingContext);
-            }
-            else
-            {
-                // update standard client data state copy
-                var dataStateContext = _dataState.GetContexts()!.Find(x => x.Id == workingContext.Id);
-                if (dataStateContext != null) dataStateContext.ValueAssign(workingContext);
-
-                // add copy to ChangedContextData
-                // don't duplicate if already had another update prior to push; update values instead
-                var alreadyQueued = _dataState.GetChangedContextData().Where(
-                    x => x.Id == workingContext.Id);
-                if (!alreadyQueued.Any()) _dataState.GetChangedContextData().Add(workingContext.Clone());
-                else alreadyQueued.FirstOrDefault()!.ValueAssign(workingContext);
+                var queue = _dataState.GetChangedContextData();
+                var queued = FindRow(queue, workingContext);
+                if (queued != null) queued.ValueAssign(workingContext);
+                else if (workingContext.Id.HasValue) queue.Add(queued = workingContext.Clone());
+                if (queued != null) session.Restamp(queued);
             }
         }
 
@@ -123,7 +113,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public ContextDisplayModel? AddContext(ContextModel newContext)
         {
-            if (!CanEdit) return null;
+            var session = Session;
+            if (session.Leaving) return null;
             if (string.IsNullOrWhiteSpace(newContext.ContextName)) return null;
 
             if (!_dataHelper.IsNewContextNameUnique(newContext.ContextName))
@@ -136,17 +127,23 @@ namespace TaskFocusUI.Library.Data.Services
             ContextDisplayModel newDisplayContext = _mapper.Map<ContextDisplayModel>(newContext);
             // determine OrderIndex for context
             newDisplayContext.OrderIndex = _dataState.GetContexts()!.Count;
-            // give temp local tracking id
-            var currentTempId = _dataState.GetTempContextId();
-            newDisplayContext.TempLocalId = _dataState.SetTempContextId(++currentTempId);
+            lock (session.Gate)
+            {
+                if (session != Session || session.Leaving) return null;
+                // give temp local tracking id
+                var currentTempId = _dataState.GetTempContextId();
+                newDisplayContext.TempLocalId = _dataState.SetTempContextId(++currentTempId);
 
-            // flag for sync
-            newDisplayContext.ClientLastUpdated = DateTimeOffset.Now;
-            _dataState.GetChangedContextData().Add(newDisplayContext.Clone());
+                // flag for sync
+                newDisplayContext.ClientLastUpdated = DateTimeOffset.Now;
+                var queued = newDisplayContext.Clone();
+                _dataState.GetChangedContextData().Add(queued);
+                session.Restamp(queued);
 
-            // update local data state
-            _dataState.GetWorkingContexts()!.Add(newDisplayContext.Clone());
-            _dataState.GetContexts()!.Add(newDisplayContext.Clone());
+                // update local data state
+                _dataState.GetWorkingContexts()!.Add(newDisplayContext.Clone());
+                _dataState.GetContexts()!.Add(newDisplayContext.Clone());
+            }
 
             // trigger UI update + request sync
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
@@ -158,7 +155,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local deletion, flags for sync, refreshes UI
         public void DeleteContext(ContextDisplayModel workingContext)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             // map from ContextDisplayModel to ContextModel
             ContextModel context = _mapper.Map<ContextModel>(workingContext);
 
@@ -175,36 +173,43 @@ namespace TaskFocusUI.Library.Data.Services
                 UpdateTaskData(task);
             }
 
-            // update local data state
-            if (context.Id == null) // never existed on server; insert was pending push
+            lock (session.Gate)
             {
-                // local delete
-                var dataStateContext = _dataState.GetContexts()!.Find(x => x.TempLocalId == workingContext.TempLocalId);
-                if (dataStateContext != null) _dataState.GetContexts()!.Remove(dataStateContext);
-                var changedContext = _dataState.GetChangedContextData().Find(x => x.TempLocalId == workingContext.TempLocalId);
-                if (changedContext != null)
+                if (session != Session || session.Leaving) return;
+                EndRow(session, workingContext);
+                // update local data state
+                if (context.Id == null) // never existed on server; insert was pending push
                 {
-                    // keep the entry for any active push and release its pending name and temporary ID
-                    changedContext.Deleted = DateTimeOffset.Now;
-                    changedContext.ClientLastUpdated = changedContext.Deleted.Value;
-                    changedContext.TempLocalId = null;
+                    // local delete
+                    var dataStateContext = _dataState.GetContexts()!.Find(x => x.TempLocalId == workingContext.TempLocalId);
+                    if (dataStateContext != null) _dataState.GetContexts()!.Remove(dataStateContext);
+                    var changedContext = _dataState.GetChangedContextData().Find(x => x.TempLocalId == workingContext.TempLocalId);
+                    if (changedContext != null)
+                    {
+                        // keep the entry for any active push and release its pending name and temporary ID
+                        changedContext.Deleted = DateTimeOffset.Now;
+                        changedContext.ClientLastUpdated = changedContext.Deleted.Value;
+                        session.Restamp(changedContext);
+                        changedContext.TempLocalId = null;
+                    }
+                    _dataState.GetWorkingContexts()!.Remove(workingContext);
                 }
-                _dataState.GetWorkingContexts()!.Remove(workingContext);
-            }
-            else
-            {
-                var dataStateContext = _dataState.GetContexts()!.Find(x => x.Id == context.Id)!;
-                // flag for server delete on sync
-                dataStateContext.Deleted = DateTimeOffset.Now;
-                dataStateContext.ClientLastUpdated = DateTimeOffset.Now;
+                else
+                {
+                    var dataStateContext = _dataState.GetContexts()!.Find(x => x.Id == context.Id)!;
+                    // flag for server delete on sync
+                    dataStateContext.Deleted = DateTimeOffset.Now;
+                    dataStateContext.ClientLastUpdated = DateTimeOffset.Now;
 
-                var queuedContext = _dataState.GetChangedContextData().Find(x => x.Id == dataStateContext.Id);
-                if (queuedContext == null) _dataState.GetChangedContextData().Add(dataStateContext.Clone());
-                else queuedContext.ValueAssign(dataStateContext);
+                    var queuedContext = _dataState.GetChangedContextData().Find(x => x.Id == dataStateContext.Id);
+                    if (queuedContext == null) _dataState.GetChangedContextData().Add(queuedContext = dataStateContext.Clone());
+                    else queuedContext.ValueAssign(dataStateContext);
+                    session.Restamp(queuedContext);
 
-                // local delete
-                if (dataStateContext != null) _dataState.GetContexts()!.Remove(dataStateContext);
-                _dataState.GetWorkingContexts()!.Remove(workingContext);
+                    // local delete
+                    if (dataStateContext != null) _dataState.GetContexts()!.Remove(dataStateContext);
+                    _dataState.GetWorkingContexts()!.Remove(workingContext);
+                }
             }
 
             // trigger UI update
@@ -214,7 +219,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateContextData(ContextDisplayModel workingContext)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             CollectionDataCompareResult compareResult = _dataHelper.HasContextDataChanged(workingContext);
 
             if (compareResult.HasChanged)
@@ -237,7 +243,7 @@ namespace TaskFocusUI.Library.Data.Services
             if (Interlocked.Increment(ref _contextUpdateEntered) != 1) { return; }
             _contextBeingUpdated = workingContext;
 
-            ProcessLocalContextUpdate(workingContext, compareResult.CollectionNameChanged);
+            ProcessLocalContextUpdate(session, workingContext, compareResult.CollectionNameChanged);
 
             // unlock
             Interlocked.Exchange(ref _contextUpdateEntered, 0);

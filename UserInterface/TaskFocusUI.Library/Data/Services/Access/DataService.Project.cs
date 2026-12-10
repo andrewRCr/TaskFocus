@@ -17,7 +17,7 @@ namespace TaskFocusUI.Library.Data.Services
         // helper methods
         // ====================
 
-        private void ProcessLocalProjectUpdate(ProjectDisplayModel workingProject, bool nameChanged = false)
+        private void ProcessLocalProjectUpdate(ClientSession session, ProjectDisplayModel workingProject, bool nameChanged = false)
         {
             if (nameChanged)
             {
@@ -34,31 +34,21 @@ namespace TaskFocusUI.Library.Data.Services
                 }
             }
 
-            // update data state Projects object from WorkingProjects copy
-            workingProject.ClientLastUpdated = DateTimeOffset.Now; // flag for sync
-            if (workingProject.Id == null) // project hasn't yet been inserted on server; pending push
+            lock (session.Gate)
             {
-                // update standard client data state copy
-                var dataStateProject = _dataState.GetProjects()!.Find(x => x.TempLocalId == workingProject.TempLocalId);
-                if (dataStateProject != null) dataStateProject.ValueAssign(workingProject);
+                if (session != Session || session.Leaving) return;
+                workingProject.ClientLastUpdated = DateTimeOffset.Now;
+                if (FindRow(_dataState.GetProjects(), workingProject) is { } saved)
+                {
+                    session.ClearWinnerName(saved);
+                    saved.ValueAssign(workingProject);
+                }
 
-                // update changedProjectData copy of task
-                // note: only need to track pending property changes in changedProjectData if project has never been pushed
-                var queuedChangedProject = _dataState.GetChangedProjectData().Find(x => x.TempLocalId == workingProject.TempLocalId);
-                if (queuedChangedProject != null) queuedChangedProject.ValueAssign(workingProject);
-            }
-            else
-            {
-                // update standard client data state copy
-                var dataStateProject = _dataState.GetProjects()!.Find(x => x.Id == workingProject.Id);
-                if (dataStateProject != null) dataStateProject.ValueAssign(workingProject);
-
-                // add copy to ChangedProjectData
-                // don't duplicate if already had another update prior to push; update values instead
-                var alreadyQueued = _dataState.GetChangedProjectData().Where(
-                    x => x.Id == workingProject.Id);
-                if (!alreadyQueued.Any()) _dataState.GetChangedProjectData().Add(workingProject.Clone());
-                else alreadyQueued.FirstOrDefault()!.ValueAssign(workingProject);
+                var queue = _dataState.GetChangedProjectData();
+                var queued = FindRow(queue, workingProject);
+                if (queued != null) queued.ValueAssign(workingProject);
+                else if (workingProject.Id.HasValue) queue.Add(queued = workingProject.Clone());
+                if (queued != null) session.Restamp(queued);
             }
         }
 
@@ -122,7 +112,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local add, flags for sync, refreshes UI
         public ProjectDisplayModel? AddProject(ProjectModel newProject)
         {
-            if (!CanEdit) return null;
+            var session = Session;
+            if (session.Leaving) return null;
             if (string.IsNullOrWhiteSpace(newProject.ProjectName)) { return null; }
 
             if (!_dataHelper.IsNewProjectNameUnique(newProject.ProjectName))
@@ -135,17 +126,23 @@ namespace TaskFocusUI.Library.Data.Services
             ProjectDisplayModel newDisplayProject = _mapper.Map<ProjectDisplayModel>(newProject);
             // determine OrderIndex for project
             newDisplayProject.OrderIndex = _dataState.GetProjects()!.Count;
-            // give temp local tracking id
-            var currentTempId = _dataState.GetTempProjectId();
-            newDisplayProject.TempLocalId = _dataState.SetTempProjectId(++currentTempId);
+            lock (session.Gate)
+            {
+                if (session != Session || session.Leaving) return null;
+                // give temp local tracking id
+                var currentTempId = _dataState.GetTempProjectId();
+                newDisplayProject.TempLocalId = _dataState.SetTempProjectId(++currentTempId);
 
-            // flag for sync
-            newDisplayProject.ClientLastUpdated = DateTimeOffset.Now;
-            _dataState.GetChangedProjectData().Add(newDisplayProject.Clone());
+                // flag for sync
+                newDisplayProject.ClientLastUpdated = DateTimeOffset.Now;
+                var queued = newDisplayProject.Clone();
+                _dataState.GetChangedProjectData().Add(queued);
+                session.Restamp(queued);
 
-            // update local data state
-            _dataState.GetWorkingProjects()!.Add(newDisplayProject.Clone());
-            _dataState.GetProjects()!.Add(newDisplayProject.Clone());
+                // update local data state
+                _dataState.GetWorkingProjects()!.Add(newDisplayProject.Clone());
+                _dataState.GetProjects()!.Add(newDisplayProject.Clone());
+            }
 
             // trigger UI update + request sync
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
@@ -157,7 +154,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, processes local delete, flags for sync, refreshes UI
         public void DeleteProject(ProjectDisplayModel workingProject)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             // map from ProjectDisplayModel to ProjectModel
             ProjectModel project = _mapper.Map<ProjectModel>(workingProject);
 
@@ -174,38 +172,45 @@ namespace TaskFocusUI.Library.Data.Services
                 UpdateTaskData(task);
             }
 
-            // update local data state
-            if (project.Id == null) // never existed on server; insert was pending push
+            lock (session.Gate)
             {
-                // local delete
-                var dataStateProject = _dataState.GetProjects()!.Find(x => x.TempLocalId == workingProject.TempLocalId);
-                if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
-                var changedProject = _dataState.GetChangedProjectData().Find(x => x.TempLocalId == workingProject.TempLocalId);
-                if (changedProject != null)
+                if (session != Session || session.Leaving) return;
+                EndRow(session, workingProject);
+                // update local data state
+                if (project.Id == null) // never existed on server; insert was pending push
                 {
-                    if (ReferenceEquals(_dataState.GetSession().Creating, changedProject))
+                    // local delete
+                    var dataStateProject = _dataState.GetProjects()!.Find(x => x.TempLocalId == workingProject.TempLocalId);
+                    if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
+                    var changedProject = _dataState.GetChangedProjectData().Find(x => x.TempLocalId == workingProject.TempLocalId);
+                    if (changedProject != null)
                     {
-                        changedProject.Deleted = DateTimeOffset.Now;
-                        changedProject.ClientLastUpdated = changedProject.Deleted.Value;
+                        if (ReferenceEquals(_dataState.GetSession().Creating, changedProject))
+                        {
+                            changedProject.Deleted = DateTimeOffset.Now;
+                            changedProject.ClientLastUpdated = changedProject.Deleted.Value;
+                            session.Restamp(changedProject);
+                        }
+                        else _dataState.GetChangedProjectData().Remove(changedProject);
                     }
-                    else _dataState.GetChangedProjectData().Remove(changedProject);
+                    _dataState.GetWorkingProjects()!.Remove(workingProject);
                 }
-                _dataState.GetWorkingProjects()!.Remove(workingProject);              
-            }
-            else
-            {
-                ProjectDisplayModel dataStateProject = _dataState.GetProjects()!.Find(x => x.Id == project.Id)!;
-                // flag for server delete on sync
-                dataStateProject.Deleted = DateTimeOffset.Now;
-                dataStateProject.ClientLastUpdated = DateTimeOffset.Now;
+                else
+                {
+                    ProjectDisplayModel dataStateProject = _dataState.GetProjects()!.Find(x => x.Id == project.Id)!;
+                    // flag for server delete on sync
+                    dataStateProject.Deleted = DateTimeOffset.Now;
+                    dataStateProject.ClientLastUpdated = DateTimeOffset.Now;
 
-                var queuedProject = _dataState.GetChangedProjectData().Find(x => x.Id == dataStateProject.Id);
-                if (queuedProject == null) _dataState.GetChangedProjectData().Add(dataStateProject.Clone());
-                else queuedProject.ValueAssign(dataStateProject);
+                    var queuedProject = _dataState.GetChangedProjectData().Find(x => x.Id == dataStateProject.Id);
+                    if (queuedProject == null) _dataState.GetChangedProjectData().Add(queuedProject = dataStateProject.Clone());
+                    else queuedProject.ValueAssign(dataStateProject);
+                    session.Restamp(queuedProject);
 
-                // local delete
-                if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
-                _dataState.GetWorkingProjects()!.Remove(workingProject);
+                    // local delete
+                    if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
+                    _dataState.GetWorkingProjects()!.Remove(workingProject);
+                }
             }
 
             // trigger UI update
@@ -215,7 +220,8 @@ namespace TaskFocusUI.Library.Data.Services
         // validates request, performs additional processing, flags for sync, refreshes UI
         public void UpdateProjectData(ProjectDisplayModel workingProject)
         {
-            if (!CanEdit) return;
+            var session = Session;
+            if (session.Leaving) return;
             var compareResult = _dataHelper.HasProjectDataChanged(workingProject);
 
             if (compareResult.HasChanged)
@@ -237,7 +243,7 @@ namespace TaskFocusUI.Library.Data.Services
                 if (Interlocked.Increment(ref _projectUpdateEntered) != 1) { return; }
                 _projectBeingUpdated = workingProject;
 
-                ProcessLocalProjectUpdate(workingProject, compareResult.CollectionNameChanged);
+                ProcessLocalProjectUpdate(session, workingProject, compareResult.CollectionNameChanged);
 
                 // unlock
                 Interlocked.Exchange(ref _projectUpdateEntered, 0);
