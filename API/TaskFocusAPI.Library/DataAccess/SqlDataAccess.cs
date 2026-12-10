@@ -118,20 +118,34 @@ namespace TaskFocusAPI.Library.DataAccess
 
         public void Dispose()
         {
-            if (!_isConnectionClosed)
+            try
             {
-                try
+                if (!_isConnectionClosed)
                 {
-                    CommitTransaction();
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "CommitTransaction() failed in the Dispose() method.");
+                    _transaction?.Rollback();
                 }
             }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Transaction rollback failed during disposal.");
+            }
+            finally
+            {
+                var transaction = _transaction;
+                var connection = _connection;
+                _transaction = null;
+                _connection = null;
+                _isConnectionClosed = true;
 
-            _transaction = null;
-            _connection = null;
+                try
+                {
+                    transaction?.Dispose();
+                }
+                finally
+                {
+                    connection?.Dispose();
+                }
+            }
         }
     }
 }
