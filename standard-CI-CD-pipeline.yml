@@ -70,14 +70,6 @@ stages:
         ArtifactName: 'API_drop'
         publishLocation: 'Container'
 
-    # the old web address only redirects to the static site; see deploy/old-web-address/web.config
-    - task: PublishBuildArtifacts@1
-      displayName: 'Publish old web address redirect'
-      inputs:
-        PathtoPublish: '$(Build.SourcesDirectory)/deploy/old-web-address'
-        ArtifactName: 'OldWebAddress_drop'
-        publishLocation: 'Container'
-
     - task: DeleteFiles@1
       displayName: 'Delete API build artifact files'
       inputs:
@@ -253,7 +245,7 @@ stages:
               azure_static_web_apps_api_token: '$(StaticSiteToken)'
 
   # the old App Service address still gets visits from links in released desktop apps; it now only redirects them to the
-  # static site. last, and nothing depends on it, so a problem here can't hold up the rest of the deployment
+  # static site. last, and nothing depends on it, so a problem here can't hold up the rest of the deployment.
   - deployment: Deploy_Old_Web_Address
     displayName: 'Deploy (old web address) job'
     dependsOn: Deploy_Static_Site
@@ -264,10 +256,12 @@ stages:
       runOnce:
         deploy:
 
+          # its two files come straight from this commit, so the build job and the other deploy jobs don't carry them
           steps:
-          - download: current
-            displayName: 'Download old web address artifact'
-            artifact: OldWebAddress_drop
+          - download: none
+
+          - checkout: self
+            fetchDepth: 1
 
           - task: AzureWebApp@1
             displayName: 'Deploy old web address redirect'
@@ -275,7 +269,7 @@ stages:
               azureSubscription: 'Azure subscription 1(0af9f1a9-e361-440d-926a-b29173434193)'
               appType: 'webApp'
               appName: 'TaskFocus'
-              package: '$(Pipeline.Workspace)/OldWebAddress_drop'
+              package: '$(Build.SourcesDirectory)/deploy/old-web-address'
               deploymentMethod: 'auto'
 
   - deployment: Deploy_Win

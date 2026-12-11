@@ -1,5 +1,7 @@
 // replaces the offline worker a browser installed from this address: it deletes this address's offline copy, removes
-// itself and reloads open pages, which then follow the redirect to the current address
+// itself and sends open pages to the same page on the current address
+const currentAddress = 'https://taskfocus.andrewcreekmore.dev';
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(retire()));
 
@@ -9,6 +11,10 @@ async function retire() {
     await Promise.all(keys.map(key => caches.delete(key)));
     await self.registration.unregister();
     const pages = await self.clients.matchAll({ type: 'window' });
-    // a page this worker can't reload follows the redirect on its next visit
-    await Promise.all(pages.map(page => page.navigate(page.url).catch(() => undefined)));
+    // a page goes to the path, query and fragment it was opened at; one this worker can't move follows the redirect on
+    // its next visit
+    await Promise.all(pages.map(page => {
+        const opened = new URL(page.url);
+        return page.navigate(currentAddress + opened.pathname + opened.search + opened.hash).catch(() => undefined);
+    }));
 }
