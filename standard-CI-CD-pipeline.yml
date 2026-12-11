@@ -70,6 +70,14 @@ stages:
         ArtifactName: 'API_drop'
         publishLocation: 'Container'
 
+    # the old web address only redirects to the static site; see deploy/old-web-address/web.config
+    - task: PublishBuildArtifacts@1
+      displayName: 'Publish old web address redirect'
+      inputs:
+        PathtoPublish: '$(Build.SourcesDirectory)/deploy/old-web-address'
+        ArtifactName: 'OldWebAddress_drop'
+        publishLocation: 'Container'
+
     - task: DeleteFiles@1
       displayName: 'Delete API build artifact files'
       inputs:
@@ -197,17 +205,8 @@ stages:
               appName: 'TaskFocusAPI'
               runtimeStack: 'DOTNETCORE|10.0'
               package: '$(Pipeline.Workspace)/API_drop/TaskFocusAPI.zip'
-    
-          - task: AzureWebApp@1
-            displayName: 'Deploy TaskFocusWeb UI app'
-            inputs:
-              azureSubscription: 'Azure subscription 1(0af9f1a9-e361-440d-926a-b29173434193)'
-              appType: 'webApp'
-              appName: 'TaskFocus'
-              package: '$(Pipeline.Workspace)/API_drop/TaskFocusWeb.zip'
-              deploymentMethod: 'auto'
 
-  # its own job, so a static site problem can't hold up the databases, API or current web app
+  # its own job, so a static site problem can't hold up the databases or API
   - deployment: Deploy_Static_Site
     displayName: 'Deploy (static site) job'
     dependsOn: Deploy_Linux
@@ -252,6 +251,32 @@ stages:
               skip_app_build: true
               skip_api_build: true
               azure_static_web_apps_api_token: '$(StaticSiteToken)'
+
+  # the old App Service address still gets visits from links in released desktop apps; it now only redirects them to the
+  # static site. last, and nothing depends on it, so a problem here can't hold up the rest of the deployment
+  - deployment: Deploy_Old_Web_Address
+    displayName: 'Deploy (old web address) job'
+    dependsOn: Deploy_Static_Site
+    pool:
+      vmImage: 'ubuntu-latest'
+    environment: dev
+    strategy:
+      runOnce:
+        deploy:
+
+          steps:
+          - download: current
+            displayName: 'Download old web address artifact'
+            artifact: OldWebAddress_drop
+
+          - task: AzureWebApp@1
+            displayName: 'Deploy old web address redirect'
+            inputs:
+              azureSubscription: 'Azure subscription 1(0af9f1a9-e361-440d-926a-b29173434193)'
+              appType: 'webApp'
+              appName: 'TaskFocus'
+              package: '$(Pipeline.Workspace)/OldWebAddress_drop'
+              deploymentMethod: 'auto'
 
   - deployment: Deploy_Win
     displayName: 'Deploy (Windows) job'
