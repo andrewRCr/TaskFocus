@@ -243,26 +243,10 @@ Style="background-color: #27272f" >
 
     private void UpdateProjectContextSelectionLists()
     {
-        if (DataService.GetDataStateProjects() != null && DataService.GetDataStateProjects()!.Count > 0)
-        {
-            List<string> projectParamNamesOnly = new();
-            foreach (ProjectDisplayModel project in DataService.GetDataStateProjects()!)
-            { projectParamNamesOnly.Add(project.ProjectName); }
-
-            _projectNames = projectParamNamesOnly.ToArray();
-        }
-        else
-        { _isProjectInputDisabled = true; }
-
-        if (DataService.GetDataStateContexts() != null && DataService.GetDataStateContexts()!.Count > 0)
-        {
-            List<string> contextParamNamesOnly = new();
-            foreach (ContextDisplayModel context in DataService.GetDataStateContexts()!)
-            { contextParamNamesOnly.Add(context.ContextName); }
-
-            _contextNames = contextParamNamesOnly.ToArray();
-        }
-        else { _isContextInputDisabled = true; }
+        _projectNames = DataService.GetDataStateProjects()?.Select(project => project.ProjectName).ToArray() ?? [];
+        _contextNames = DataService.GetDataStateContexts()?.Select(context => context.ContextName).ToArray() ?? [];
+        _isProjectInputDisabled = _projectNames.Length == 0;
+        _isContextInputDisabled = _contextNames.Length == 0;
     }
 
     private Task<IEnumerable<string>> ItemCollectionSearch(string[] itemCollection, string value)
