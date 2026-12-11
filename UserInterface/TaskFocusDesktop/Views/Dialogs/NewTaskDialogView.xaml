@@ -58,7 +58,7 @@
                      Padding="12"
                      Background="{StaticResource BackgroundLightGreyBrush}" >
 
-                    <components:NewTaskItemView />
+                    <components:NewTaskItemView x:Name="TaskInput" />
                     
                 </materialDesign:Card>
 

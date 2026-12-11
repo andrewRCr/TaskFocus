@@ -56,8 +56,7 @@
             @onmouseleave="()=> SetIsProjectNameClearable(false)"
             @onfocusout="()=> CloseSelectInputMenu(_projectSelectInput)">
 
-                <MudAutocomplete @ref="_projectSelectInput"
-                T="string"
+                <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
                 @bind-Value="TaskParam.ProjectName"
                 SearchFunc="@((x)=> ItemCollectionSearch(_projectNames, x))"
                 Margin="Margin.Dense"
@@ -67,7 +66,6 @@
                 AnchorOrigin="Origin.BottomCenter"
                 ResetValueOnEmptyText="true"
                 Strict="false"
-                CoerceText="true"
                 SelectOnClick="true"
                 SelectValueOnTab="true"            
                 Style="@_inputStyleStr"
@@ -82,7 +80,7 @@
                             </MudText>
                         </div>
                     </ItemTemplate>
-                </MudAutocomplete>
+                </CollectionAutocomplete>
             </MudItem>
 
             <!-- contextName input-->
@@ -91,8 +89,7 @@
             @onmouseleave="()=> SetIsContextNameClearable(false)"
             @onfocusout="()=> CloseSelectInputMenu(_contextSelectInput)">
 
-                <MudAutocomplete @ref="_contextSelectInput"
-                T="string"
+                <CollectionAutocomplete @ref="_contextSelectInput"
                 @bind-Value="TaskParam.ContextName"
                 SearchFunc="@((x) => ItemCollectionSearch(_contextNames, x))"
                 Margin="Margin.Dense"
@@ -102,7 +99,6 @@
                 AnchorOrigin="Origin.BottomCenter"
                 ResetValueOnEmptyText="true"
                 Strict="false"
-                CoerceText="true"
                 SelectOnClick="true"
                 SelectValueOnTab="true"
                 Style="@_inputStyleStr"
@@ -117,7 +113,7 @@
                             </MudText>
                         </div>
                     </ItemTemplate>
-                </MudAutocomplete>
+                </CollectionAutocomplete>
             </MudItem>
 
             <!-- due date input -->

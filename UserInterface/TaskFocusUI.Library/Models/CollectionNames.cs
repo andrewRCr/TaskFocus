@@ -18,6 +18,9 @@ namespace TaskFocusUI.Library.Models
 
         public static bool TooLong(string? name, bool project) => name?.Trim().Length > Limit(project);
 
+        public static string? LengthError(string? name, bool project) =>
+            TooLong(name, project) ? $"Enter up to {Limit(project)} characters." : null;
+
         internal static bool IsInvalid(string? name, bool project) =>
             string.IsNullOrWhiteSpace(name) || TooLong(name, project);
 

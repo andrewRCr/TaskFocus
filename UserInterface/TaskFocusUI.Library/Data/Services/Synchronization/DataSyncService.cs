@@ -1090,7 +1090,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             return result;
         }
 
-        private static DataSyncResult PullCollection<T>(ClientSession session, T row, List<T> saved, List<T> queue,
+        private DataSyncResult PullCollection<T>(ClientSession session, T row, List<T> saved, List<T> queue,
             Func<T, T, bool> same, ref bool changed) where T : class, ISyncableData
         {
             lock (session.Gate)
@@ -1108,7 +1108,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 bool updated = !same(saved[index], row);
                 changed |= updated;
                 saved[index] = row;
-                return new() { NumRowsUpdated = updated ? 1 : 0 };
+                return new() { NumRowsUpdated = updated || row.ServerLastUpdated == _dataState.GetLastSync() ? 1 : 0 };
             }
         }
 

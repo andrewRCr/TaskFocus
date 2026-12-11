@@ -6,6 +6,7 @@
 @inject IDataSyncService DataSyncService
 @inject AuthenticationStateProvider AuthenticationProvider
 @inject IBrowserViewportService BrowserViewport
+@inject ISnackbar Snackbar
 
 <MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="_customTheme" />
 <MudDialogProvider @ref="AppState.DialogProvider" />
@@ -147,7 +148,7 @@
                   role="dialog" aria-modal="true" aria-labelledby="save-choice-message">
             <MudFocusTrap>
                 <div class="mud-dialog-content pt-4">
-                    <MudText id="save-choice-message">@(Logout.RequiresLogin ? "Your latest changes couldn't be saved." : "Your latest changes haven't been saved.")</MudText>
+                    <MudText id="save-choice-message">@(DataSyncService.FinalCollectionLoss ?? (Logout.RequiresLogin ? "Your latest changes couldn't be saved." : "Your latest changes haven't been saved."))</MudText>
                 </div>
                 <div class="mud-dialog-actions">
                     @if (Logout.RequiresLogin)
@@ -172,8 +173,26 @@
     [Inject]
     protected AppState AppState { get; private set; } = default!;
 
-    protected override void OnInitialized() => Logout.Changed += LogoutChanged;
-    public void Dispose() => Logout.Changed -= LogoutChanged;
+    protected override void OnInitialized()
+    {
+        Logout.Changed += LogoutChanged;
+        DataSyncService.CollectionEditLost += ShowCollectionLoss;
+    }
+
+    public void Dispose()
+    {
+        Logout.Changed -= LogoutChanged;
+        DataSyncService.CollectionEditLost -= ShowCollectionLoss;
+    }
+
+    private void ShowCollectionLoss(CancellationToken session, string message) => _ = InvokeAsync(() =>
+    {
+        if (session.IsCancellationRequested) return;
+        if (Logout.IsActive) StateHasChanged();
+        else if (Snackbar.Add(message, Severity.Warning) is { } snackbar)
+            session.Register(() => _ = InvokeAsync(() => Snackbar.Remove(snackbar)));
+    });
+
     private void LogoutChanged() => _ = InvokeAsync(StateHasChanged);
 
     protected bool _drawerOpen = true;

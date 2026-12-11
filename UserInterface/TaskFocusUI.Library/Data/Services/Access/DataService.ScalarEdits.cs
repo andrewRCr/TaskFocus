@@ -63,7 +63,7 @@ namespace TaskFocusUI.Library.Data.Services
             var kind = project ? "project" : "context";
             var name = (string)attempt.Change.Value!;
             if (name.Length == 0) return $"Enter a {kind} name.";
-            if (CollectionNames.TooLong(name, project)) return $"Enter up to {CollectionNames.Limit(project)} characters.";
+            if (CollectionNames.LengthError(name, project) is { } error) return error;
 
             ICollectionDisplayModel row;
             lock (session.Gate)

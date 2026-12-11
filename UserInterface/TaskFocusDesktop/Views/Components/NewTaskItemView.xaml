@@ -287,7 +287,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <ComboBox x:Name="collectionComboBox"                                    
+                            <customControls:CollectionPicker x:Name="collectionComboBox" IsProject="True"
                                       materialDesign:TextFieldAssist.HasClearButton="False"                                       
                                       Margin="5 5 15 5" 
                                       Style="{StaticResource collectionTextInputStyle}"
@@ -353,7 +353,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <ComboBox x:Name="collectionComboBox"  
+                            <customControls:CollectionPicker x:Name="collectionComboBox"
                                       Text="{TemplateBinding Text}" 
                                       materialDesign:TextFieldAssist.HasClearButton="False"
                                       Margin="5 5 15 5" 
@@ -499,7 +499,7 @@
                           Style="{StaticResource projectComboBoxTemplate}" />
 
                 <!--context dropdown-->
-                <ComboBox Text="{Binding NewTask.ContextName}" 
+                <ComboBox x:Name="contextComboBox" Text="{Binding NewTask.ContextName}"
                           Style="{StaticResource contextComboBoxTemplate}" />
 
                 <!--due date datepicker-->

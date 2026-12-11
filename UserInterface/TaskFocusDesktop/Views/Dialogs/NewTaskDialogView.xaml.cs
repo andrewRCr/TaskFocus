@@ -24,5 +24,7 @@ namespace TaskFocusDesktop.Views.Dialogs
         {
             InitializeComponent();
         }
+
+        internal string? CollectionNameError => TaskInput.CollectionNameError;
     }
 }

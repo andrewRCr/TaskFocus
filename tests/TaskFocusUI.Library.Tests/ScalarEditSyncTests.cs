@@ -170,9 +170,24 @@ public sealed class ScalarEditSyncTests
         {
             Assert.Equal(new[] { "First", "First" }, f.Api.TaskPuts);
             Assert.Equal("First", f.Account.Tasks.Single(t => t.Id == 1).TaskName);
+            return;
         }
-        else
-            Assert.Equal("After staying", f.StoredCollectionName(isContext));
+
+        Assert.Equal("After staying", f.StoredCollectionName(isContext));
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            f.Save(f.Collection(isContext), "After staying");
+            f.AssertPending();
+            Assert.True(await f.Sync.TrySync());
+            Assert.Equal(3, f.Api.Writes.Count);
+        }
+        Assert.Equal("After staying", f.StoredCollectionName(isContext));
+        f.Save(f.Collection(isContext), "Another edit");
+        f.AssertPending((EditFixture.NameField(isContext), "Another edit"));
+        Assert.True(await f.Sync.TrySync());
+        f.AssertPending();
+        Assert.Equal(4, f.Api.Writes.Count);
+        Assert.Equal("Another edit", f.StoredCollectionName(isContext));
     }
 
     [Fact]

@@ -53,6 +53,7 @@ Style="background-color: #27272f" >
     <DialogContent>
         <MudPaper Outlined Style="background-color: #373740;" Class="pb-2 px-2 pt-n1" Elevation="3">
             <MudTextField @bind-Value="_newCollectionName" 
+            Immediate="true"
             Variant="Variant.Text" 
             Margin="Margin.Dense" 
             OnKeyUp="EnterKeyPressed"
@@ -195,6 +196,10 @@ Style="background-color: #27272f" >
         if (string.IsNullOrWhiteSpace(_newCollectionName))
         {
             Snackbar.Add($"{_collectionTypeName} name is required.", Severity.Error);
+        }
+        else if (CollectionNames.LengthError(_newCollectionName, IsProjectsSubMenu) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
         }
         else { SubmitNewCollection(); }
     }

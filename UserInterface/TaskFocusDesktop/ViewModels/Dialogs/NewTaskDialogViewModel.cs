@@ -4,6 +4,7 @@ using System.Dynamic;
 using System.Threading.Tasks;
 using System.Windows;
 using TaskFocusDesktop.ViewModels.Base;
+using TaskFocusDesktop.Views.Dialogs;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -89,6 +90,13 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
+            if (GetView() is NewTaskDialogView { CollectionNameError: { } error })
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = error;
+                return;
+            }
+
             if (_dataService.GetDataStateTasks() == null)
             {
                 IsFeedbackError = true;

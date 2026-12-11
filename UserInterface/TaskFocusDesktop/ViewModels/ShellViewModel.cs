@@ -43,6 +43,7 @@ namespace TaskFocusDesktop.ViewModels
         private bool _signOutRequested;
         private AuthStatusChangedEvent? _accountChange;
         private DialogViewModelBase? _ownedDialog;
+        private (CancellationToken Session, StatusInfoViewModel Dialog)? _collectionLossStatus;
         private System.Action? _refreshSaveChoice;
 
         private IAPIHelper _apiHelper;
@@ -78,6 +79,7 @@ namespace TaskFocusDesktop.ViewModels
 
             _events.SubscribeOnPublishedThread(this);
             _dataState.DataStateChanged += DataStateChanged;
+            _dataSyncService.CollectionEditLost += ShowCollectionLoss;
 
             // top widget panel
             TopWidgetPanel = IsUserLoggedIn ? IoC.Get<AuthWidgetViewModel>() : IoC.Get<LoginWidgetViewModel>();
@@ -423,6 +425,40 @@ namespace TaskFocusDesktop.ViewModels
             _dataService.ResetDataStateOnLogout();
         }
 
+        private void ShowCollectionLoss(CancellationToken session, string message)
+        {
+            bool finalSave = _transition != null && _dataSyncService.FinalCollectionLoss != null;
+            var dispatcher = Application.Current.Dispatcher;
+            _ = dispatcher.InvokeAsync(async () =>
+            {
+                if (session.IsCancellationRequested) return;
+                if (finalSave)
+                {
+                    _refreshSaveChoice?.Invoke();
+                    return;
+                }
+                const string title = "Collection edit couldn't be saved";
+                if (_collectionLossStatus is { } open && open.Session == session)
+                {
+                    open.Dialog.UpdateMessage(title, open.Dialog.Message + Environment.NewLine + message);
+                    return;
+                }
+                var status = new StatusInfoViewModel();
+                status.UpdateMessage(title, message);
+                _collectionLossStatus = (session, status);
+                using var dismiss = session.Register(() => dispatcher.InvokeAsync(status.Close));
+                try { await PresentCollectionLossAsync(status); }
+                catch (Exception error) { _logger.Error(error); }
+                finally
+                {
+                    if (_collectionLossStatus?.Dialog == status) _collectionLossStatus = null;
+                }
+            });
+        }
+
+        internal virtual Task PresentCollectionLossAsync(StatusInfoViewModel status) =>
+            IoC.Get<IWindowManager>().ShowDialogAsync(status);
+
         private Task<bool> StartTransition(bool signOutFirst)
         {
             if (_transition != null) return _transition;
@@ -476,7 +512,7 @@ namespace TaskFocusDesktop.ViewModels
 
         private async Task<bool> SaveWithChoiceAsync(bool signOutFirst)
         {
-            var message = new TextBlock();
+            var message = new TextBlock { TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
             var content = new StackPanel { Margin = new Thickness(24), MinWidth = 300 };
             content.Children.Add(message);
@@ -508,14 +544,14 @@ namespace TaskFocusDesktop.ViewModels
             void ShowChoice()
             {
                 buttons.Children.Clear();
+                message.Text = _dataSyncService.FinalCollectionLoss ?? (_accountChange != null
+                    ? "Your latest changes couldn't be saved." : "Your latest changes haven't been saved.");
                 if (_accountChange != null)
                 {
-                    message.Text = "Your latest changes couldn't be saved.";
                     AddChoice("Continue", true);
                 }
                 else
                 {
-                    message.Text = "Your latest changes haven't been saved.";
                     AddChoice(signOutFirst ? "Stay signed in" : "Stay open", false);
                     AddChoice(signOutFirst ? "Sign out anyway" : "Close anyway", true);
                 }
