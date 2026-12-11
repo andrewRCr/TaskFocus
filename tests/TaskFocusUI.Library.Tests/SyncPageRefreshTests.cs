@@ -124,7 +124,7 @@ public sealed class SyncPageRefreshTests : IDisposable
 
         await AssertPageListsStayInPlace();
 
-        Assert.Equal(5, _data.GetDataStateLastSyncResult().NumRowsUpdated);
+        Assert.Equal(1, _data.GetDataStateLastSyncResult().NumRowsUpdated);
     }
 
     [Fact]

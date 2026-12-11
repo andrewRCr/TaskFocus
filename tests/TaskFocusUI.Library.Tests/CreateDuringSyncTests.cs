@@ -468,8 +468,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         }
         else if (row is ProjectDisplayModel project)
         {
-            project.ProjectName = name;
-            _data.UpdateProjectData(project);
+            using (var rename = _data.CaptureRename(project, name)) _data.SaveCollectionRename(rename);
         }
     }
 

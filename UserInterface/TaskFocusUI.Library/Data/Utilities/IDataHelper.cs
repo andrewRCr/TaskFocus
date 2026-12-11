@@ -14,11 +14,9 @@ namespace TaskFocusUI.Library.Data.Utilities
         bool IsTaskDueOrOverDue(TaskDisplayModel workingTask);
         List<TaskDisplayModel> GetTodayWorkingTasks();
 
-        CollectionDataCompareResult HasProjectDataChanged(ProjectDisplayModel workingProject);
         bool IsNewProjectNameUnique(string proposedProjectName);
         bool IsUpdatedProjectNameUnique(ProjectDisplayModel updatedDisplayProject);
 
-        CollectionDataCompareResult HasContextDataChanged(ContextDisplayModel workingContext);
         bool IsNewContextNameUnique(string proposedContextName);
         bool IsUpdatedContextNameUnique(ContextDisplayModel updatedDisplayContext);
 

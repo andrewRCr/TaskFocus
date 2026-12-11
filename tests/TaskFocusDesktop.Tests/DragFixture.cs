@@ -148,6 +148,38 @@ internal sealed class DragFixture : IDisposable
         return await Open();
     }
 
+    internal async Task LoseFirstPut()
+    {
+        _edits.Wire.LoseNextPut = $"/api/{Resource}/put";
+        Assert.False(await _edits.Sync.TrySync());
+    }
+
+    internal Task<bool> FinalSave(Func<Task<bool>> choose, Task? deadline = null) =>
+        _edits.FinalSave(choose, deadline);
+
+    internal Task<bool> ActiveSync => _edits.ActiveSync;
+
+    internal string Rename(int id, string name)
+    {
+        var row = _edits.Collection(_kind == ListKind.Contexts, id);
+        var resolve = _edits.Data.CaptureCollectionTarget(row);
+        var dialog = new RenameCollectionDialogViewModel(_events, _app, null!, _edits.State, _edits.Data,
+            _edits.Helper, _kind == ListKind.Projects, resolve, null) { UpdatedCollectionName = name };
+        try
+        {
+            dialog.ProcessSubmitActionCommand.Execute(null);
+            Assert.False(dialog.IsFeedbackError, dialog.FeedbackMessage);
+            return Name((ISyncableData)row);
+        }
+        finally
+        {
+            dialog.StopWatchingTaskData();
+        }
+    }
+
+    internal static string Name(ISyncableData row) => row is ProjectDisplayModel project
+        ? project.ProjectName : ((ContextDisplayModel)row).ContextName;
+
     internal SessionApi.HeldReply HoldPut() => _edits.Api.Hold(Resource, "put");
 
     internal void RenameOnServer()

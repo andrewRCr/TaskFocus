@@ -6,7 +6,7 @@ namespace TaskFocusUI.Library.API
 {
     public interface IProjectEndpoint
     {
-        Task<ProjectModel> GetProjectById(int projectId);
+        Task<ProjectModel?> GetProjectById(int projectId);
         Task<List<ProjectModel>> GetAllProjectsForUser();
         Task<ProjectModel> AddProject(ProjectModel newProject, string userId);
         Task UpdateProject(ProjectModel projectToUpdate);

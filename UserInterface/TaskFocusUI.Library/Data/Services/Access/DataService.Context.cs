@@ -1,9 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
-using System.Xml;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -13,42 +11,6 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
-        private int _contextUpdateEntered = 0;
-        private ContextDisplayModel? _contextBeingUpdated;
-
-        // helper methods
-        // ====================
-
-        private void ProcessLocalContextUpdate(ClientSession session, ContextDisplayModel workingContext, bool nameChanged = false)
-        {
-            if (nameChanged && FindRow(_dataState.GetContexts(), workingContext) is { } previous)
-            {
-                // keep the previous name saved until task edits are queued so a rename keeps their positions
-                foreach (var task in ContextTasks(previous.Id, previous.ContextName))
-                {
-                    task.ContextName = workingContext.ContextName;
-                    UpdateTaskData(task);
-                }
-            }
-
-            lock (session.Gate)
-            {
-                if (session != Session || session.Leaving) return;
-                workingContext.ClientLastUpdated = DateTimeOffset.Now;
-                if (FindRow(_dataState.GetContexts(), workingContext) is { } saved)
-                {
-                    session.ClearWinnerName(saved);
-                    saved.ValueAssign(workingContext);
-                }
-
-                var queue = _dataState.GetChangedContextData();
-                var queued = FindRow(queue, workingContext);
-                if (queued != null) queued.ValueAssign(workingContext);
-                else if (workingContext.Id.HasValue) queue.Add(queued = workingContext.Clone());
-                if (queued != null) session.Restamp(queued);
-            }
-        }
-
         private List<TaskDisplayModel> ContextTasks(int? id, string name) =>
             _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ContextId, task.ContextName, id, name)).ToList();
 
@@ -57,20 +19,6 @@ namespace TaskFocusUI.Library.Data.Services
         {
             List<ContextDisplayModel> workingContextList = _dataState.GetContexts()!.ConvertAll(context => context.Clone());
             _dataState.SetWorkingContexts(workingContextList);
-        }
-
-        public bool IsContextCurrentlyBeingUpdated(ContextDisplayModel context)
-        {
-            if (_contextBeingUpdated != null)
-            {
-                if (context.Id == null && context.TempLocalId != null)
-                {
-                    return _contextBeingUpdated.TempLocalId == context.TempLocalId;
-                }
-                else { return _contextBeingUpdated.Id == context.Id; }
-            }
-
-            return false;
         }
 
         // data state CRUD operations
@@ -88,7 +36,8 @@ namespace TaskFocusUI.Library.Data.Services
             contextList.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
 
             var displayContextList = _mapper.Map<List<ContextDisplayModel>>(contextList);
-            _dataState.SetContexts(displayContextList);
+            lock (session.Gate)
+                ReplaceCollections(session, displayContextList, _dataState.GetChangedContextData(), row => row.Clone(), rows => _dataState.SetContexts(rows));
             UpdateWorkingContextsFromDataState();
 
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
@@ -113,7 +62,7 @@ namespace TaskFocusUI.Library.Data.Services
         {
             var session = Session;
             if (session.Leaving) return null;
-            if (string.IsNullOrWhiteSpace(newContext.ContextName)) return null;
+            if (CollectionNames.IsInvalid(newContext.ContextName, false)) return null;
 
             if (!_dataHelper.IsNewContextNameUnique(newContext.ContextName))
             {
@@ -121,6 +70,7 @@ namespace TaskFocusUI.Library.Data.Services
                 return null;
             }
 
+            newContext.ContextName = CollectionNames.ForCreate(newContext.ContextName, false);
             // map to display model
             ContextDisplayModel newDisplayContext = _mapper.Map<ContextDisplayModel>(newContext);
             // determine OrderIndex for context
@@ -158,12 +108,6 @@ namespace TaskFocusUI.Library.Data.Services
             // map from ContextDisplayModel to ContextModel
             ContextModel context = _mapper.Map<ContextModel>(workingContext);
 
-            // ensure other contexts have updated OrderIndex values
-            this.ShiftCollectionOrderIndices(workingContext, _dataState.GetWorkingContexts()!.ToList());
-            // ^ this updates those tasks' orderIndex value, but doesn't flag for sync / do additional processing
-            // that will be caught and processed in the next step when UpdateTaskData is called
-
-            // handle context's tasks - remove assigned context
             foreach (var task in ContextTasks(context.Id, context.ContextName))
             {
                 task.ContextName = null;
@@ -200,53 +144,20 @@ namespace TaskFocusUI.Library.Data.Services
 
                     var queuedContext = _dataState.GetChangedContextData().Find(x => x.Id == dataStateContext.Id);
                     if (queuedContext == null) _dataState.GetChangedContextData().Add(queuedContext = dataStateContext.Clone());
-                    else queuedContext.ValueAssign(dataStateContext);
+                    else queuedContext.Deleted = dataStateContext.Deleted;
                     session.Restamp(queuedContext);
 
                     // local delete
                     if (dataStateContext != null) _dataState.GetContexts()!.Remove(dataStateContext);
                     _dataState.GetWorkingContexts()!.Remove(workingContext);
                 }
+                foreach (var row in _dataState.GetWorkingContexts()!.Where(row => row.OrderIndex > workingContext.OrderIndex))
+                    RecordCollectionPosition(session, row, row.OrderIndex!.Value - 1);
             }
 
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
         }
 
-        // validates request, performs additional processing, flags for sync, refreshes UI
-        public void UpdateContextData(ContextDisplayModel workingContext)
-        {
-            var session = Session;
-            if (session.Leaving) return;
-            CollectionDataCompareResult compareResult = _dataHelper.HasContextDataChanged(workingContext);
-
-            if (compareResult.HasChanged)
-            {
-                if (!_dataHelper.IsUpdatedContextNameUnique(workingContext))
-                {
-                    LogError("Unable to update context; context names must be unique.");
-                    return;
-                }
-            }
-
-            if (!IsContextCurrentlyBeingUpdated(workingContext))
-            {
-                // unlock
-                Interlocked.Exchange(ref _contextUpdateEntered, 0);
-                _contextBeingUpdated = null;
-            }
-
-            // lock, to prevent other property changes during processing from triggering new Update calls
-            if (Interlocked.Increment(ref _contextUpdateEntered) != 1) { return; }
-            _contextBeingUpdated = workingContext;
-
-            ProcessLocalContextUpdate(session, workingContext, compareResult.CollectionNameChanged);
-
-            // unlock
-            Interlocked.Exchange(ref _contextUpdateEntered, 0);
-            _contextBeingUpdated = null;
-            // trigger UI update
-            _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
-        }
     }
 }

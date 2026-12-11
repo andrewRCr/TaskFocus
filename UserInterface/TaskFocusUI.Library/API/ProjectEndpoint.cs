@@ -20,12 +20,13 @@ namespace TaskFocusUI.Library.API
             _logger = logger;
         }
 
-        public async Task<ProjectModel> GetProjectById(int projectId)
+        public async Task<ProjectModel?> GetProjectById(int projectId)
         {
             string projectIdStr = projectId.ToString();
             string requestUri = "/api/project/GetProjectById/" + projectIdStr;
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync(requestUri)))
             {
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
                 var result = await response.Content.ReadAsAsync<ProjectModel>();
                 return result;
             }

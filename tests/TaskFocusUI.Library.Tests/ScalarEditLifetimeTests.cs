@@ -22,13 +22,12 @@ public sealed class ScalarEditLifetimeTests
         f.AssertPending((field, "Mine"));
         Assert.Equal(revision, f.Revision);
 
-        row.OrderIndex = 1;
-        f.Copy(row);
+        f.Move(row, 1);
         Assert.True(await f.Sync.TrySync());
 
         Assert.Equal("Mine", f.StoredCollectionName(context));
         Assert.Single(f.Api.Writes);
-        Assert.Equal(revision, f.Revision);
+        Assert.Equal(revision + 1, f.Revision);
         f.AssertPending();
     }
 

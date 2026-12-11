@@ -21,6 +21,7 @@ namespace TaskFocusUI.Library.Data.State
             get => _leaving;
             set { lock (Gate) _leaving = value; }
         }
+        internal string? FinalCollectionLoss { get; set; }
         internal bool HasTimer { get; set; }
         internal Task<bool>? ActiveSync { get; set; }
         internal ISyncableData? Creating { get; set; }
@@ -29,16 +30,12 @@ namespace TaskFocusUI.Library.Data.State
         internal bool PushedUser { get; set; }
         internal bool PushedSettings { get; set; }
         internal List<TaskModel> PushedTasks { get; } = [];
-        internal List<ProjectModel> PushedProjects { get; } = [];
-        internal List<ContextModel> PushedContexts { get; } = [];
         internal HashSet<int> CreatedContextIds { get; } = [];
 
         internal object Gate { get; } = new();
         private readonly Dictionary<(Type, object), EditedRow> _rows = new();
         private ConditionalWeakTable<ScalarChange, ScalarEdit> _captures = new();
         private readonly ConditionalWeakTable<object, QueueVersion> _queueVersions = new();
-        // explicit Save uses the winner while the legacy row still awaits a pull
-        private readonly ConditionalWeakTable<ICollectionDisplayModel, string> _winnerNames = new();
         private long _localCreateId;
         internal long AcceptedRevision { get; private set; }
         internal PendingField[] PendingFields
@@ -58,17 +55,6 @@ namespace TaskFocusUI.Library.Data.State
 
         internal long RevisionOf(object queued) =>
             _queueVersions.TryGetValue(queued, out var version) ? version.Revision : 0;
-
-        internal string SavedName(ICollectionDisplayModel saved, string name) =>
-            _winnerNames.TryGetValue(saved, out var winner) ? winner : name;
-
-        internal void SetWinnerName(ICollectionDisplayModel saved, string name)
-        {
-            _winnerNames.Remove(saved);
-            _winnerNames.Add(saved, name);
-        }
-
-        internal void ClearWinnerName(ICollectionDisplayModel saved) => _winnerNames.Remove(saved);
 
         internal void Discard(object queued, object identity)
         {
@@ -119,6 +105,16 @@ namespace TaskFocusUI.Library.Data.State
             else edit.Row.Fields[field] = new PendingField(edit.Row, field, edit.Change.Value, revision, edit.Order);
         }
 
+        internal PendingField[] ApplyCollectionFields(Type kind, object identity, object target)
+        {
+            var fields = _rows.TryGetValue((kind, identity), out var row) ? row.Fields.Values.ToArray() : [];
+            foreach (var field in fields) target.GetType().GetProperty(field.Field)!.SetValue(target, field.Value);
+            return fields;
+        }
+
+        internal bool HasCollectionFields(Type kind, int id) =>
+            _rows.TryGetValue((kind, id), out var row) && row.Fields.Count > 0;
+
         internal ClientWrite Snapshot(object queued, object body, DateTimeOffset madeAt, DateTimeOffset? deleted)
         {
             object? identity = queued switch
@@ -129,6 +125,9 @@ namespace TaskFocusUI.Library.Data.State
             };
             if (identity == null || !_rows.TryGetValue((queued.GetType(), identity), out var row))
                 return new ClientWrite(RevisionOf(queued), madeAt, deleted, []);
+
+            if (queued is ICollectionDisplayModel)
+                return new ClientWrite(RevisionOf(queued), madeAt, deleted, [], ApplyCollectionFields(row.Kind, identity, body));
 
             var carried = CarriedEdits(queued, row)
                 .Where(edit => Equals(edit.Change.Value, edit.Change.ValueIn(body))).ToArray();
@@ -146,6 +145,10 @@ namespace TaskFocusUI.Library.Data.State
 
         internal void Acknowledge(ClientWrite write)
         {
+            foreach (var field in write.Fields ?? [])
+                if (field.Row.Fields.GetValueOrDefault(field.Field)?.Revision == field.Revision)
+                    field.Row.Fields.Remove(field.Field);
+
             foreach (var edit in write.Carried)
             {
                 if (edit.Row.Ended) continue;
@@ -201,7 +204,6 @@ namespace TaskFocusUI.Library.Data.State
                 foreach (var row in _rows.Values) EndRow(row);
                 _rows.Clear();
                 _captures = new();
-                _winnerNames.Clear();
             }
             _lifetime.Cancel();
         }

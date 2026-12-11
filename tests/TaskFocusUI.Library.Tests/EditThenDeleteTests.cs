@@ -50,9 +50,10 @@ namespace TaskFocusUI.Library.Tests
 
             await SyncOnceAsync();
 
-            Assert.Equal([$"DELETE {kind} 1"], _api.Writes);
+            string[] expected = kind == "task" ? [$"DELETE {kind} 1"] : [$"DELETE {kind} 1", $"PUT {kind} 2"];
+            Assert.Equal(expected, _api.Writes);
             Assert.Equal([2], LocalIds(kind));
-            AssertCounts(updated: 0, deleted: 1);
+            AssertCounts(updated: kind == "task" ? 0 : 1, deleted: 1);
         }
 
         [Fact]
@@ -204,15 +205,13 @@ namespace TaskFocusUI.Library.Tests
 
                 case "project":
                     var project = _data.GetDataStateProjects()!.Single(x => x.Id == id);
-                    project.ProjectName = name;
-                    _data.UpdateProjectData(project);
+                    using (var rename = _data.CaptureRename(project, name)) _data.SaveCollectionRename(rename);
                     Assert.Contains(_state.GetChangedProjectData(), x => x.Id == id);
                     break;
 
                 case "context":
                     var context = _data.GetDataStateContexts()!.Single(x => x.Id == id);
-                    context.ContextName = name;
-                    _data.UpdateContextData(context);
+                    using (var rename = _data.CaptureRename(context, name)) _data.SaveCollectionRename(rename);
                     Assert.Contains(_state.GetChangedContextData(), x => x.Id == id);
                     break;
             }

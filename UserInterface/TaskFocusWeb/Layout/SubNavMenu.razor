@@ -167,32 +167,6 @@ Style="background-color: #27272f" >
         }
     }
 
-    protected override void LoadLocalProjectData()
-    {
-        if (DataService.IsDataStateLoaded())
-        {
-            base.LoadLocalProjectData();
-            SubscribeToProjectPropertyChangedEvents(LocalProjects);
-        }
-    }
-
-    protected override void LoadLocalContextData()
-    {
-        if (DataService.IsDataStateLoaded())
-        {
-            base.LoadLocalContextData();
-            SubscribeToContextPropertyChangedEvents(LocalContexts);
-        }
-    }
-
-    public override void Dispose()
-    {
-        // unsubscribe from event handlers
-        base.Dispose(); // for -= AppStateChanged; -= DataStateChanged;
-        UnsubscribeFromProjectPropertyChangedEvents(LocalProjects);
-        UnsubscribeFromContextPropertyChangedEvents(LocalContexts);
-    }
-
     private void ResetToAllItemsView()
     {
         if (IsProjectsSubMenu)

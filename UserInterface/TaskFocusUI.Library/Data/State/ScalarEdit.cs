@@ -51,5 +51,5 @@ namespace TaskFocusUI.Library.Data.State
         public long? LocalCreateId => Row.LocalCreateId;
     }
 
-    internal sealed record ClientWrite(long Revision, DateTimeOffset MadeAt, DateTimeOffset? Deleted, ScalarEdit[] Carried);
+    internal sealed record ClientWrite(long Revision, DateTimeOffset MadeAt, DateTimeOffset? Deleted, ScalarEdit[] Carried, PendingField[]? Fields = null);
 }

@@ -166,7 +166,7 @@ public sealed class ScalarEditTests
         f.AssertPending((field, "Freed"), (field, "Taken"));
         var revision = f.Revision;
         f.Save(first, "Taken");
-        f.Admit(retry);
+        f.Data.SaveCollectionRename(retry);
         Assert.Equal(revision, f.Revision);
         Assert.True(await f.Sync.TrySync());
 
@@ -189,20 +189,18 @@ public sealed class ScalarEditTests
         f.AssertPending((field, "Mine"));
 
         var repeated = f.Submit(row, "Mine");
-        row.OrderIndex = 1;
-        f.Copy(row);
+        f.Move(row, 1);
         Assert.True(await f.Sync.TrySync());
 
         Assert.Single(f.Api.Writes);
         Assert.Equal("Mine", f.StoredCollectionName(context));
         f.AssertPending();
-        f.Admit(repeated);
-        f.Copy(row);
+        f.Data.SaveCollectionRename(repeated);
 
         f.AssertPending();
-        Assert.Equal(revision, f.Revision);
+        Assert.Equal(revision + 1, f.Revision);
         Assert.Empty(f.State.GetChangedProjectData());
-        Assert.Equal(context ? 1 : 0, f.State.GetChangedContextData().Count);
+        Assert.Empty(f.State.GetChangedContextData());
     }
 
     [Theory]
@@ -308,6 +306,11 @@ internal sealed class EditFixture : IDisposable
         };
         return rows.Select(row => (row.Id, State.GetSession().RevisionOf(row)));
     }
+    internal Task<bool> FinalSave(Func<Task<bool>> choose, Task? deadline) =>
+        Sync.SaveBeforeLeavingAsync(choose, false, deadline);
+
+    internal Task<bool> ActiveSync => State.GetSession().ActiveSync!;
+
     internal async Task SignIn() => Assert.True(await Sync.TrySync());
     internal TaskDisplayModel Task() => Data.GetDataStateTasks()!.Single(t => t.Id == 1);
     internal ICollectionDisplayModel Collection(bool context, int id = 1) => context
@@ -330,26 +333,16 @@ internal sealed class EditFixture : IDisposable
         return edit;
     }
 
-    internal ScalarEdit? Submit(ICollectionDisplayModel row, string name)
-    {
-        var edit = Data.CaptureRename(row, name);
-        Data.ApplyRename(row, edit, name);
-        return edit;
-    }
+    internal ScalarEdit? Submit(ICollectionDisplayModel row, string name) => Data.CaptureRename(row, name);
 
     internal ScalarEdit? Save(ICollectionDisplayModel row, string name)
     {
         var edit = Submit(row, name);
-        Admit(edit);
-        Copy(row);
+        Data.SaveCollectionRename(edit);
         return edit;
     }
 
-    internal void Copy(ICollectionDisplayModel row)
-    {
-        if (row is ProjectDisplayModel project) Data.UpdateProjectData(project);
-        else Data.UpdateContextData((ContextDisplayModel)row);
-    }
+    internal void Move(ICollectionDisplayModel row, int position) => Data.SaveCollectionOrder([(row, position)]);
 
     internal void Admit(ScalarEdit? edit) => Data.AdmitEdit(edit);
 

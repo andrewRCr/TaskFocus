@@ -1,4 +1,5 @@
 ﻿@inherits _ComponentStateAwareBase
+@inject IDataService DataService
 
 @if (IsProjectsSubMenu)
 {
@@ -124,19 +125,8 @@ else
             {
                 ContainerCollectionParam.RemoveAt(oldIndex);
                 ContainerCollectionParam.Insert(newIndex, oldItem);
-                UpdateDataStateOrder(ContainerCollectionParam);
+                DataService.SaveCollectionOrder(ContainerCollectionParam.Select((row, i) => ((ICollectionDisplayModel)row, i)));
             }
-        }
-    }
-
-    private void UpdateDataStateOrder<T>(List<T> ContainerCollectionParam) where T : ICollectionDisplayModel
-    {
-        // a saved position can make the live list re-sort, so number the items in the order they were dropped
-        var items = ContainerCollectionParam.ToList();
-        for (int i = 0; i < items.Count; i++)
-        {
-            // will trigger a PropertyChanged -> UpdateProjectData/UpdateContextData call
-            if (items[i].OrderIndex != i) items[i].OrderIndex = i;
         }
     }
 

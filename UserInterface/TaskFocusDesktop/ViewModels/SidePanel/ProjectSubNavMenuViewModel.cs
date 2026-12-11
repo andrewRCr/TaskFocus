@@ -1,4 +1,5 @@
 ﻿using Caliburn.Micro;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
@@ -120,28 +121,15 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
             if (_dataService.IsDataStateLoaded())
             {
                 LocalProjects = new ObservableCollection<ProjectDisplayModel>(_dataService.GetDataStateProjects()!.OrderBy(x => x.OrderIndex).ToList());
-                SubscribeToProjectPropertyChangedEvents(LocalProjects);
 
                 ProjectCount = LocalProjects.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
         }
 
-        // saves updated project data to local data state on property change
-        protected override async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
+        internal void SaveOrder(IEnumerable<(ICollectionDisplayModel, int)> changes)
         {
-            if (!CanUseSession || (e.PropertyName == nameof(ProjectDisplayModel.OrderIndex) && !OwnsOrderingChange(sender, e.PropertyName))) return;
-            using var edit = _dataService.CaptureEdit(sender, e);
-            await VerifyAuthAndRedirectIfExpired();
-            if (!CanUseSession) return;
-
-            ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;
-
-            if (!_dataService.IsProjectCurrentlyBeingUpdated(senderProject))
-            {
-                _dataService.AdmitEdit(edit);
-                _dataService.UpdateProjectData(senderProject);
-            }
+            if (CanUseSession) _dataService.SaveCollectionOrder(changes);
         }
 
         protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
