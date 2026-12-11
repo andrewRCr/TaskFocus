@@ -4,7 +4,6 @@ using System.Dynamic;
 using System.Threading.Tasks;
 using System.Windows;
 using TaskFocusDesktop.ViewModels.Base;
-using TaskFocusDesktop.Views.Dialogs;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
@@ -41,6 +40,9 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 NotifyOfPropertyChange(() => NewTask);
             }
         }
+
+        public string? ProjectInput { get; set; }
+        public string? ContextInput { get; set; }
 
         private bool _userHasProjects;
         public bool UserHasProjects
@@ -90,7 +92,11 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
-            if (GetView() is NewTaskDialogView { CollectionNameError: { } error })
+            var error = CollectionNames.LengthError(ProjectInput, true)
+                ?? CollectionNames.LengthError(NewTask?.ProjectName, true)
+                ?? CollectionNames.LengthError(ContextInput, false)
+                ?? CollectionNames.LengthError(NewTask?.ContextName, false);
+            if (error != null)
             {
                 IsFeedbackError = true;
                 FeedbackMessage = error;

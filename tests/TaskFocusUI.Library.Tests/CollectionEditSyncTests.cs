@@ -114,6 +114,39 @@ public sealed class CollectionEditSyncTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CapturedCollectionTargetsCanSaveOrderAfterPullReplacesRows(bool context)
+    {
+        using var f = new EditFixture();
+        SeedSecond(f);
+        await f.SignIn();
+        var first = f.Collection(context);
+        var second = f.Collection(context, 2);
+        var firstTarget = f.Data.CaptureCollectionTarget(first);
+        var secondTarget = f.Data.CaptureCollectionTarget(second);
+
+        f.DispatchSyncManually();
+        f.Data.AddTask(new() { TaskName = "Task to sync during drag" });
+        var kind = context ? "context" : "project";
+        using var held = f.Api.Hold(kind, $"GetAll{kind}sForUser");
+        var sync = f.Sync.TrySync();
+        await held.Arrived;
+        held.Release();
+        Assert.True(await sync);
+        Assert.NotSame(first, f.Collection(context));
+        Assert.NotSame(second, f.Collection(context, 2));
+
+        var puts = Record(f);
+        f.Data.SaveCollectionOrder([(secondTarget()!, 0), (firstTarget()!, 1)]);
+        Assert.Equal(1, f.Collection(context).OrderIndex);
+        Assert.Equal(0, f.Collection(context, 2).OrderIndex);
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal(new[] { (1, first.Name, 1), (2, second.Name, 0) }, puts.OrderBy(put => put.Item1));
+        f.AssertPending();
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

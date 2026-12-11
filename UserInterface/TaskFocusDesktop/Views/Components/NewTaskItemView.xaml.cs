@@ -13,7 +13,6 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
-using TaskFocusDesktop.CustomControls;
 using TaskFocusUI.Library.Models;
 
 namespace TaskFocusDesktop.Views.Components
@@ -27,11 +26,6 @@ namespace TaskFocusDesktop.Views.Components
         {
             InitializeComponent();
         }
-
-        internal string? CollectionNameError => PickerError(projectComboBox) ?? PickerError(contextComboBox);
-
-        private static string? PickerError(ComboBox box) =>
-            (box.Template?.FindName("collectionComboBox", box) as CollectionPicker)?.NameError;
 
         private void CollectionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

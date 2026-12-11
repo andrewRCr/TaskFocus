@@ -7,7 +7,7 @@
     T="ProjectDisplayModel"
     Items="@ContainerProjectsParam"
     ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="() => OnItemPicked(_projectContainer)"
+    ItemPicked="() => OnItemPicked(_projectContainer, ContainerProjectsParam)"
     ItemDropped="OnProjectItemDropped"
     @ontouchcancel="() => _projectContainer.CancelTransaction()">
 
@@ -30,7 +30,7 @@ else
     T="ContextDisplayModel"
     Items="@ContainerContextsParam"
     ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="() => OnItemPicked(_contextContainer)"
+    ItemPicked="() => OnItemPicked(_contextContainer, ContainerContextsParam)"
     ItemDropped="OnContextItemDropped"
     @ontouchcancel="() => _contextContainer.CancelTransaction()">
 
@@ -65,16 +65,21 @@ else
     private MudDropContainer<ContextDisplayModel> _contextContainer = default!;
     private bool _refreshItems;
     private Action? _endDrag;
+    private Dictionary<ICollectionDisplayModel, Func<ICollectionDisplayModel?>>? _dragTargets;
 
     // MudBlazor ends every drag through TransactionEnded, except a touch the browser cancels (ontouchcancel above)
-    private void OnItemPicked<T>(MudDropContainer<T> container) where T : notnull
+    private void OnItemPicked<T>(MudDropContainer<T> container, List<T> rows) where T : ICollectionDisplayModel
     {
         if (!CanUseSession || !AppState.CanRefresh) return;
+
+        // a pull can replace the working rows while the drop zone still holds its original items
+        _dragTargets = rows.ToDictionary(row => (ICollectionDisplayModel)row, row => DataService.CaptureCollectionTarget(row));
 
         void EndDrag(object? sender, MudDragAndDropTransactionFinishedEventArgs<T>? e)
         {
             container.TransactionEnded -= EndDrag;
             _endDrag = null;
+            _dragTargets = null;
             if (SessionIsCurrent) SetCanRefresh(true);
             if (e?.Success == true && CanUseSession) AppState.RequestManualRefresh();
         }
@@ -118,16 +123,18 @@ else
         int oldIndex = ContainerCollectionParam.IndexOf(reorderedDropItem.Item!);
         var newIndex = reorderedDropItem.IndexInZone;
 
-        if (oldIndex > -1)
-        {
-            var oldItem = ContainerCollectionParam[oldIndex];
-            if (newIndex > -1 && newIndex != oldIndex)
-            {
-                ContainerCollectionParam.RemoveAt(oldIndex);
-                ContainerCollectionParam.Insert(newIndex, oldItem);
-                DataService.SaveCollectionOrder(ContainerCollectionParam.Select((row, i) => ((ICollectionDisplayModel)row, i)));
-            }
-        }
+        if (_dragTargets is not { } targets || oldIndex < 0 || newIndex < 0 ||
+            newIndex >= ContainerCollectionParam.Count || newIndex == oldIndex) return;
+
+        var oldItem = ContainerCollectionParam[oldIndex];
+        if (targets.GetValueOrDefault(oldItem)?.Invoke() == null) return;
+
+        ContainerCollectionParam.RemoveAt(oldIndex);
+        ContainerCollectionParam.Insert(newIndex, oldItem);
+        DataService.SaveCollectionOrder(ContainerCollectionParam
+            .Select(row => targets.GetValueOrDefault(row)?.Invoke())
+            .OfType<ICollectionDisplayModel>()
+            .Select((row, i) => (row, i)));
     }
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)

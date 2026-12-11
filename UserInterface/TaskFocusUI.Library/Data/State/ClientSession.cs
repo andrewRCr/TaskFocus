@@ -93,7 +93,6 @@ namespace TaskFocusUI.Library.Data.State
         {
             if (edit.Settled) return;
             edit.Settled = true;
-            edit.Change.SettleRename(valid);
             bool saved = edit.Row.SavedWhileWaiting.Remove(edit.Order);
             if (!valid) return;
 

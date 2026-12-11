@@ -200,8 +200,8 @@ namespace TaskFocusUI.Library.Tests
             Assert.True(await CreateSyncService().TrySync());
             Assert.Empty(_state.GetChangedProjectData());
             Assert.Empty(_data.GetDataStateProjects()!);
-            Assert.Single(_state.GetChangedContextData());
-            Assert.Equal("Home", PendingContextField(nameof(ContextDisplayModel.ContextName)));
+            var queued = Assert.Single(_state.GetChangedContextData());
+            Assert.Equal("Home", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
         }
 
         [Fact]
@@ -213,7 +213,7 @@ namespace TaskFocusUI.Library.Tests
             var sync = await SyncWithPendingContextPost(() => RenameContext("Errands", "Home"));
             var server = Assert.Single(_api.Contexts);
             var queued = Assert.Single(_state.GetChangedContextData());
-            Assert.Equal("Home", PendingContextField(nameof(ContextDisplayModel.ContextName)));
+            Assert.Equal("Home", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
             Assert.Equal(server.Id, queued.Id);
             Assert.Equal(server.ServerLastUpdated, queued.ServerLastUpdated);
             Assert.Null(queued.TempLocalId);
@@ -240,7 +240,7 @@ namespace TaskFocusUI.Library.Tests
             var sync = await SyncWithPendingContextPost(() => RenameContext("Errands", "Home"), "Office");
             var queued = Assert.Single(_state.GetChangedContextData());
             Assert.Equal(_api.Contexts[0].Id, queued.Id);
-            Assert.Equal("Home", PendingContextField(nameof(ContextDisplayModel.ContextName)));
+            Assert.Equal("Home", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
             Assert.Equal("Errands", _api.Contexts[0].ContextName);
             AssertContextSyncCounts(2, 0, 0);
 
@@ -259,9 +259,12 @@ namespace TaskFocusUI.Library.Tests
 
             var sync = await SyncWithPendingContextPost(
                 () => _data.DeleteContext(_data.GetDataStateContexts()!.Single(x => x.ContextName == "Errands")), "Office");
-            var queued = Assert.Single(_state.GetChangedContextData(), item => item.Deleted.HasValue);
-            Assert.Equal(_api.Contexts[0].Id, queued.Id);
-            Assert.NotNull(queued.Deleted);
+            var deleted = _api.Contexts.Single(context => context.ContextName == "Errands");
+            var neighbour = _api.Contexts.Single(context => context.ContextName == "Office");
+            var queue = _state.GetChangedContextData();
+            Assert.Equal(new[] { (deleted.Id, true), (neighbour.Id, false) },
+                queue.OrderBy(row => row.Id).Select(row => (row.Id, row.Deleted.HasValue)));
+            Assert.Equal(0, PendingContextField(queue.Single(row => row.Id == neighbour.Id), nameof(ContextDisplayModel.OrderIndex)));
             Assert.Equal("Office", Assert.Single(_state.GetContexts()!).ContextName);
             Assert.Equal("Office", Assert.Single(_data.GetDataStateContexts()!).ContextName);
             AssertContextSyncCounts(2, 0, 0);
@@ -336,8 +339,8 @@ namespace TaskFocusUI.Library.Tests
             {
                 _data.AddContext(new ContextModel { ContextName = "Errands" });
                 sync = await SyncWithPendingContextPost(ReorderAndRenameRemotely);
-                Assert.Single(_state.GetChangedContextData());
-                Assert.Equal(5, PendingContextField(nameof(ContextDisplayModel.OrderIndex)));
+                var queued = Assert.Single(_state.GetChangedContextData());
+                Assert.Equal(5, PendingContextField(queued, nameof(ContextDisplayModel.OrderIndex)));
                 Assert.Equal(0, _api.ContextUpdates);
                 Assert.Equal("Other device", Assert.Single(_api.Contexts).ContextName);
                 AssertContextSyncCounts(1, 1, 0);
@@ -491,8 +494,8 @@ namespace TaskFocusUI.Library.Tests
 
             var sync = CreateSyncService();
             Assert.True(await sync.TrySync());
-            Assert.Single(_state.GetChangedContextData());
-            Assert.Equal("Work", PendingContextField(nameof(ContextDisplayModel.ContextName)));
+            var queued = Assert.Single(_state.GetChangedContextData());
+            Assert.Equal("Work", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
 
             Assert.True(await sync.TrySync());
             Assert.Equal(["Notes", "Work"], _api.Contexts.Select(context => context.ContextName));
@@ -620,8 +623,10 @@ namespace TaskFocusUI.Library.Tests
 
         private void AssertSingleContextInsert() => AssertContextSyncCounts(1, 0, 0);
 
-        private object? PendingContextField(string field) => Assert.Single(_state.GetSession().PendingFields,
-            record => record.Row.Kind == typeof(ContextDisplayModel) && record.Field == field).Value;
+        private object? PendingContextField(ContextDisplayModel queued, string field) =>
+            Assert.Single(_state.GetSession().PendingFields,
+                record => record.Row.Kind == typeof(ContextDisplayModel) && record.Field == field &&
+                    Equals(record.Row.Identity, (object?)queued.Id ?? queued)).Value;
 
         private void AssertContextSyncCounts(int inserted, int updated, int deleted)
         {

@@ -288,6 +288,7 @@
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
                             <customControls:CollectionPicker x:Name="collectionComboBox" IsProject="True"
+                                      Text="{Binding ProjectInput, Mode=OneWayToSource, UpdateSourceTrigger=PropertyChanged}"
                                       materialDesign:TextFieldAssist.HasClearButton="False"                                       
                                       Margin="5 5 15 5" 
                                       Style="{StaticResource collectionTextInputStyle}"
@@ -354,7 +355,7 @@
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
                             <customControls:CollectionPicker x:Name="collectionComboBox"
-                                      Text="{TemplateBinding Text}" 
+                                      Text="{Binding ContextInput, Mode=OneWayToSource, UpdateSourceTrigger=PropertyChanged}"
                                       materialDesign:TextFieldAssist.HasClearButton="False"
                                       Margin="5 5 15 5" 
                                       Style="{StaticResource collectionTextInputStyle}"

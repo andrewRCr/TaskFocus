@@ -27,8 +27,17 @@ public class CollectionPicker : ComboBox
 
     private void OnPasting(object sender, DataObjectPastingEventArgs e)
     {
-        if (e.OriginalSource is TextBox box && e.DataObject.GetData(DataFormats.UnicodeText) is string text &&
-            RejectInsertion(box, text)) e.CancelCommand();
+        if (e.OriginalSource is not TextBox box || e.DataObject.GetData(DataFormats.UnicodeText) is not string text) return;
+        if (RejectInsertion(box, text))
+        {
+            e.CancelCommand();
+        }
+        else if (box.SelectionLength == box.Text.Length && text.Length > CollectionNames.Limit(IsProject))
+        {
+            // the editable combo box matches the pasted text against the displayed name
+            e.DataObject = new DataObject(DataFormats.UnicodeText, text.Trim());
+            e.FormatToApply = DataFormats.UnicodeText;
+        }
     }
 
     private bool RejectInsertion(TextBox box, string text)

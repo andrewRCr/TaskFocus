@@ -31,7 +31,7 @@ namespace TaskFocusUI.Library.Data.Services
 
         public ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification)
         {
-            if (notification is not ScalarChange change || (!change.IsEdit && !change.ExplicitSave)) return null;
+            if (notification is not ScalarChange change || !change.IsEdit) return null;
             var session = Session;
             lock (session.Gate)
                 return CaptureEdit(session, working, change);

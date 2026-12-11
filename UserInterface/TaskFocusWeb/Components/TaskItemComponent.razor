@@ -408,8 +408,8 @@ Style="background-color: #27272f">
     {
         IEnumerable<string> items = itemCollection;
 
-        // if text is null or empty, show complete list
-        if (string.IsNullOrEmpty(value)) { return Task.FromResult(items); }
+        value = value?.Trim() ?? string.Empty;
+        if (value.Length == 0) { return Task.FromResult(items); }
 
         var result = items
             .Where(item => item.Contains(value, StringComparison.InvariantCultureIgnoreCase))

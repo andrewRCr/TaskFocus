@@ -25,10 +25,7 @@ namespace TaskFocusUI.Library.Data.State
             lock (Session.Gate)
             {
                 if (Callbacks > 0 && --Callbacks == 0)
-                {
                     Row.SavedWhileWaiting.Remove(Order);
-                    if (!Settled) Change.SettleRename(false);
-                }
             }
         }
     }
