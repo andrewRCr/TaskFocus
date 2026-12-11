@@ -21,18 +21,13 @@ namespace TaskFocusUI.Library.Data.Services
 
         private void ProcessLocalContextUpdate(ClientSession session, ContextDisplayModel workingContext, bool nameChanged = false)
         {
-            if (nameChanged)
+            if (nameChanged && FindRow(_dataState.GetContexts(), workingContext) is { } previous)
             {
-                // handle context's tasks - update assigned context name
-                List<TaskDisplayModel> contextTasks;
-                if (workingContext.Id != null)
+                // keep the previous name saved until task edits are queued so a rename keeps their positions
+                foreach (var task in ContextTasks(previous.Id, previous.ContextName))
                 {
-                    contextTasks = _dataState.GetWorkingTasks()!.Where(x => x.ContextId == workingContext.Id).ToList();
-                    foreach (TaskDisplayModel task in contextTasks)
-                    {
-                        task.ContextName = workingContext.ContextName;
-                        UpdateTaskData(task);
-                    }
+                    task.ContextName = workingContext.ContextName;
+                    UpdateTaskData(task);
                 }
             }
 
@@ -53,6 +48,9 @@ namespace TaskFocusUI.Library.Data.Services
                 if (queued != null) session.Restamp(queued);
             }
         }
+
+        private List<TaskDisplayModel> ContextTasks(int? id, string name) =>
+            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ContextId, task.ContextName, id, name)).ToList();
 
         // updates local "working" copy of context data, for use after sync
         private void UpdateWorkingContextsFromDataState()
@@ -166,8 +164,7 @@ namespace TaskFocusUI.Library.Data.Services
             // that will be caught and processed in the next step when UpdateTaskData is called
 
             // handle context's tasks - remove assigned context
-            List<TaskDisplayModel> contextTasks = _dataState.GetWorkingTasks()!.Where(x => x.ContextId == context.Id).ToList();
-            foreach (TaskDisplayModel task in contextTasks)
+            foreach (var task in ContextTasks(context.Id, context.ContextName))
             {
                 task.ContextName = null;
                 UpdateTaskData(task);

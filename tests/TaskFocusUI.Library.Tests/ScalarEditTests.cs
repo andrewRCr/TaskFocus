@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Net.Http.Headers;
+using System.Reflection;
 using TaskFocusUI.Library.Data.Services;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Models;
@@ -292,6 +293,10 @@ internal sealed class EditFixture : IDisposable
         set => Wire.APIClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", value);
     }
     internal SessionApi.Account Account => _fixture.Account;
+    internal void DispatchSyncManually() =>
+        typeof(DataService).GetField(nameof(DataService.SyncRequestHandler), BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(Data, null);
+
     internal IEnumerable<(int? Id, long Revision)> QueuedWrites(ESyncableDataType type)
     {
         IEnumerable<ISyncableData> rows = type switch

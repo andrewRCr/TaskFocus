@@ -710,10 +710,12 @@ namespace TaskFocusDesktop.ViewModels
         // RequestShowDialogEvent handler
         public async Task HandleAsync(RequestShowDialogEvent message, CancellationToken cancellationToken)
         {
-            await ShowDialog(message.RequestedDialogView);
+            await ShowDialog(message.RequestedDialogView, message.CollectionTarget);
         }
 
-        public async Task ShowDialog(ViewCatalog.DialogView requestedDialogView)
+        public Task ShowDialog(ViewCatalog.DialogView requestedDialogView) => ShowDialog(requestedDialogView, null);
+
+        private async Task ShowDialog(ViewCatalog.DialogView requestedDialogView, CollectionDialogTarget? collectionTarget)
         {
             if (_transition != null || !IsUserLoggedIn ||
                 DialogHost.IsDialogOpen(_dialogIdentifier)) return;
@@ -757,36 +759,15 @@ namespace TaskFocusDesktop.ViewModels
                         _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, focusedProject?.ProjectName, focusedContext?.ContextName);
                     break;
 
-                case ViewCatalog.DialogView.RenameProjectDialog:
-                    if (focusedProject?.Id is int projectId)
-                    {
-                        extendedDialogVM = new RenameCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService, 
-                            _dataHelper, true, projectId, focusedProject.ProjectName);
-                    }
-                    break;
-
-                case ViewCatalog.DialogView.RenameContextDialog:
-                    if (focusedContext?.Id is int contextId)
-                    {
-                        extendedDialogVM = new RenameCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService, 
-                            _dataHelper, false, contextId, focusedContext.ContextName);
-                    }
-                    break;
-
-                case ViewCatalog.DialogView.DeleteProjectDialog:
-                    if (focusedProject?.Id is int deletedProjectId)
-                    {
-                        extendedDialogVM = new DeleteCollectionDialogViewModel( _events, _appState, dummyWindow, _dataState, _dataService, 
-                            _dataHelper, true, deletedProjectId, focusedProject.ProjectName);
-                    }
-                    break;
-
-                case ViewCatalog.DialogView.DeleteContextDialog:
-                    if (focusedContext?.Id is int deletedContextId)
-                    {
-                        extendedDialogVM = new DeleteCollectionDialogViewModel( _events, _appState, dummyWindow, _dataState, _dataService, 
-                            _dataHelper, false, deletedContextId, focusedContext.ContextName);
-                    }
+                case ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog or
+                     ViewCatalog.DialogView.RenameContextDialog or ViewCatalog.DialogView.DeleteContextDialog
+                    when collectionTarget != null:
+                    bool isProject = requestedDialogView is ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog;
+                    extendedDialogVM = requestedDialogView is ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.RenameContextDialog
+                        ? new RenameCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
+                            _dataHelper, isProject, collectionTarget.Resolve, collectionTarget.Name)
+                        : new DeleteCollectionDialogViewModel(_events, _appState, dummyWindow, _dataState, _dataService,
+                            _dataHelper, isProject, collectionTarget.Resolve, collectionTarget.Name);
                     break;
 
                 case ViewCatalog.DialogView.UpdateEmailDialog:
@@ -808,19 +789,21 @@ namespace TaskFocusDesktop.ViewModels
             _ownedDialog = owned;
             try
             {
-                if (dialogVM != null) await DialogHost.Show(dialogVM, _dialogIdentifier);
-                else
-                {
-                    UIElement uiElement = ViewLocator.LocateForModel(owned, null, null);
-                    ViewModelBinder.Bind(owned, uiElement, null);
-                    await DialogHost.Show(uiElement, _dialogIdentifier);
-                }
+                await PresentDialog(owned, bindView: dialogVM == null);
             }
             finally
             {
                 owned.Dismiss();
                 if (ReferenceEquals(_ownedDialog, owned)) _ownedDialog = null;
             }
+        }
+
+        internal virtual Task PresentDialog(DialogViewModelBase dialog, bool bindView)
+        {
+            if (!bindView) return DialogHost.Show(dialog, _dialogIdentifier);
+            UIElement view = ViewLocator.LocateForModel(dialog, null, null);
+            ViewModelBinder.Bind(dialog, view, null);
+            return DialogHost.Show(view, _dialogIdentifier);
         }
 
         // FocusedProjectChangedEvent handler

@@ -188,7 +188,9 @@ internal sealed class DragFixture : IDisposable
     }
 
     private sealed class DeletionDialog(EventAggregator events, AppState app, EditFixture edits, bool project, int id)
-        : DeleteCollectionDialogViewModel(events, app, null!, edits.State, edits.Data, edits.Helper, project, id, "")
+        : DeleteCollectionDialogViewModel(events, app, null!, edits.State, edits.Data, edits.Helper, project,
+            () => project ? edits.Data.GetDataStateProjects()?.Find(row => row.Id == id)
+                          : edits.Data.GetDataStateContexts()?.Find(row => row.Id == id), "")
     {
         internal Task Submit() => ProcessSubmitAction();
     }

@@ -15,6 +15,7 @@ namespace TaskFocusUI.Library.Data.Services.Access
         void InvokeSyncRequest(string sourceName);
         CancellationToken SessionToken { get; }
         bool CanEdit { get; }
+        Func<ICollectionDisplayModel?> CaptureCollectionTarget(ICollectionDisplayModel working);
         ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification);
         ScalarEdit? CaptureRename(ICollectionDisplayModel working, string name);
         void ApplyRename(ICollectionDisplayModel working, ScalarEdit? attempt, string currentName);

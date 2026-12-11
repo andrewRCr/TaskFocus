@@ -37,13 +37,14 @@ if [ -z "$dotnet" ]; then
   echo "check.sh: no dotnet found; install the .NET 10 SDK" >&2
   exit 127
 fi
+
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 sdk=$("$dotnet" --version 2>/dev/null || true)
 case "$sdk" in
   10.*) ;;
   *) echo "check.sh: needs the .NET 10 SDK; $dotnet reports '${sdk:-no compatible SDK}'" >&2; exit 127 ;;
 esac
 
-export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 
 # one Playwright release everywhere, so every runner drives the same Chromium build

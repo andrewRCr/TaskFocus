@@ -3,6 +3,9 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Data;
 using TaskFocusDesktop.Commands;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.Utilities;
@@ -30,6 +33,8 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         public RelayCommand RequestAddNewProjectDialogCommand => new RelayCommand(async execute => await RequestAddNewProjectDialog());
         public RelayCommand RequestDeleteSelectedProjectDialogCommand => new RelayCommand(async execute => await RequestDeleteSelectedProjectDialog());
         public RelayCommand RequestRenameSelectedProjectDialogCommand => new RelayCommand(async execute => await RequestRenameSelectedProjectDialog());
+
+        private CollectionDialogTarget? _menuTarget;
 
         private int _projectCount;
         public int ProjectCount
@@ -69,18 +74,42 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task RequestRenameSelectedProjectDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameProjectDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.RenameProjectDialog, _menuTarget);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
         }
 
         private async Task RequestDeleteSelectedProjectDialog()
         {
-            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteProjectDialog);
+            var requestShowDialogEvent = new RequestShowDialogEvent(ViewCatalog.DialogView.DeleteProjectDialog, _menuTarget);
             await _events.PublishOnUIThreadAsync(requestShowDialogEvent);
+        }
+
+        protected override void OnViewLoaded(object view)
+        {
+            base.OnViewLoaded(view);
+            if (view is FrameworkElement element && element.TryFindResource("collectionEditContextMenu") is ContextMenu menu)
+            {
+                menu.Opened -= CaptureMenuTarget;
+                menu.Opened += CaptureMenuTarget;
+                // the clicked container can leave the tree while the menu is still open
+                foreach (var item in menu.Items.OfType<MenuItem>())
+                {
+                    if (BindingOperations.GetBinding(item, MenuItem.CommandProperty)?.Path is { } path)
+                        item.SetBinding(MenuItem.CommandProperty, new Binding { Path = path, Source = element });
+                }
+            }
+        }
+
+        private void CaptureMenuTarget(object sender, RoutedEventArgs e)
+        {
+            _menuTarget = ((ContextMenu)sender).PlacementTarget is ListBoxItem { DataContext: ProjectDisplayModel row }
+                ? new CollectionDialogTarget(row.ProjectName, _dataService.CaptureCollectionTarget(row))
+                : null;
         }
 
         internal void ClearSelection()
         {
+            _menuTarget = null;
             SelectedProject = null;
             LocalProjects = null;
             ProjectCount = 0;

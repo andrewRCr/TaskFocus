@@ -1,17 +1,19 @@
 ﻿using Caliburn.Micro;
 using MaterialDesignThemes.Wpf;
+using System;
 using System.Threading.Tasks;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
+using TaskFocusUI.Library.Models;
 
 namespace TaskFocusDesktop.ViewModels.Dialogs
 {
     public class RenameCollectionDialogViewModel : DialogViewModelBase
     {
         private bool _isProjectCollection; 
-        private int _focusedCollectionId;
+        private readonly Func<ICollectionDisplayModel?> _resolveCollection;
 
         public RenameCollectionDialogViewModel(IEventAggregator events,
                                                IAppState appState,
@@ -20,11 +22,11 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                                                IDataService dataService,
                                                IDataHelper dataHelper,
                                                bool isProjectCollection,
-                                               int focusedCollectionId,
+                                               Func<ICollectionDisplayModel?> resolveCollection,
                                                string? focusedCollectionName) : base(events, appState, window, dataState, dataService, dataHelper)
         {
             _isProjectCollection = isProjectCollection;
-            _focusedCollectionId = focusedCollectionId;
+            _resolveCollection = resolveCollection;
             if (focusedCollectionName != null) { UpdatedCollectionName = focusedCollectionName; }
             HeaderText = _isProjectCollection ? "RENAME PROJECT" : "RENAME CONTEXT";
             HeaderIconKind = _isProjectCollection ? PackIconKind.ClipboardText : PackIconKind.Animation;
@@ -51,7 +53,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
         {
             if (_isProjectCollection)
             {
-                SelectedProject = _dataService.GetDataStateProjects()?.Find(x => x.Id == _focusedCollectionId);
+                SelectedProject = _resolveCollection() as ProjectDisplayModel;
                 if (SelectedProject == null)
                 {
                     IsFeedbackError = true;
@@ -87,7 +89,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
             }
             else
             {
-                SelectedContext = _dataService.GetDataStateContexts()?.Find(x => x.Id == _focusedCollectionId);
+                SelectedContext = _resolveCollection() as ContextDisplayModel;
                 if (SelectedContext == null)
                 {
                     IsFeedbackError = true;

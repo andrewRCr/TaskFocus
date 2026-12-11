@@ -19,18 +19,13 @@ namespace TaskFocusUI.Library.Data.Services
 
         private void ProcessLocalProjectUpdate(ClientSession session, ProjectDisplayModel workingProject, bool nameChanged = false)
         {
-            if (nameChanged)
+            if (nameChanged && FindRow(_dataState.GetProjects(), workingProject) is { } previous)
             {
-                // handle project's tasks - update assigned project name
-                List<TaskDisplayModel> projectTasks;
-                if (workingProject.Id != null)
+                // keep the previous name saved until task edits are queued so a rename keeps their positions
+                foreach (var task in ProjectTasks(previous.Id, previous.ProjectName))
                 {
-                    projectTasks = _dataState.GetWorkingTasks()!.Where(x => x.ProjectId == workingProject.Id).ToList();
-                    foreach (TaskDisplayModel task in projectTasks)
-                    {
-                        task.ProjectName = workingProject.ProjectName;
-                        UpdateTaskData(task);
-                    }
+                    task.ProjectName = workingProject.ProjectName;
+                    UpdateTaskData(task);
                 }
             }
 
@@ -51,6 +46,9 @@ namespace TaskFocusUI.Library.Data.Services
                 if (queued != null) session.Restamp(queued);
             }
         }
+
+        private List<TaskDisplayModel> ProjectTasks(int? id, string name) =>
+            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ProjectId, task.ProjectName, id, name)).ToList();
 
         // updates local "working" copy of project data, for use after sync
         private void UpdateWorkingProjectsFromDataState()
@@ -165,8 +163,7 @@ namespace TaskFocusUI.Library.Data.Services
             // that will be caught and processed in the next step when UpdateTaskData is called
 
             // handle project's tasks - remove assigned project
-            List<TaskDisplayModel> projectTasks = _dataState.GetWorkingTasks()!.Where(x => x.ProjectId == project.Id).ToList();
-            foreach (TaskDisplayModel task in projectTasks)
+            foreach (var task in ProjectTasks(project.Id, project.ProjectName))
             {
                 task.ProjectName = null;
                 UpdateTaskData(task);
