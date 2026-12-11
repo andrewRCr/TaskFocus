@@ -14,6 +14,7 @@ internal static class WpfThread
 {
     private static readonly Lazy<Task<Dispatcher>> Ready = new(Start);
     private static TimeoutException? _dispatcherTimeout;
+    internal static DialogHost ShellHost { get; private set; } = null!;
 
     internal static async Task Run(Func<Task> test)
     {
@@ -58,11 +59,10 @@ internal static class WpfThread
                 resources["ForegroundHighlightSecondaryBrush"] = Brushes.Blue;
                 resources["BackgroundLightestGreyBrush"] = Brushes.LightGray;
                 // register the host that the delete view model looks up after submitting
-                var dialogHost = new DialogHost { Identifier = "ShellDialogHost" };
-                dialogHost.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                ShellHost = new DialogHost { Identifier = "ShellDialogHost" };
+                ShellHost.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 ready.SetResult(dispatcher);
                 Dispatcher.Run();
-                GC.KeepAlive(dialogHost);
             }
             catch (Exception error)
             {

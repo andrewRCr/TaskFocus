@@ -268,13 +268,7 @@ namespace TaskFocusDesktop.Views.SidePanel
             if (vm == null || previousOrder == null || rows == null || vm.LocalProjects != rows ||
                 !previousOrder.Contains(insertedProjectItem) || rows.SequenceEqual(previousOrder)) return;
 
-            // a save can rebuild the list before the next row is numbered
-            var changes = rows.Select((item, index) => (item, index))
-                .Where(change => change.item.OrderIndex != change.index).ToArray();
-            foreach (var (item, index) in changes)
-            {
-                vm.SetOrderingIndex(item, nameof(ProjectDisplayModel.OrderIndex), () => item.OrderIndex = index);
-            }
+            vm.SaveOrder(rows.Select((item, index) => ((ICollectionDisplayModel)item, index)));
         }
 
         public void PreviewInsertProjectItem(ProjectDisplayModel insertedProjectItem, ProjectDisplayModel targetProjectItem)

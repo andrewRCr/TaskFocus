@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
@@ -11,42 +10,6 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
-        private int _projectUpdateEntered = 0;
-        private ProjectDisplayModel? _projectBeingUpdated;
-
-        // helper methods
-        // ====================
-
-        private void ProcessLocalProjectUpdate(ClientSession session, ProjectDisplayModel workingProject, bool nameChanged = false)
-        {
-            if (nameChanged && FindRow(_dataState.GetProjects(), workingProject) is { } previous)
-            {
-                // keep the previous name saved until task edits are queued so a rename keeps their positions
-                foreach (var task in ProjectTasks(previous.Id, previous.ProjectName))
-                {
-                    task.ProjectName = workingProject.ProjectName;
-                    UpdateTaskData(task);
-                }
-            }
-
-            lock (session.Gate)
-            {
-                if (session != Session || session.Leaving) return;
-                workingProject.ClientLastUpdated = DateTimeOffset.Now;
-                if (FindRow(_dataState.GetProjects(), workingProject) is { } saved)
-                {
-                    session.ClearWinnerName(saved);
-                    saved.ValueAssign(workingProject);
-                }
-
-                var queue = _dataState.GetChangedProjectData();
-                var queued = FindRow(queue, workingProject);
-                if (queued != null) queued.ValueAssign(workingProject);
-                else if (workingProject.Id.HasValue) queue.Add(queued = workingProject.Clone());
-                if (queued != null) session.Restamp(queued);
-            }
-        }
-
         private List<TaskDisplayModel> ProjectTasks(int? id, string name) =>
             _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ProjectId, task.ProjectName, id, name)).ToList();
 
@@ -58,20 +21,6 @@ namespace TaskFocusUI.Library.Data.Services
         }
 
         // ensure one update call at a time
-        public bool IsProjectCurrentlyBeingUpdated(ProjectDisplayModel project)
-        {
-            if (_projectBeingUpdated != null)
-            {
-                if (project.Id == null && project.TempLocalId != null)
-                {
-                    return _projectBeingUpdated.TempLocalId == project.TempLocalId;
-                }
-                else { return _projectBeingUpdated.Id == project.Id; }
-            }
-
-            return false;
-        }
-
         // data state CRUD operations
         // ====================
 
@@ -87,7 +36,8 @@ namespace TaskFocusUI.Library.Data.Services
             projectList.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
 
             var displayProjectList = _mapper.Map<List<ProjectDisplayModel>>(projectList);
-            _dataState.SetProjects(displayProjectList);
+            lock (session.Gate)
+                ReplaceCollections(session, displayProjectList, _dataState.GetChangedProjectData(), row => row.Clone(), rows => _dataState.SetProjects(rows));
             UpdateWorkingProjectsFromDataState();
 
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
@@ -112,7 +62,7 @@ namespace TaskFocusUI.Library.Data.Services
         {
             var session = Session;
             if (session.Leaving) return null;
-            if (string.IsNullOrWhiteSpace(newProject.ProjectName)) { return null; }
+            if (CollectionNames.IsInvalid(newProject.ProjectName, true)) { return null; }
 
             if (!_dataHelper.IsNewProjectNameUnique(newProject.ProjectName))
             {
@@ -120,6 +70,7 @@ namespace TaskFocusUI.Library.Data.Services
                 return null;
             }
 
+            newProject.ProjectName = CollectionNames.ForCreate(newProject.ProjectName, true);
             // map to display model
             ProjectDisplayModel newDisplayProject = _mapper.Map<ProjectDisplayModel>(newProject);
             // determine OrderIndex for project
@@ -157,12 +108,6 @@ namespace TaskFocusUI.Library.Data.Services
             // map from ProjectDisplayModel to ProjectModel
             ProjectModel project = _mapper.Map<ProjectModel>(workingProject);
 
-            // ensure other projects have updated OrderIndex values
-            this.ShiftCollectionOrderIndices(workingProject, _dataState.GetWorkingProjects()!.ToList());
-            // ^ this updates those tasks' orderIndex value, but doesn't flag for sync / do additional processing
-            // that will be caught and processed in the next step when UpdateTaskData is called
-
-            // handle project's tasks - remove assigned project
             foreach (var task in ProjectTasks(project.Id, project.ProjectName))
             {
                 task.ProjectName = null;
@@ -201,53 +146,20 @@ namespace TaskFocusUI.Library.Data.Services
 
                     var queuedProject = _dataState.GetChangedProjectData().Find(x => x.Id == dataStateProject.Id);
                     if (queuedProject == null) _dataState.GetChangedProjectData().Add(queuedProject = dataStateProject.Clone());
-                    else queuedProject.ValueAssign(dataStateProject);
+                    else queuedProject.Deleted = dataStateProject.Deleted;
                     session.Restamp(queuedProject);
 
                     // local delete
                     if (dataStateProject != null) _dataState.GetProjects()!.Remove(dataStateProject);
                     _dataState.GetWorkingProjects()!.Remove(workingProject);
                 }
+                foreach (var row in _dataState.GetWorkingProjects()!.Where(row => row.OrderIndex > workingProject.OrderIndex))
+                    RecordCollectionPosition(session, row, row.OrderIndex!.Value - 1);
             }
 
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
         }
 
-        // validates request, performs additional processing, flags for sync, refreshes UI
-        public void UpdateProjectData(ProjectDisplayModel workingProject)
-        {
-            var session = Session;
-            if (session.Leaving) return;
-            var compareResult = _dataHelper.HasProjectDataChanged(workingProject);
-
-            if (compareResult.HasChanged)
-            {
-                if (!_dataHelper.IsUpdatedProjectNameUnique(workingProject))
-                {
-                    LogError("Unable to update project: project names must be unique.");
-                    return;
-                }
-
-                if (!IsProjectCurrentlyBeingUpdated(workingProject))
-                {
-                    // unlock
-                    Interlocked.Exchange(ref _projectUpdateEntered, 0);
-                    _projectBeingUpdated = null;                 
-                }
-
-                // lock, to prevent other property changes during processing from triggering new Update calls
-                if (Interlocked.Increment(ref _projectUpdateEntered) != 1) { return; }
-                _projectBeingUpdated = workingProject;
-
-                ProcessLocalProjectUpdate(session, workingProject, compareResult.CollectionNameChanged);
-
-                // unlock
-                Interlocked.Exchange(ref _projectUpdateEntered, 0);
-                _projectBeingUpdated = null;
-                // trigger UI update
-                _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
-            }
-        }
     }
 }

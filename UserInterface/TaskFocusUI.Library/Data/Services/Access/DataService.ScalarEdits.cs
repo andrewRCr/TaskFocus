@@ -31,7 +31,7 @@ namespace TaskFocusUI.Library.Data.Services
 
         public ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification)
         {
-            if (notification is not ScalarChange change || (!change.IsEdit && !change.ExplicitSave)) return null;
+            if (notification is not ScalarChange change || !change.IsEdit) return null;
             var session = Session;
             lock (session.Gate)
                 return CaptureEdit(session, working, change);
@@ -50,36 +50,111 @@ namespace TaskFocusUI.Library.Data.Services
         {
             var session = Session;
             lock (session.Gate)
-            {
-                var saved = working switch
-                {
-                    ProjectDisplayModel project => FindRow(_dataState.GetProjects(), project),
-                    ContextDisplayModel context => (ICollectionDisplayModel?)FindRow(_dataState.GetContexts(), context),
-                    _ => null
-                };
-                if (saved == null) return null;
-                var change = working is ProjectDisplayModel projectRow
-                    ? new ScalarChange(nameof(projectRow.ProjectName), projectRow.ProjectName, name, true,
-                        session.SavedName(saved, ((ProjectDisplayModel)saved).ProjectName))
-                    : new ScalarChange(nameof(ContextDisplayModel.ContextName), ((ContextDisplayModel)working).ContextName,
-                        name, true, session.SavedName(saved, ((ContextDisplayModel)saved).ContextName));
-                return CaptureEdit(session, working, change);
-            }
+                return CaptureEdit(session, working, new ScalarChange(
+                    working is ProjectDisplayModel ? nameof(ProjectDisplayModel.ProjectName) : nameof(ContextDisplayModel.ContextName),
+                    null, name.Trim()));
         }
 
-        public void ApplyRename(ICollectionDisplayModel working, ScalarEdit? attempt, string currentName)
+        public string? SaveCollectionRename(ScalarEdit? attempt)
         {
-            var session = Session;
-            ScalarChange? change;
+            if (attempt == null) return "This collection is no longer available.";
+            var session = attempt.Session;
+            var project = attempt.Row.Kind == typeof(ProjectDisplayModel);
+            var kind = project ? "project" : "context";
+            var name = (string)attempt.Change.Value!;
+            if (name.Length == 0) return $"Enter a {kind} name.";
+            if (CollectionNames.LengthError(name, project) is { } error) return error;
+
+            ICollectionDisplayModel row;
             lock (session.Gate)
             {
-                if (session.Leaving || session != Session) return;
-                change = attempt?.Session == session && !attempt.Row.Ended && attempt.Row.Kind == working.GetType() &&
-                    Equals(attempt.Row.Identity, EditIdentity(working)) ? attempt.Change : null;
+                if (session != Session || session.Leaving || attempt.Row.Ended ||
+                    FindWorkingRow(attempt.Row) is not ICollectionDisplayModel current)
+                    return $"This {kind} is no longer available.";
+                row = current;
+                if (attempt.Row.AcceptedOrders.GetValueOrDefault(attempt.Change.PropertyName!) >= attempt.Order) return null;
+                if (!IsCollectionNameUnique(row, name)) return $"That {kind} name is already in use.";
+                if (row.Name == name)
+                {
+                    attempt.Row.AcceptedOrders[attempt.Change.PropertyName!] = attempt.Order;
+                    return null;
+                }
             }
 
-            if (working is ProjectDisplayModel project) project.ApplyName(currentName, change);
-            else if (working is ContextDisplayModel context) context.ApplyName(currentName, change);
+            // task updates resolve the previous name and retain their assigned positions
+            if (row is ProjectDisplayModel p)
+                foreach (var task in ProjectTasks(p.Id, p.ProjectName)) { task.ProjectName = name; UpdateTaskData(task); }
+            if (row is ContextDisplayModel c)
+                foreach (var task in ContextTasks(c.Id, c.ContextName)) { task.ContextName = name; UpdateTaskData(task); }
+
+            lock (session.Gate)
+            {
+                if (session != Session || session.Leaving || attempt.Row.Ended) return null;
+                session.Admit(attempt, true);
+                if (attempt.Row.Fields.GetValueOrDefault(attempt.Change.PropertyName!)?.Mutation == attempt.Order &&
+                    FindWorkingRow(attempt.Row) is ICollectionDisplayModel current)
+                    RecordCollectionEdit(session, current);
+            }
+            _dataState.InvokeDataStateChanged(project ? nameof(EDataRefreshType.Projects) : nameof(EDataRefreshType.Contexts));
+            return null;
+        }
+
+        public void SaveCollectionOrder(IEnumerable<(ICollectionDisplayModel Row, int Position)> changes)
+        {
+            var session = Session;
+            ICollectionDisplayModel? last = null;
+            lock (session.Gate)
+            {
+                if (session != Session || session.Leaving) return;
+                foreach (var (row, position) in changes)
+                    if (RecordCollectionPosition(session, row, position)) last = row;
+            }
+            if (last != null)
+                _dataState.InvokeDataStateChanged(last is ProjectDisplayModel ? nameof(EDataRefreshType.Projects) : nameof(EDataRefreshType.Contexts));
+        }
+
+        private bool RecordCollectionPosition(ClientSession session, ICollectionDisplayModel row, int position)
+        {
+            if (row.OrderIndex == position) return false;
+            var change = new ScalarChange(nameof(row.OrderIndex), row.OrderIndex, position);
+            using var edit = CaptureEdit(session, row, change);
+            if (edit == null) return false;
+            session.Admit(edit, true);
+            RecordCollectionEdit(session, row);
+            return true;
+        }
+
+        private void RecordCollectionEdit(ClientSession session, ICollectionDisplayModel row)
+        {
+            void Record<T>(T working, List<T> savedRows, List<T> queue, Func<T> clone) where T : class, ISyncableData
+            {
+                var saved = FindRow(savedRows, working)!;
+                var queued = FindRow(queue, working);
+                if (queued == null) queue.Add(queued = clone());
+                queued.ClientLastUpdated = DateTimeOffset.Now;
+                session.Restamp(queued);
+                var identity = (object?)working.Id ?? queued;
+                session.ApplyCollectionFields(typeof(T), identity, saved);
+                session.ApplyCollectionFields(typeof(T), identity, working);
+            }
+
+            if (row is ProjectDisplayModel p) Record(p, _dataState.GetProjects()!, _dataState.GetChangedProjectData(), p.Clone);
+            if (row is ContextDisplayModel c) Record(c, _dataState.GetContexts()!, _dataState.GetChangedContextData(), c.Clone);
+        }
+
+        private static void ReplaceCollections<T>(ClientSession session, List<T> rows, List<T> queue, Func<T, T> clone, Action<List<T>> set)
+            where T : class, ISyncableData
+        {
+            session.Check();
+            rows.RemoveAll(row => queue.Exists(edit => edit.Id == row.Id && edit.Deleted.HasValue));
+            foreach (var row in rows) session.ApplyCollectionFields(typeof(T), row.Id!.Value, row);
+            foreach (var draft in queue.Where(row => row.Id == null && !row.Deleted.HasValue))
+            {
+                var copy = clone(draft);
+                session.ApplyCollectionFields(typeof(T), draft, copy);
+                rows.Add(copy);
+            }
+            set(rows);
         }
 
         public void AdmitEdit(ScalarEdit? edit)
@@ -99,18 +174,17 @@ namespace TaskFocusUI.Library.Data.Services
 
         private bool IsValid(object row, ScalarChange change) => row switch
         {
-            ProjectDisplayModel project => change.Value is string name && !string.IsNullOrWhiteSpace(name) &&
-                _dataHelper.IsUpdatedProjectNameUnique(new ProjectDisplayModel
-                {
-                    Id = project.Id, TempLocalId = project.TempLocalId, ProjectName = name
-                }),
-            ContextDisplayModel context => change.Value is string name && !string.IsNullOrWhiteSpace(name) &&
-                _dataHelper.IsUpdatedContextNameUnique(new ContextDisplayModel
-                {
-                    Id = context.Id, TempLocalId = context.TempLocalId, ContextName = name
-                }),
             UserSettingsDisplayModel when change.Value is int delay => delay is >= 1 and <= 90,
             _ => true
+        };
+
+        private bool IsCollectionNameUnique(ICollectionDisplayModel row, string name) => row switch
+        {
+            ProjectDisplayModel project => _dataHelper.IsUpdatedProjectNameUnique(new()
+                { Id = project.Id, TempLocalId = project.TempLocalId, ProjectName = name }),
+            ContextDisplayModel context => _dataHelper.IsUpdatedContextNameUnique(new()
+                { Id = context.Id, TempLocalId = context.TempLocalId, ContextName = name }),
+            _ => false
         };
 
         private IEnumerable<object> WorkingRows(Type kind)

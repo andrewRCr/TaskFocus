@@ -41,6 +41,9 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
             }
         }
 
+        public string? ProjectInput { get; set; }
+        public string? ContextInput { get; set; }
+
         private bool _userHasProjects;
         public bool UserHasProjects
         {
@@ -89,6 +92,17 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
+            var error = CollectionNames.LengthError(ProjectInput, true)
+                ?? CollectionNames.LengthError(NewTask?.ProjectName, true)
+                ?? CollectionNames.LengthError(ContextInput, false)
+                ?? CollectionNames.LengthError(NewTask?.ContextName, false);
+            if (error != null)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = error;
+                return;
+            }
+
             if (_dataService.GetDataStateTasks() == null)
             {
                 IsFeedbackError = true;

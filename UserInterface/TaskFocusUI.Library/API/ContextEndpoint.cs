@@ -20,12 +20,13 @@ namespace TaskFocusUI.Library.API
             _logger = logger;
         }
 
-        public async Task<ContextModel> GetContextById(int contextId)
+        public async Task<ContextModel?> GetContextById(int contextId)
         {
             string contextIdStr = contextId.ToString();
             string requestUri = "/api/context/GetContextById/" + contextIdStr;
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync(requestUri)))
             {
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
                 var result = await response.Content.ReadAsAsync<ContextModel>();
                 return result;
             }

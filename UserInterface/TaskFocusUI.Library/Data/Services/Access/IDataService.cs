@@ -17,8 +17,9 @@ namespace TaskFocusUI.Library.Data.Services.Access
         bool CanEdit { get; }
         Func<ICollectionDisplayModel?> CaptureCollectionTarget(ICollectionDisplayModel working);
         ScalarEdit? CaptureEdit(object working, PropertyChangedEventArgs notification);
+        string? SaveCollectionRename(ScalarEdit? attempt);
+        void SaveCollectionOrder(IEnumerable<(ICollectionDisplayModel Row, int Position)> changes);
         ScalarEdit? CaptureRename(ICollectionDisplayModel working, string name);
-        void ApplyRename(ICollectionDisplayModel working, ScalarEdit? attempt, string currentName);
         void AdmitEdit(ScalarEdit? edit);
 
         bool IsDataStateLoaded();
@@ -51,13 +52,9 @@ namespace TaskFocusUI.Library.Data.Services.Access
 
         ProjectDisplayModel? AddProject(ProjectModel newProject);
         void DeleteProject(ProjectDisplayModel displayProject);
-        void UpdateProjectData(ProjectDisplayModel displayProject);
-        bool IsProjectCurrentlyBeingUpdated(ProjectDisplayModel project);
 
         ContextDisplayModel? AddContext(ContextModel newContext);
         void DeleteContext(ContextDisplayModel displayContext);
-        void UpdateContextData(ContextDisplayModel displayContext);
-        bool IsContextCurrentlyBeingUpdated(ContextDisplayModel context);
 
         Task<bool> CheckUserExists(UserModel user);
         Task<bool> CheckUserEmailConfirmed(UserModel userModel);

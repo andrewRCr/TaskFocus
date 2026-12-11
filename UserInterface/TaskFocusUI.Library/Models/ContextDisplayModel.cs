@@ -5,8 +5,9 @@ using System.Reflection;
 
 namespace TaskFocusUI.Library.Models
 {
-    public class ContextDisplayModel : INotifyPropertyChanged, ICollectionDisplayModel, ISyncableData
+    public class ContextDisplayModel : INotifyPropertyChanged, ICollectionDisplayModel
     {
+        string ICollectionDisplayModel.Name => ContextName;
         public int? Id { get; set; }
         public string UserId { get; set; }
 
@@ -76,12 +77,6 @@ namespace TaskFocusUI.Library.Models
         }
 
         // for updating while maintaining references
-        internal void ApplyName(string value, ScalarChange? attempt)
-        {
-            if (attempt == null) ScalarChange.Copy(this, ref _contextName, value, nameof(ContextName), PropertyChanged);
-            else ScalarChange.Set(this, ref _contextName, value, nameof(ContextName), PropertyChanged, attempt);
-        }
-
         public void ValueAssign(ContextDisplayModel source)
         {
             Id = source.Id;

@@ -277,39 +277,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             foreach (TaskDisplayModel task in tasks) task.PropertyChanged -= OnExistingTaskPropertyChanged!;
         }
 
-        protected void SubscribeToProjectPropertyChangedEvents(ObservableCollection<ProjectDisplayModel>? projects)
-        {
-            if (projects == null) return;
-            foreach (ProjectDisplayModel project in projects)
-            {
-                // ensure only one subscriber
-                project.PropertyChanged -= OnExistingProjectPropertyChanged!;
-                project.PropertyChanged += OnExistingProjectPropertyChanged!;
-            }
-        }
-
-        protected void UnsubscribeFromProjectPropertyChangedEvents(ObservableCollection<ProjectDisplayModel>? projects)
-        {
-            if (projects == null) return;
-            foreach (ProjectDisplayModel project in projects) project.PropertyChanged -= OnExistingProjectPropertyChanged!;
-        }
-
-        protected void SubscribeToContextPropertyChangedEvents(ObservableCollection<ContextDisplayModel>? contexts)
-        {
-            foreach (ContextDisplayModel context in contexts!)
-            {
-                // ensure only one subscriber
-                context.PropertyChanged -= OnExistingContextPropertyChanged!;
-                context.PropertyChanged += OnExistingContextPropertyChanged!;
-            }
-        }
-
-        protected void UnsubscribeFromContextPropertyChangedEvents(ObservableCollection<ContextDisplayModel>? contexts)
-        {
-            if (contexts == null) return;
-            foreach (ContextDisplayModel context in contexts) context.PropertyChanged -= OnExistingContextPropertyChanged!;
-        }
-
         // saves updated task data to local data state on property change
         protected virtual async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
@@ -325,50 +292,6 @@ namespace TaskFocusDesktop.ViewModels.Base
                 //_logger.Info($"{this.ToString()}: workingTask property changed: {senderTask.TaskName}'s property {changedProperty} was changed.");
                 _dataService.AdmitEdit(edit);
                 _dataService.UpdateTaskData(senderTask);
-            }
-        }
-
-        // saves updated project data to local data state on property change
-        protected virtual async void OnExistingProjectPropertyChanged(object sender, PropertyChangedEventArgs e)
-        {
-            if (!CanUseSession) return;
-            using var edit = _dataService.CaptureEdit(sender, e);
-            await VerifyAuthAndRedirectIfExpired();
-            if (!CanUseSession) return;
-
-            string? changedProperty = e.PropertyName;
-            ProjectDisplayModel senderProject = (ProjectDisplayModel)sender;
-
-            if (!_dataService.IsProjectCurrentlyBeingUpdated(senderProject))
-            {
-                //_logger.Info($"workingProject property changed: {senderProject.ProjectName}'s property {changedProperty} was changed.");
-
-                // only ProjectSubNavMenuViewModel handles reorder updates
-                if (changedProperty!.Contains("Index")) return;
-                _dataService.AdmitEdit(edit);
-                _dataService.UpdateProjectData(senderProject);
-            }
-        }
-
-        // saves updated context data to local data state on property change
-        protected virtual async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
-        {
-            if (!CanUseSession) return;
-            using var edit = _dataService.CaptureEdit(sender, e);
-            await VerifyAuthAndRedirectIfExpired();
-            if (!CanUseSession) return;
-
-            string? changedProperty = e.PropertyName;
-            ContextDisplayModel senderContext = (ContextDisplayModel)sender;
-
-            if (!_dataService.IsContextCurrentlyBeingUpdated(senderContext))
-            {
-                //_logger.Info($"workingContext property changed: {senderContext.ContextName}'s property {changedProperty} was changed.");
-
-                // only ContextSubNavMenuViewModel handles reorder updates
-                if (changedProperty!.Contains("Index"))return;
-                _dataService.AdmitEdit(edit);
-                _dataService.UpdateContextData(senderContext);
             }
         }
 
@@ -419,8 +342,6 @@ namespace TaskFocusDesktop.ViewModels.Base
         internal virtual void StopWatchingTaskData()
         {
             UnsubscribeFromTaskPropertyChangedEvents(LocalTasks);
-            UnsubscribeFromProjectPropertyChangedEvents(LocalProjects);
-            UnsubscribeFromContextPropertyChangedEvents(LocalContexts);
             _dataState.DataStateChanged -= DataStateChanged;
             _events.Unsubscribe(this);
         }

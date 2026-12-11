@@ -122,7 +122,7 @@ public sealed class ScalarEditSyncTests
     [InlineData("project", true)]
     [InlineData("context", false)]
     [InlineData("context", true)]
-    public async Task AServerWinnerConsumesQueuedEditsAfterStayAndKeepsALaterDelete(string kind, bool delete)
+    public async Task AReplyAfterStayKeepsALaterDeleteAndRespectsTheRowsSyncRules(string kind, bool delete)
     {
         using var f = new EditFixture();
         await f.SignIn();
@@ -163,7 +163,7 @@ public sealed class ScalarEditSyncTests
         if (delete || kind == "task") Assert.True(await f.Sync.TrySync());
         f.AssertPending();
 
-        Assert.Equal(2, f.Api.Writes.Count(w => w.Contains(":PUT:")));
+        Assert.Equal(delete || kind == "task" ? 2 : 3, f.Api.Writes.Count(w => w.Contains(":PUT:")));
         Assert.Equal(delete ? 1 : 0, f.Api.Writes.Count(w => w.Contains(":DELETE:")));
         if (delete) return;
         if (kind == "task")
@@ -173,24 +173,21 @@ public sealed class ScalarEditSyncTests
             return;
         }
 
-        Assert.Equal("First", f.StoredCollectionName(isContext));
-        var page = f.Collection(isContext);
-        f.Save(page, "First");
-        f.AssertPending();
-        Assert.True(await f.Sync.TrySync());
-        Assert.Equal(3, f.Api.Writes.Count);
-        f.Save(f.Collection(isContext), "First");
-        f.AssertPending();
-        Assert.True(await f.Sync.TrySync());
-        var count = isContext ? 4 : 3;
-        Assert.Equal(count, f.Api.Writes.Count);
-        Assert.Equal("First", f.StoredCollectionName(isContext));
-        f.Save(f.Collection(isContext), "After staying");
-        f.AssertPending((EditFixture.NameField(isContext), "After staying"));
-        Assert.True(await f.Sync.TrySync());
-        f.AssertPending();
-        Assert.Equal(count + 1, f.Api.Writes.Count);
         Assert.Equal("After staying", f.StoredCollectionName(isContext));
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            f.Save(f.Collection(isContext), "After staying");
+            f.AssertPending();
+            Assert.True(await f.Sync.TrySync());
+            Assert.Equal(3, f.Api.Writes.Count);
+        }
+        Assert.Equal("After staying", f.StoredCollectionName(isContext));
+        f.Save(f.Collection(isContext), "Another edit");
+        f.AssertPending((EditFixture.NameField(isContext), "Another edit"));
+        Assert.True(await f.Sync.TrySync());
+        f.AssertPending();
+        Assert.Equal(4, f.Api.Writes.Count);
+        Assert.Equal("Another edit", f.StoredCollectionName(isContext));
     }
 
     [Fact]
@@ -236,7 +233,7 @@ public sealed class ScalarEditSyncTests
     [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
-    public async Task FirstSaveAfterAConflictComparesWithTheInstalledName(bool context, bool reuseWinner)
+    public async Task FirstSaveAfterAcknowledgementComparesWithTheInstalledName(bool context, bool reuseFirstName)
     {
         using var f = new EditFixture();
         await f.SignIn();
@@ -255,13 +252,13 @@ public sealed class ScalarEditSyncTests
         f.Save(row, "Another name");
         held.Release();
         Assert.True(await draining);
-        Assert.Equal("Winner", f.StoredCollectionName(context));
-        Assert.Equal(2, f.Api.Writes.Count);
+        Assert.Equal("Another name", f.StoredCollectionName(context));
+        Assert.Equal(3, f.Api.Writes.Count);
         f.AssertPending();
 
-        f.Save(f.Collection(context), reuseWinner ? "Winner" : "Another name");
-        if (reuseWinner) f.AssertPending();
-        else f.AssertPending((EditFixture.NameField(context), "Another name"));
+        f.Save(f.Collection(context), reuseFirstName ? "Winner" : "Another name");
+        if (reuseFirstName) f.AssertPending((EditFixture.NameField(context), "Winner"));
+        else f.AssertPending();
     }
 
     [Theory]

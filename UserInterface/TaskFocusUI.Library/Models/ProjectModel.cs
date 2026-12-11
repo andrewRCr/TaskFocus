@@ -2,8 +2,9 @@
 
 namespace TaskFocusUI.Library.Models
 {
-    public class ProjectModel
+    public class ProjectModel : ICollectionWriteModel
     {
+        string ICollectionWriteModel.Name { get => ProjectName; set => ProjectName = value; }
         public int? Id { get; set; }
         public string UserId { get; set; }
         public string ProjectName { get; set; }

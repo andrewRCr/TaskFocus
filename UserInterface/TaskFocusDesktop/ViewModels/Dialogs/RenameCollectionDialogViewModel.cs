@@ -51,78 +51,17 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
-            if (_isProjectCollection)
-            {
-                SelectedProject = _resolveCollection() as ProjectDisplayModel;
-                if (SelectedProject == null)
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "This project is no longer available.";
-                    return;
-                }
+            var value = _resolveCollection();
+            var kind = _isProjectCollection ? "project" : "context";
+            using var attempt = value == null ? null : _dataService.CaptureRename(value, UpdatedCollectionName ?? string.Empty);
+            FeedbackMessage = value == null ? $"This {kind} is no longer available." : _dataService.SaveCollectionRename(attempt);
+            IsFeedbackError = FeedbackMessage != null;
+            if (IsFeedbackError) return;
 
-                using var attempt = _dataService.CaptureRename(SelectedProject, UpdatedCollectionName ?? string.Empty);
-                if (string.IsNullOrWhiteSpace(UpdatedCollectionName))
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "Project name cannot be empty; please try again.";
-                }
-                else if (!_dataHelper.IsNewProjectNameUnique(UpdatedCollectionName!))
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "Project names must be unique; please try again.";
-                }
-                else
-                {
-                    IsFeedbackError = false;
-                    FeedbackMessage = null;
-
-                    _dataService.ApplyRename(SelectedProject, attempt, UpdatedCollectionName!);
-                    _dataService.AdmitEdit(attempt);
-                    _dataService.UpdateProjectData(SelectedProject);
-
-                    FeedbackMessage = "Project renamed!";
-                    if (!await TryCloseAfterSuccessAsync()) return;
-                    FeedbackMessage = null;
-                    UpdatedCollectionName = null;
-                }
-            }
-            else
-            {
-                SelectedContext = _resolveCollection() as ContextDisplayModel;
-                if (SelectedContext == null)
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "This context is no longer available.";
-                    return;
-                }
-
-                using var attempt = _dataService.CaptureRename(SelectedContext, UpdatedCollectionName ?? string.Empty);
-                if (string.IsNullOrWhiteSpace(UpdatedCollectionName))
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "Context name cannot be empty; please try again.";
-                }
-                else if (!_dataHelper.IsNewContextNameUnique(UpdatedCollectionName!))
-                {
-                    IsFeedbackError = true;
-                    FeedbackMessage = "Context names must be unique; please try again.";
-                }
-                else
-                {
-                    IsFeedbackError = false;
-                    FeedbackMessage = null;
-
-                    _dataService.ApplyRename(SelectedContext, attempt, UpdatedCollectionName!);
-                    _dataService.AdmitEdit(attempt);
-                    _dataService.UpdateContextData(SelectedContext);
-
-                    FeedbackMessage = "Context renamed!";
-                    if (!await TryCloseAfterSuccessAsync()) return;
-                    FeedbackMessage = null;
-                    UpdatedCollectionName = null;
-                }
-            }
+            FeedbackMessage = _isProjectCollection ? "Project renamed!" : "Context renamed!";
+            if (!await TryCloseAfterSuccessAsync()) return;
+            FeedbackMessage = null;
+            UpdatedCollectionName = null;
         }
     }
 }

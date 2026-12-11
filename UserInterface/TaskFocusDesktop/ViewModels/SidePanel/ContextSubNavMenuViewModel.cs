@@ -1,4 +1,5 @@
 ﻿using Caliburn.Micro;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
@@ -122,28 +123,15 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
             if (_dataService.IsDataStateLoaded())
             {
                 LocalContexts = new ObservableCollection<ContextDisplayModel>(_dataService.GetDataStateContexts()!.OrderBy(x => x.OrderIndex).ToList());
-                SubscribeToContextPropertyChangedEvents(LocalContexts);
 
                 ContextCount = LocalContexts.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
         }
 
-        // saves updated context data to local data state on property change
-        protected override async void OnExistingContextPropertyChanged(object sender, PropertyChangedEventArgs e)
+        internal void SaveOrder(IEnumerable<(ICollectionDisplayModel, int)> changes)
         {
-            if (!CanUseSession || (e.PropertyName == nameof(ContextDisplayModel.OrderIndex) && !OwnsOrderingChange(sender, e.PropertyName))) return;
-            using var edit = _dataService.CaptureEdit(sender, e);
-            await VerifyAuthAndRedirectIfExpired();
-            if (!CanUseSession) return;
-
-            ContextDisplayModel senderContext = (ContextDisplayModel)sender;
-
-            if (!_dataService.IsContextCurrentlyBeingUpdated(senderContext))
-            {
-                _dataService.AdmitEdit(edit);
-                _dataService.UpdateContextData(senderContext);
-            }
+            if (CanUseSession) _dataService.SaveCollectionOrder(changes);
         }
 
         protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)

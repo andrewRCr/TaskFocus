@@ -1,8 +1,8 @@
 ﻿namespace TaskFocusUI.Library.Models
 {
-    public interface ICollectionDisplayModel
+    public interface ICollectionDisplayModel : ISyncableData
     {
-        int? Id { get; set; }
+        string Name { get; }
         int? OrderIndex { get; set; }
     }
 }

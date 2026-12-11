@@ -39,7 +39,11 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 IsFeedbackError = true;
                 FeedbackMessage = "Context name cannot be empty; please try again.";
             }
-
+            else if (CollectionNames.LengthError(NewCollectionName, false) is { } error)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = error;
+            }
             else if (!_dataHelper.IsNewContextNameUnique(NewCollectionName!))
             {
                 IsFeedbackError = true;

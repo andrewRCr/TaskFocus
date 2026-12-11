@@ -82,8 +82,7 @@ Style="background-color: #27272f" >
                             <!-- projectName input-->
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
-                                <MudAutocomplete @ref="_projectSelectInput"
-                                T="string"
+                                <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
                                 @bind-Value="_newTask.ProjectName"
                                 SearchFunc="@((x)=> ItemCollectionSearch(_projectNames, x))"
                                 Margin="Margin.Dense"
@@ -93,7 +92,6 @@ Style="background-color: #27272f" >
                                 AnchorOrigin="Origin.BottomCenter"
                                 ResetValueOnEmptyText="true"
                                 Strict="false"
-                                CoerceText="true"
                                 SelectOnClick="true"
                                 SelectValueOnTab="true">
 
@@ -102,14 +100,13 @@ Style="background-color: #27272f" >
                                             @($"{e}")
                                         </MudText>
                                     </ItemTemplate>
-                                </MudAutocomplete>
+                                </CollectionAutocomplete>
                             </MudItem>
 
                             <!-- contextName input-->
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
-                                <MudAutocomplete @ref="_contextSelectInput"
-                                T="string"
+                                <CollectionAutocomplete @ref="_contextSelectInput"
                                 @bind-Value="_newTask.ContextName"
                                 SearchFunc="@((x) => ItemCollectionSearch(_contextNames, x))"
                                 Margin="Margin.Dense"
@@ -119,7 +116,6 @@ Style="background-color: #27272f" >
                                 AnchorOrigin="Origin.BottomCenter"
                                 ResetValueOnEmptyText="true"
                                 Strict="false"
-                                CoerceText="true"
                                 SelectOnClick="true"
                                 SelectValueOnTab="true">
 
@@ -128,7 +124,7 @@ Style="background-color: #27272f" >
                                             @($"{e}")
                                         </MudText>
                                     </ItemTemplate>
-                                </MudAutocomplete>
+                                </CollectionAutocomplete>
                             </MudItem>
 
                             <!-- due date input -->
@@ -273,8 +269,8 @@ Style="background-color: #27272f" >
     {
         IEnumerable<string> items = itemCollection;
 
-        // if text is null or empty, show complete list
-        if (string.IsNullOrEmpty(value)) { return Task.FromResult(items); }
+        value = value?.Trim() ?? string.Empty;
+        if (value.Length == 0) { return Task.FromResult(items); }
 
         var result = items
             .Where(item => item.Contains(value, StringComparison.InvariantCultureIgnoreCase))
@@ -288,6 +284,7 @@ Style="background-color: #27272f" >
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
+        if (_projectSelectInput.Error || _contextSelectInput.Error) return;
         await _newTaskForm.Validate();
         if (_newTaskForm.IsValid)
         {

@@ -25,10 +25,7 @@ namespace TaskFocusUI.Library.Data.State
             lock (Session.Gate)
             {
                 if (Callbacks > 0 && --Callbacks == 0)
-                {
                     Row.SavedWhileWaiting.Remove(Order);
-                    if (!Settled) Change.SettleRename(false);
-                }
             }
         }
     }
@@ -51,5 +48,5 @@ namespace TaskFocusUI.Library.Data.State
         public long? LocalCreateId => Row.LocalCreateId;
     }
 
-    internal sealed record ClientWrite(long Revision, DateTimeOffset MadeAt, DateTimeOffset? Deleted, ScalarEdit[] Carried);
+    internal sealed record ClientWrite(long Revision, DateTimeOffset MadeAt, DateTimeOffset? Deleted, ScalarEdit[] Carried, PendingField[]? Fields = null);
 }

@@ -39,7 +39,11 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 IsFeedbackError = true;
                 FeedbackMessage = "Project name cannot be empty; please try again.";
             }
-
+            else if (CollectionNames.LengthError(NewCollectionName, true) is { } error)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = error;
+            }
             else if (!_dataHelper.IsNewProjectNameUnique(NewCollectionName!))
             {
                 IsFeedbackError = true;

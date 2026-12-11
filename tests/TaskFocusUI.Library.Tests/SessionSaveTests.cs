@@ -133,7 +133,7 @@ public sealed class SessionSaveTests : IDisposable
         {
             var row = f.Data.GetDataStateProjects()!.Single(t => t.ProjectName == "New item");
             if (delete) f.Data.DeleteProject(row);
-            else { row.ProjectName = "New name"; f.Data.UpdateProjectData(row); }
+            else { using (var rename = f.Data.CaptureRename(row, "New name")) f.Data.SaveCollectionRename(rename); }
         }
 
         var saving = f.Save();

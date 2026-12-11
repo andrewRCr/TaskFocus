@@ -30,6 +30,49 @@ public sealed class DragOrderTests
     }
 
     [Theory]
+    [InlineData(ListKind.Projects)]
+    [InlineData(ListKind.Contexts)]
+    public Task ReturnDropAfterLostReplyStoresOriginalOrder(ListKind kind) => WpfThread.Run(async () =>
+    {
+        using var f = new DragFixture(kind, 0, 1, 2);
+        await f.Sync();
+        var list = await f.Open();
+        list.Drop(list.Hover(0, 1));
+        await f.LoseFirstPut();
+        list.Drop(list.Hover(1, 0));
+        AssertShown(list, 1, 2, 3);
+
+        Assert.True(await f.FinalSave(() => Task.FromResult(false)));
+        f.AssertStored((1, 0), (2, 1), (3, 2));
+    });
+
+    [Theory]
+    [InlineData(ListKind.Projects)]
+    [InlineData(ListKind.Contexts)]
+    public Task RenameDialogKeepsSaveMadeAfterChoosingStay(ListKind kind) => WpfThread.Run(async () =>
+    {
+        using var f = new DragFixture(kind, 0, 1, 2);
+        await f.Sync();
+        var list = await f.Open();
+        Assert.Equal("First edit", f.Rename(1, "First edit"));
+        await f.LoseFirstPut();
+
+        using var held = f.HoldPut();
+        var choice = new TaskCompletionSource<bool>();
+        var leaving = f.FinalSave(() => choice.Task, Task.CompletedTask);
+        await held.Arrived;
+        var draining = f.ActiveSync;
+        choice.SetResult(false);
+        Assert.False(await leaving);
+        Assert.Equal("After staying", f.Rename(1, "After staying"));
+        held.Release();
+        Assert.True(await draining);
+        Assert.Equal("After staying", Name(list.Rows.Single(row => row.Id == 1)));
+        await f.Sync();
+        Assert.Equal("After staying", Name((await f.Reopen()).Rows.Single(row => row.Id == 1)));
+    });
+
+    [Theory]
     [MemberData(nameof(Moves))]
     public Task DropSavesOnlyChangedPositions(ListKind kind, int source, int target, bool sparse) => WpfThread.Run(async () =>
     {

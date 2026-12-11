@@ -16,12 +16,6 @@ namespace TaskFocusUI.Library.Data.Utilities
         public bool IndicesOnly;
     }
 
-    public struct CollectionDataCompareResult
-    {
-        public bool HasChanged;
-        public bool CollectionNameChanged;
-    }
-
     public struct DataSyncResult
     {
         public int NumRowsInserted = 0;
@@ -131,156 +125,22 @@ namespace TaskFocusUI.Library.Data.Utilities
         // project helpers
         // ====================
 
-        public CollectionDataCompareResult HasProjectDataChanged(ProjectDisplayModel displayProject)
-        {
-            ProjectModel compareAgainstProject;
+        public bool IsNewProjectNameUnique(string name) => IsUpdatedProjectNameUnique(new() { ProjectName = name });
 
-            if (displayProject.Id == null && displayProject.TempLocalId != null)
-            {
-                ProjectDisplayModel unpushedProject = _dataState.GetChangedProjectData().Find(
-                    x => x.TempLocalId == displayProject.TempLocalId)!;
-                compareAgainstProject = _mapper.Map<ProjectModel>(unpushedProject);
-            }
-            else
-            {
-                ProjectDisplayModel dataStateProject = _dataState.GetProjects()!.Find(x => x.Id == displayProject.Id)!;
-                compareAgainstProject = _mapper.Map<ProjectModel>(dataStateProject);
-            }
-
-            static bool AreUserEditablePropertiesEqual(ProjectModel projectA, ProjectModel projectB)
-            {
-                return projectA.ProjectName == projectB.ProjectName &&
-                       projectA.OrderIndex == projectB.OrderIndex;
-            }
-
-            return new()
-            {
-                HasChanged = !AreUserEditablePropertiesEqual(_mapper.Map<ProjectModel>(displayProject), compareAgainstProject),
-                CollectionNameChanged = displayProject.ProjectName != compareAgainstProject.ProjectName
-            };
-        }
-
-        public bool IsNewProjectNameUnique(string proposedProjectName)
-        {
-            var unpushedProjects = _dataState.GetChangedProjectData().Where(
-                x => x.Id == null && x.TempLocalId != null);
-
-            if (_dataState.GetProjects()!.Count == 0 && !unpushedProjects.Any()) return true;
-
-            foreach (ProjectDisplayModel project in _dataState.GetProjects()!)
-            {
-                if (project.ProjectName.ToLower() == proposedProjectName.ToLower()) return false;
-            }
-            foreach (ProjectDisplayModel project in unpushedProjects)
-            {
-                if (project.ProjectName.ToLower() == proposedProjectName.ToLower()) return false;
-            }
-
-            return true;
-        }
-
-        public bool IsUpdatedProjectNameUnique(ProjectDisplayModel updatedDisplayProject)
-        {
-            var unpushedProjects = _dataState.GetChangedProjectData().Where(
-    x => x.Id == null && x.TempLocalId != null);
-
-            foreach (ProjectDisplayModel project in _dataState.GetProjects()!)
-            {
-                if (project.Id == updatedDisplayProject.Id) { continue; }
-                if (project.ProjectName.ToLower() == updatedDisplayProject.ProjectName.ToLower())
-                {
-                    return false;
-                }
-            }
-
-            foreach (ProjectDisplayModel project in unpushedProjects)
-            {
-                if (project.TempLocalId == updatedDisplayProject.TempLocalId) { continue; }
-                if (project.ProjectName.ToLower() == updatedDisplayProject.ProjectName.ToLower())
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        public bool IsUpdatedProjectNameUnique(ProjectDisplayModel item) =>
+            !_dataState.GetProjects()!.Any(row => (item.Id.HasValue ? row.Id != item.Id :
+                !item.TempLocalId.HasValue || row.Id.HasValue || row.TempLocalId != item.TempLocalId) &&
+                string.Equals(row.ProjectName.Trim(), item.ProjectName.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
         // context helpers
         // ====================
 
-        public CollectionDataCompareResult HasContextDataChanged(ContextDisplayModel displayContext)
-        {
-            ContextDisplayModel compareAgainstContext;
+        public bool IsNewContextNameUnique(string name) => IsUpdatedContextNameUnique(new() { ContextName = name });
 
-            if (displayContext.Id == null && displayContext.TempLocalId != null)
-            {
-                ContextDisplayModel unpushedContext = _dataState.GetChangedContextData().Find(
-                    x => x.TempLocalId == displayContext.TempLocalId)!;
-                compareAgainstContext = unpushedContext;
-            }
-            else
-            {
-                ContextDisplayModel dataStateContext = _dataState.GetContexts()!.Find(x => x.Id == displayContext.Id)!;
-                compareAgainstContext = dataStateContext;
-            }
-
-            static bool AreUserEditablePropertiesEqual(ContextDisplayModel contextA, ContextDisplayModel contextB)
-            {
-                return contextA.ContextName == contextB.ContextName &&
-                       contextA.OrderIndex == contextB.OrderIndex;
-            }
-
-            return new()
-            {
-                HasChanged = !AreUserEditablePropertiesEqual(displayContext, compareAgainstContext),
-                CollectionNameChanged = displayContext.ContextName != compareAgainstContext.ContextName
-            };
-        }
-
-        public bool IsNewContextNameUnique(string proposedContextName)
-        {
-            var unpushedContexts = _dataState.GetChangedContextData().Where(
-                x => x.Id == null && x.TempLocalId != null);
-
-            if (_dataState.GetContexts()!.Count == 0 && !unpushedContexts.Any()) return true;
-
-            foreach (ContextDisplayModel context in _dataState.GetContexts()!)
-            {
-                if (context.ContextName.ToLower() == proposedContextName.ToLower()) return false;
-            }
-            foreach (ContextDisplayModel context in unpushedContexts)
-            {
-                if (context.ContextName.ToLower() == proposedContextName.ToLower()) return false;
-            }
-
-            return true;
-        }
-
-        public bool IsUpdatedContextNameUnique(ContextDisplayModel updatedDisplayContext)
-        {
-            var unpushedContexts = _dataState.GetChangedContextData().Where(
-    x => x.Id == null && x.TempLocalId != null);
-
-            foreach (ContextDisplayModel context in _dataState.GetContexts()!)
-            {
-                if (context.Id == updatedDisplayContext.Id) { continue; }
-                if (context.ContextName.ToLower() == updatedDisplayContext.ContextName.ToLower())
-                {
-                    return false;
-                }
-            }
-
-            foreach (ContextDisplayModel context in unpushedContexts)
-            {
-                if (context.TempLocalId == updatedDisplayContext.TempLocalId) { continue; }
-                if (context.ContextName.ToLower() == updatedDisplayContext.ContextName.ToLower())
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        public bool IsUpdatedContextNameUnique(ContextDisplayModel item) =>
+            !_dataState.GetContexts()!.Any(row => (item.Id.HasValue ? row.Id != item.Id :
+                !item.TempLocalId.HasValue || row.Id.HasValue || row.TempLocalId != item.TempLocalId) &&
+                string.Equals(row.ContextName.Trim(), item.ContextName.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
         // user data helpers
         // ====================

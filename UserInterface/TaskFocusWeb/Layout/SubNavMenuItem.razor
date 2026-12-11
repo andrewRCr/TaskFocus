@@ -126,7 +126,7 @@ Style="background-color: #27272f">
     [Parameter]
     public ContextDisplayModel ContextParam { get; set; } = default!;
 
-    private ISyncableData? _dialogTarget;
+    private Func<ICollectionDisplayModel?>? _dialogTarget;
     private string _itemName = string.Empty;
     private string _collectionTypeName = string.Empty;
     private MudMenu _itemEditMenu = default!;
@@ -158,28 +158,8 @@ Style="background-color: #27272f">
 
     private void SetDialogTarget()
     {
-        _dialogTarget = IsProjectsSubMenu ? ProjectParam : ContextParam;
+        _dialogTarget = DataService.CaptureCollectionTarget(IsProjectsSubMenu ? ProjectParam : ContextParam);
         _itemName = IsProjectsSubMenu ? ProjectParam.ProjectName : ContextParam.ContextName;
-    }
-
-    private ISyncableData? ResolveDialogTarget() => _dialogTarget switch
-    {
-        ProjectDisplayModel project => FindWorkingItem(DataService.GetDataStateProjects(), project),
-        ContextDisplayModel context => FindWorkingItem(DataService.GetDataStateContexts(), context),
-        _ => null
-    };
-
-    private static T? FindWorkingItem<T>(List<T>? items, T target) where T : class, ISyncableData
-    {
-        if (target.Id is int id) return items?.Find(item => item.Id == id);
-        if (items == null || target.TempLocalId is not int tempId) return null;
-        if (target is ProjectDisplayModel) return items.Find(item => item.Id == null && item.TempLocalId == tempId);
-
-        // context temporary IDs can be reused after a push
-        var pending = items.Find(item => ReferenceEquals(item, target));
-        return items.Exists(item => !ReferenceEquals(item, target) && item.Id == null && item.TempLocalId == tempId)
-            ? null
-            : pending;
     }
 
     private void DismissUnavailableTarget()
@@ -195,33 +175,18 @@ Style="background-color: #27272f">
 
     private async Task SubmitRename()
     {
-        using var attempt = ResolveDialogTarget() is ICollectionDisplayModel working
+        using var attempt = _dialogTarget?.Invoke() is ICollectionDisplayModel working
             ? DataService.CaptureRename(working, _itemName)
             : null;
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated) return;
-        if (!_isAuthenticated) return;
-
-        if (string.IsNullOrWhiteSpace(_itemName))
+        if (DataService.SaveCollectionRename(attempt) is { } error)
         {
-            Snackbar.Add($"{_collectionTypeName} name is required.", Severity.Error);
+            Snackbar.Add(error, Severity.Error);
             return;
         }
 
         _renameDialogVisible = false;
-        switch (ResolveDialogTarget())
-        {
-            case ProjectDisplayModel project:
-                DataService.ApplyRename(project, attempt, _itemName);
-                break;
-            case ContextDisplayModel context:
-                DataService.ApplyRename(context, attempt, _itemName);
-                break;
-            default:
-                DismissUnavailableTarget();
-                return;
-        }
-
         AppState.DialogProvider.DismissAll();
         Snackbar.Add($"{_collectionTypeName} renamed.", Severity.Success);
     }
@@ -233,7 +198,7 @@ Style="background-color: #27272f">
         if (!_isAuthenticated) return;
         _deleteDialogVisible = false;
 
-        switch (ResolveDialogTarget())
+        switch (_dialogTarget?.Invoke())
         {
             case ProjectDisplayModel project:
                 DataService.DeleteProject(project);

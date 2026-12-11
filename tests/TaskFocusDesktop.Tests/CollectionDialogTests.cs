@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Caliburn.Micro;
+using TaskFocusDesktop.CustomControls;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels;
@@ -22,6 +23,135 @@ namespace TaskFocusDesktop.Tests;
 
 public sealed class CollectionDialogTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public Task CollectionDialogRejectsExcessAndAcceptsPaddedLimit(bool context, bool rename) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        f.Edits.DispatchSyncManually();
+        DialogViewModelBase dialog;
+        if (rename) dialog = await f.Open(false, f.FirstName);
+        else
+        {
+            _ = f.Shell.ShowDialog(context ? ViewCatalog.DialogView.AddNewContextDialog : ViewCatalog.DialogView.AddNewProjectDialog);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            dialog = f.Shell.Dialog!;
+        }
+
+        var limit = context ? 50 : 128;
+        var boundary = new string('N', limit);
+        var excess = boundary + "X";
+        void SetName(string name)
+        {
+            if (rename) dialog.UpdatedCollectionName = name;
+            else dialog.NewCollectionName = name;
+        }
+
+        SetName(excess);
+        await f.Press(dialog.ProcessSubmitActionCommand);
+        Assert.Same(dialog, f.Shell.Dialog);
+        Assert.True(dialog.IsFeedbackError);
+        Assert.Contains(limit.ToString(), dialog.FeedbackMessage);
+        Assert.Equal(excess, rename ? dialog.UpdatedCollectionName : dialog.NewCollectionName);
+        await f.Sync();
+        Assert.Empty(f.Edits.Api.Writes);
+        Assert.Equal(f.FirstName, Assert.Single(f.ServerRows).Name);
+
+        SetName($"  {boundary}  ");
+        await f.Press(dialog.ProcessSubmitActionCommand);
+        await f.Sync();
+        Assert.Contains(f.ServerRows, row => row.Name.Trim() == boundary);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task FinalSavePromptNamesTheDeletedRow(bool context) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        f.Edits.DispatchSyncManually();
+        f.Edits.Save(f.Edits.Collection(context), "Mine");
+        f.RemoveOnServer();
+
+        var leaving = f.Shell.RequestCloseAsync();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.False(leaving.IsCompleted);
+        Assert.True(WpfThread.ShellHost.IsOpen);
+        var content = Assert.IsType<StackPanel>(WpfThread.ShellHost.DialogContent);
+        var text = Assert.IsType<TextBlock>(content.Children[0]);
+        var buttons = Assert.IsType<StackPanel>(content.Children[1]);
+        var stay = Assert.IsType<Button>(buttons.Children[0]);
+        stay.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(await leaving);
+        Assert.Equal(f.LossMessage, text.Text);
+        Assert.Empty(f.Rows);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ShellShowsOneDeletionNoticeAndDismissesItAtSessionEnd(bool context) => WpfThread.Run(async () =>
+    {
+        using var f = new Fixture(context);
+        await f.Start();
+        f.Edits.DispatchSyncManually();
+        f.Edits.Save(f.Edits.Collection(context), "Mine");
+        f.RemoveOnServer();
+
+        await f.Sync();
+        await f.Sync();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var notice = Assert.Single(f.Shell.Notices);
+        Assert.Equal(f.LossMessage, notice.Message);
+        Assert.Same(notice, f.Shell.OpenNotice);
+        Assert.Empty(f.Rows);
+
+        f.Edits.Data.ResetDataStateOnLogout();
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Null(f.Shell.OpenNotice);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TaskPickerRefusesAnOversizePasteAsAWhole(bool context) => WpfThread.Run(() =>
+    {
+        var picker = new CollectionPicker
+        {
+            IsEditable = true,
+            IsProject = !context,
+            Template = new ControlTemplate(typeof(ComboBox))
+            {
+                VisualTree = new FrameworkElementFactory(typeof(TextBox), "PART_EditableTextBox")
+            }
+        };
+        picker.ApplyTemplate();
+        var box = Assert.IsType<TextBox>(picker.Template.FindName("PART_EditableTextBox", picker));
+        box.Text = "Existing";
+        box.SelectAll();
+        var limit = context ? 50 : 128;
+        var boundary = new string('N', limit);
+
+        Assert.True(Paste(boundary + "X").CommandCancelled);
+        Assert.Contains(limit.ToString(), picker.NameError);
+        Assert.Equal("Existing", box.Text);
+        Assert.False(Paste($"  {boundary}  ").CommandCancelled);
+        Assert.Null(picker.NameError);
+        return Task.CompletedTask;
+
+        DataObjectPastingEventArgs Paste(string text)
+        {
+            var args = new DataObjectPastingEventArgs(new DataObject(DataFormats.UnicodeText, text), false, DataFormats.UnicodeText);
+            box.RaiseEvent(args);
+            return args;
+        }
+    });
+
     [Theory]
     [InlineData(false, false, false)]
     [InlineData(false, false, true)]
@@ -390,6 +520,7 @@ public sealed class CollectionDialogTests
         internal TestShell Shell { get; private set; } = null!;
         internal string Resource => context ? "context" : "project";
         internal string FirstName => $"first {Resource}";
+        internal string LossMessage => $"Couldn’t save your edit to ‘Mine’. This {Resource} was deleted on another device.";
         private string CreateAction => context ? "PostWithResult" : "post";
         internal string CreateWrite => $"first:POST:{CreateAction}";
         internal IEnumerable<ISyncableData> Rows => context ? Edits.Data.GetDataStateContexts()! : Edits.Data.GetDataStateProjects()!;
@@ -478,6 +609,12 @@ public sealed class CollectionDialogTests
             else Edits.Data.DeleteProject((ProjectDisplayModel)row);
         }
 
+        internal void RemoveOnServer()
+        {
+            if (context) Edits.Account.Contexts.Clear();
+            else Edits.Account.Projects.Clear();
+        }
+
         internal SessionApi.HeldReply HoldCreate() => Edits.Api.Hold(Resource, CreateAction);
         internal async Task Sync() => Assert.True(await Edits.Sync.TrySync()
             .WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
@@ -495,6 +632,9 @@ public sealed class CollectionDialogTests
     private sealed class TestShell(EditFixture edits, EventAggregator events, AppState app, LoggedInUserModel user)
         : ShellViewModel(edits.Wire, user, events, edits.Data, edits.Sync, edits.Helper, edits.State, app)
     {
+        private readonly Conductor<StatusInfoViewModel>.Collection.OneActive _notices = new();
+        internal StatusInfoViewModel? OpenNotice => _notices.ActiveItem;
+        internal List<StatusInfoViewModel> Notices { get; } = [];
         internal DialogViewModelBase? Dialog { get; private set; }
         private TaskCompletionSource? _closed;
 
@@ -503,6 +643,16 @@ public sealed class CollectionDialogTests
             Dialog = dialog;
             _closed = new TaskCompletionSource();
             return _closed.Task;
+        }
+
+        internal override async Task PresentCollectionLossAsync(StatusInfoViewModel status)
+        {
+            Notices.Add(status);
+            var dismissed = new TaskCompletionSource();
+            status.Deactivated += (_, _) => { dismissed.TrySetResult(); return Task.CompletedTask; };
+            await ((IActivate)_notices).ActivateAsync(default);
+            await _notices.ActivateItemAsync(status);
+            await dismissed.Task;
         }
 
         internal void Close()

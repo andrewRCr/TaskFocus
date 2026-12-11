@@ -2,8 +2,9 @@
 
 namespace TaskFocusUI.Library.Models
 {
-    public class ContextModel
+    public class ContextModel : ICollectionWriteModel
     {
+        string ICollectionWriteModel.Name { get => ContextName; set => ContextName = value; }
         public int? Id { get; set; }
         public string UserId { get; set; }
         public string ContextName { get; set; }

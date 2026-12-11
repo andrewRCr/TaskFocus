@@ -88,15 +88,13 @@ public sealed class ClientWriteRevisionTests
                     return tq.ClientLastUpdated;
                 case "project":
                     var p = Data.GetDataStateProjects()!.Single(x => create ? x.Id == null : x.Id == 1);
-                    p.ProjectName = name;
-                    Data.UpdateProjectData(p);
+                    using (var rename = Data.CaptureRename(p, name)) Data.SaveCollectionRename(rename);
                     var pq = Assert.Single(State.GetChangedProjectData());
                     if (stamp.HasValue) p.ClientLastUpdated = State.GetProjects()!.Single(x => create ? x.Id == null : x.Id == 1).ClientLastUpdated = pq.ClientLastUpdated = stamp.Value;
                     return pq.ClientLastUpdated;
                 case "context":
                     var c = Data.GetDataStateContexts()!.Single(x => create ? x.Id == null : x.Id == 1);
-                    c.ContextName = name;
-                    Data.UpdateContextData(c);
+                    using (var rename = Data.CaptureRename(c, name)) Data.SaveCollectionRename(rename);
                     var cq = Assert.Single(State.GetChangedContextData());
                     if (stamp.HasValue) c.ClientLastUpdated = State.GetContexts()!.Single(x => create ? x.Id == null : x.Id == 1).ClientLastUpdated = cq.ClientLastUpdated = stamp.Value;
                     return cq.ClientLastUpdated;

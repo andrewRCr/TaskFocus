@@ -1,7 +1,5 @@
 ﻿using Caliburn.Micro;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Threading.Tasks;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Data.Services.Access;
@@ -70,8 +68,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 IsFeedbackError = false;
                 FeedbackMessage = null;
 
-                DeleteAndSaveShifts(SelectedProject, _dataService.GetDataStateProjects,
-                    _dataService.DeleteProject, _dataService.UpdateProjectData);
+                _dataService.DeleteProject(SelectedProject);
 
                 FeedbackMessage = "Project deleted!";
                 if (!await TryCloseAfterSuccessAsync()) return;
@@ -90,8 +87,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 IsFeedbackError = false;
                 FeedbackMessage = null;
 
-                DeleteAndSaveShifts(SelectedContext, _dataService.GetDataStateContexts,
-                    _dataService.DeleteContext, _dataService.UpdateContextData);
+                _dataService.DeleteContext(SelectedContext);
 
                 FeedbackMessage = "Context deleted!";
                 if (!await TryCloseAfterSuccessAsync()) return;
@@ -99,16 +95,5 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
             }
         }
 
-        private void DeleteAndSaveShifts<T>(T selected, Func<List<T>?> getRows, Action<T> delete, Action<T> save)
-            where T : class, ICollectionDisplayModel
-        {
-            var before = getRows()!.ToDictionary(row => row, row => row.OrderIndex);
-            delete(selected);
-            if (!CanUseSession || getRows() is not { } remaining) return;
-
-            // index notifications also run during pulls, so the local delete owns these writes
-            var shifted = remaining.Where(row => before.TryGetValue(row, out var index) && row.OrderIndex != index).ToArray();
-            foreach (var row in shifted) save(row);
-        }
     }
 }
