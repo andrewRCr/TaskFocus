@@ -27,7 +27,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
         {
             _loggedInUser = loggedInUser;
             HeaderText = "UPDATE EMAIL ADDRESS";
-            UpdatedEmailAddress = _dataService.GetDataStateCurrentUser()!.Email;
+            UpdatedEmailAddress = _dataService.GetDataStateCurrentUser()?.Email;
         }
 
         private string? _updatedEmailAddress;
@@ -51,6 +51,13 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
         {
             if (_submitting)
             {
+                return;
+            }
+
+            if (_dataService.GetDataStateCurrentUser() == null)
+            {
+                IsFeedbackError = true;
+                FeedbackMessage = "Your profile is still loading. Please try again.";
                 return;
             }
 
