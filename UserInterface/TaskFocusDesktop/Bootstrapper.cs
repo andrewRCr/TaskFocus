@@ -58,25 +58,30 @@ namespace TaskFocusDesktop
 
         private IConfiguration AddConfiguration()
         {
+            string baseDirectory = AppContext.BaseDirectory;
+            if (GetMissingConfigurationMessage(baseDirectory) is string message)
+            {
+                System.Windows.MessageBox.Show(message, "Taskfocus", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+
             IConfigurationBuilder builder = new ConfigurationBuilder()
-                .SetBasePath(AppContext.BaseDirectory)
+                .SetBasePath(baseDirectory)
                 .AddJsonFile("appsettings.json");
 
-            string configFileName = System.Diagnostics.Debugger.IsAttached ? 
+            string configFileName = System.Diagnostics.Debugger.IsAttached ?
                 "appsettings.Development.json" : "appsettings.json";
-
-            // inform user if appsettings missing
-            string configFilePath = Path.Combine(AppContext.BaseDirectory, configFileName);
-            if (!File.Exists(configFilePath))
-            {
-                System.Windows.MessageBox.Show("\"appsettings.json\" not found! " +
-                    "Please ensure this config file (included with download) is in the same directory as the executable.",
-                    "Taskfocus", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
 
             builder.AddJsonFile(configFileName, optional: true, reloadOnChange: true);
 
             return builder.Build();
+        }
+
+        internal static string? GetMissingConfigurationMessage(string baseDirectory)
+        {
+            return File.Exists(Path.Combine(baseDirectory, "appsettings.json"))
+                ? null
+                : "\"appsettings.json\" not found! " +
+                  "Please ensure this config file (included with download) is in the same directory as the executable.";
         }
 
         protected override void Configure()
