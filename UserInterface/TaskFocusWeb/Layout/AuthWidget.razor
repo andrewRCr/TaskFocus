@@ -27,6 +27,16 @@
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
     {
+        if (propertyName == nameof(EDataRefreshType.SyncStatus))
+        {
+            if (!AppState.CanRefresh || DataService.GetCurrentSyncStatus() != ESyncStatus.Synchronized)
+                return false;
+
+            var previousFirstName = _currentUserFirstName;
+            LoadCurrentUserFirstName();
+            return _currentUserFirstName != previousFirstName;
+        }
+
         if (!dataRefreshTriggers.Contains(propertyName))return false;
         else if (AppState.CanRefresh)
         {
