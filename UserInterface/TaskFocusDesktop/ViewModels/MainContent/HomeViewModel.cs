@@ -195,7 +195,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             IsFeedbackError = true;
 
 
-            string confirmEmailUriBase = "https://taskfocus.azurewebsites.net/unconfirmedemail?email=";
+            string confirmEmailUriBase = "https://taskfocus.andrewcreekmore.dev/unconfirmedemail?email=";
             ConfirmEmailUri = confirmEmailUriBase + message.Email;
             ShowEmailConfirmLink = true;
 
@@ -288,7 +288,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             IsFeedbackError = false;
             ShowFeedbackMessage = true;
 
-            string confirmEmailUriBase = "https://taskfocus.azurewebsites.net/unconfirmedupdatedemail?email=";
+            string confirmEmailUriBase = "https://taskfocus.andrewcreekmore.dev/unconfirmedupdatedemail?email=";
             ConfirmEmailUri = confirmEmailUriBase + message.Email;
             ShowEmailConfirmLink = false;
             ShowResendEmailConfirmLink = true;
