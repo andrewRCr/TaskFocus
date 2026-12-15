@@ -206,13 +206,8 @@ namespace TaskFocusDesktop.Views.Components
                 !previousOrder.Contains(insertedTaskItem) || rows.SequenceEqual(previousOrder)) return;
 
             string orderingIndex = OrderingIndex;
-            // a save can rebuild the list before the next row is numbered
-            var changes = rows.Select((item, index) => (item, index))
-                .Where(change => (int?)change.item[orderingIndex] != change.index).ToArray();
-            foreach (var (item, index) in changes)
-            {
-                vm.SetOrderingIndex(item, orderingIndex, () => item[orderingIndex] = index);
-            }
+            vm.CommitTaskOrder(orderingIndex, rows.Select((item, index) => (item, index))
+                .Where(change => (int?)change.item[orderingIndex] != change.index));
         }
 
         public void PreviewInsertTaskItem(TaskDisplayModel insertedTaskItem, TaskDisplayModel targetTaskItem)

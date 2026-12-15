@@ -181,6 +181,9 @@ public sealed class SyncPageRefreshTests : IDisposable
             _ => Assert.Single(Contexts)
         };
         var pending = Acknowledged();
+        using var rename = pending is TaskDisplayModel draft
+            ? _data.CaptureTaskField(draft, nameof(draft.TaskName), "After create")
+            : null;
         try
         {
             await WaitFor(entered);
@@ -194,6 +197,19 @@ public sealed class SyncPageRefreshTests : IDisposable
         }
 
         AssertRebuilt(lists);
+        if (kind == "task")
+        {
+            var saved = Assert.Single(Tasks);
+            Assert.Equal(Assert.Single(_api.Tasks).Id, saved.Id);
+            Assert.NotNull(saved.Id);
+            Assert.Equal("New", saved.TaskName);
+            Assert.NotNull(pending.Id);
+            Assert.Equal(pending.Id, saved.Id);
+            Assert.NotSame(pending, saved);
+            _data.AdmitEdit(rename);
+            Assert.Equal("After create", saved.TaskName);
+            return;
+        }
         Assert.NotNull(pending.Id);
         Assert.Equal(pending.Id, Acknowledged().Id);
         Assert.NotSame(pending, Acknowledged());
@@ -267,21 +283,25 @@ public sealed class SyncPageRefreshTests : IDisposable
             : task.ContextId == null && task.ContextName == context.ContextName));
 
     [Fact]
-    public async Task AServerWonConflictReplacesTheLocallyEditedRow()
+    public async Task ALocalEditSurvivesARemoteChangeToTheSameField()
     {
         _api.Add(1);
         await Load();
-        Tasks[0].TaskName = "Local";
-        _data.UpdateTaskData(Tasks[0]);
+        using var rename = _data.CaptureTaskField(Tasks[0], nameof(TaskModel.TaskName), "Local");
+        _data.AdmitEdit(rename);
         _api.Tasks[0].TaskName = "Remote";
+        var remoteDue = DateTime.Today.AddDays(5);
+        _api.Tasks[0].DueDate = remoteDue;
         _api.Tasks[0].ClientLastUpdated = _api.Tasks[0].ServerLastUpdated = DateTimeOffset.Now.AddMinutes(1);
         var lists = (Tasks, Projects, Contexts);
 
         await Sync();
 
         AssertRebuilt(lists);
-        Assert.Equal("Remote", Assert.Single(Tasks).TaskName);
-        Assert.Equal("Remote", Assert.Single(_api.Tasks).TaskName);
+        var visible = Assert.Single(Tasks);
+        var stored = Assert.Single(_api.Tasks);
+        Assert.Equal(("Local", remoteDue), (visible.TaskName, visible.DueDate));
+        Assert.Equal(("Local", remoteDue), (stored.TaskName, stored.DueDate));
     }
 
     [Theory]
@@ -432,9 +452,15 @@ public sealed class SyncPageRefreshTests : IDisposable
         await Sync();
 
         Assert.True(Assert.Single(Tasks).CleanedUp);
-        Assert.True(Assert.Single(_state.GetChangedTaskData()).CleanedUp);
+        Assert.Single(_state.GetChangedTaskData());
+        var cleanup = Assert.Single(_state.GetSession().PendingFields, field => field.Field == nameof(TaskModel.CleanedUp));
+        Assert.Equal(true, cleanup.Value);
         Assert.False(Assert.Single(_api.Tasks).CleanedUp);
         Assert.Contains("Tasks", _events);
+
+        await Sync();
+        Assert.True(Assert.Single(_api.Tasks).CleanedUp);
+        Assert.Empty(_state.GetChangedTaskData());
     }
 
     [Fact]

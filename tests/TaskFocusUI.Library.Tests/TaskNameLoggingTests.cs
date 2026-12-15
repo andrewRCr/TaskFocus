@@ -56,10 +56,15 @@ public sealed class TaskNameLoggingTests : IDisposable
         if (rename)
         {
             var task = Assert.Single(_data.GetDataStateTasks()!);
-            task.TaskName = BraceName;
-            // assigning a context while editing the name writes the task name to the log
-            task.ContextName = ContextName;
-            _data.UpdateTaskData(task);
+            using var name = _data.CaptureTaskField(task, nameof(task.TaskName), BraceName);
+            _data.AdmitEdit(name);
+            using var assignment = _data.CaptureTaskAssignment(task, project: false, ContextId);
+            _data.AdmitEdit(assignment);
+            Assert.Contains(_state.GetSession().PendingFields,
+                field => field.Field == nameof(task.TaskName) && Equals(field.Value, BraceName));
+            Assert.Contains(_state.GetSession().PendingFields,
+                field => field.Field == nameof(task.ContextId) && Equals(field.Value, ContextId));
+            Assert.Equal((BraceName, ContextId), (task.TaskName, task.ContextId));
         }
         else
         {
@@ -67,7 +72,7 @@ public sealed class TaskNameLoggingTests : IDisposable
         }
 
         var queued = Assert.Single(_state.GetChangedTaskData());
-        Assert.Equal(BraceName, queued.TaskName);
+        if (!rename) Assert.Equal(BraceName, queued.TaskName);
         Assert.Equal(ContextId, queued.ContextId);
         Assert.Contains(_logger.Entries, entry => entry.Level == LogLevel.Information && entry.Text.Contains(BraceName));
 

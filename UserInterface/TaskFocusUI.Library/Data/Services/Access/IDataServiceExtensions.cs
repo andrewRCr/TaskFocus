@@ -10,8 +10,10 @@ namespace TaskFocusUI.Library.Data.Services.Access
                                                           List<T> collectionSource) where T : ICollectionDisplayModel => 
             ((IDataServiceInternal)iface).ShiftCollectionOrderIndices(collectionDisplayModel, collectionSource);
 
-        public static void UpdateAllWorkingDataAfterPull(this IDataService iface) => 
-            ((IDataServiceInternal)iface).UpdateAllWorkingDataAfterPull();
+        public static void UpdateAllWorkingDataAfterPull(this IDataService iface) => iface.UpdateAllWorkingDataAfterPull(true);
+
+        internal static void UpdateAllWorkingDataAfterPull(this IDataService iface, bool force) =>
+            ((IDataServiceInternal)iface).UpdateAllWorkingDataAfterPull(force);
 
         public static void PerformCompletedTaskCleanup(this IDataService iface) => 
             ((IDataServiceInternal)iface).PerformCompletedTaskCleanup();

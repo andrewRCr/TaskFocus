@@ -70,7 +70,7 @@ namespace TaskFocusAPI.Library.DataAccess
             return _sqlDataAccess.LoadData<int, dynamic>("dbo.spTask_DeleteForUser", p, "TaskFocusData").Single() != 0;
         }
 
-        public ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId)
+        public ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false)
         {
             if (frontEndTask.Id == null)
             {
@@ -94,7 +94,8 @@ namespace TaskFocusAPI.Library.DataAccess
 
             // handle general user-editable properties
             dbTask.Completed = frontEndTask.Completed;
-            dbTask.TaskName = frontEndTask.TaskName?.Trim();
+            if (!preserveUnchangedName || dbTask.TaskName != frontEndTask.TaskName)
+                dbTask.TaskName = frontEndTask.TaskName?.Trim();
             dbTask.DueDate = frontEndTask.DueDate;
             dbTask.Starred = frontEndTask.Starred;
 

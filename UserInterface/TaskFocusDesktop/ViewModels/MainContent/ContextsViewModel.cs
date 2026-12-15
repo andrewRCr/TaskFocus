@@ -77,13 +77,11 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 ? _dataService.GetDataStateContexts()?.Find(x => x.Id == selectedId)
                 : null;
 
-            UnsubscribeFromTaskPropertyChangedEvents(FocusedContextTasks);
             if (context?.Id is int id)
             {
                 var tasks = _dataService.GetDataStateTasks();
                 FocusedContextName = context.ContextName.ToUpper();
                 FocusedContextTasks = new ObservableCollection<TaskDisplayModel>(tasks?.GetContextTasks(id) ?? []);
-                SubscribeToTaskPropertyChangedEvents(FocusedContextTasks);
             }
             else
             {

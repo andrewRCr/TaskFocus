@@ -13,31 +13,36 @@ public sealed class ScalarEditSyncTests
         using var f = new EditFixture();
         await f.SignIn();
         var task = f.Task();
-        f.Admit(f.Change(task, () => task.TaskName = "First"));
-        f.Data.UpdateTaskData(task);
+        using var first = f.Data.CaptureTaskField(task, nameof(task.TaskName), "First");
+        f.Admit(first);
+        var sent = new List<TaskModel>();
+        f.Api.RecordPut = body => sent.Add(Assert.IsType<TaskModel>(body));
         using var held = f.Api.Hold("task", "Put");
         var syncing = f.Sync.TrySync();
         await held.Arrived;
         var laterField = sameField ? nameof(task.TaskName) : nameof(task.Starred);
         object laterValue = sameField ? "Second" : true;
-        f.Admit(f.Change(task, () =>
-        {
-            if (sameField) task.TaskName = "Second";
-            else task.Starred = true;
-        }));
-        f.Data.UpdateTaskData(task);
+        using var later = f.Data.CaptureTaskField(task, laterField, laterValue);
+        f.Admit(later);
         held.Release();
 
         Assert.True(await syncing);
-        f.AssertPending((laterField, laterValue));
-        var queued = Assert.Single(f.State.GetChangedTaskData());
+        if (sameField) f.AssertPending((laterField, laterValue));
+        else f.AssertPending((laterField, laterValue), (nameof(task.TodayIndex), 0));
+        Assert.Single(f.State.GetChangedTaskData());
         var stored = f.Account.Tasks.Single(row => row.Id == task.Id);
-        Assert.Equal(stored.ServerLastUpdated, queued.ServerLastUpdated);
-        Assert.Equal("First", stored.TaskName);
-        Assert.False(stored.Starred);
+        var firstBody = Assert.Single(sent);
+        Assert.Equal(first!.Change.MadeAt, firstBody.ClientLastUpdated);
+        Assert.Equal(firstBody.ServerLastUpdated, stored.ServerLastUpdated);
+        Assert.Equal(("First", false), (stored.TaskName, stored.Starred));
+        Assert.Equal((sameField ? "Second" : "First", !sameField), (f.Task().TaskName, f.Task().Starred));
         Assert.True(await f.Sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
         f.AssertPending();
-        Assert.Equal(2, f.Api.TaskPuts.Count);
+        Assert.Equal(2, sent.Count);
+        Assert.Equal(later!.Change.MadeAt, sent[1].ClientLastUpdated);
+        Assert.Equal((sameField ? "Second" : "First", !sameField), (sent[1].TaskName, sent[1].Starred));
+        Assert.Equal((sent[1].TaskName, sent[1].Starred), (f.Account.Tasks.Single(row => row.Id == task.Id).TaskName,
+            f.Account.Tasks.Single(row => row.Id == task.Id).Starred));
     }
 
     [Theory]
@@ -61,7 +66,13 @@ public sealed class ScalarEditSyncTests
         f.Save(draft, "Old edit");
         var late = f.Submit(draft, "Late edit");
         f.Data.DeleteContext(draft);
-        f.AssertPending();
+        if (posted) f.AssertPending();
+        else
+        {
+            var pending = Assert.Single(f.State.GetSession().PendingFields);
+            Assert.Equal((1, nameof(TaskModel.TaskName), "Earlier write"), (pending.RowId, pending.Field, pending.Value));
+            Assert.True(late!.Row.Ended);
+        }
 
         hold.Release();
         Assert.True(await running);
@@ -163,13 +174,13 @@ public sealed class ScalarEditSyncTests
         if (delete || kind == "task") Assert.True(await f.Sync.TrySync());
         f.AssertPending();
 
-        Assert.Equal(delete || kind == "task" ? 2 : 3, f.Api.Writes.Count(w => w.Contains(":PUT:")));
+        Assert.Equal(delete ? 2 : 3, f.Api.Writes.Count(w => w.Contains(":PUT:")));
         Assert.Equal(delete ? 1 : 0, f.Api.Writes.Count(w => w.Contains(":DELETE:")));
         if (delete) return;
         if (kind == "task")
         {
-            Assert.Equal(new[] { "First", "First" }, f.Api.TaskPuts);
-            Assert.Equal("First", f.Account.Tasks.Single(t => t.Id == 1).TaskName);
+            Assert.Equal(new[] { "First", "First", "After staying" }, f.Api.TaskPuts);
+            Assert.Equal("After staying", f.Account.Tasks.Single(t => t.Id == 1).TaskName);
             return;
         }
 
@@ -191,14 +202,13 @@ public sealed class ScalarEditSyncTests
     }
 
     [Fact]
-    public async Task AServerWinnerConsumesAQueuedNameWhoseCallbackIsStillWaiting()
+    public async Task AWaitingNameIsSavedWhenItsCallbackIsAdmitted()
     {
         using var f = new EditFixture();
         await f.SignIn();
         var row = f.Task();
-        using var first = f.Change(row, () => row.TaskName = "Winner");
+        using var first = f.Data.CaptureTaskField(row, nameof(row.TaskName), "Winner");
         f.Admit(first);
-        f.Data.UpdateTaskData(row);
         f.Wire.LoseNextPut = "/api/task/put";
         Assert.False(await f.Sync.TrySync());
         using var held = f.Api.Hold("task", "Put");
@@ -209,23 +219,28 @@ public sealed class ScalarEditSyncTests
         choice.SetResult(false);
         Assert.False(await leaving);
 
-        using var waiting = f.Change(row, () => row.TaskName = "After staying");
-        using var star = f.Change(row, () => row.Starred = true);
+        using var waiting = f.Data.CaptureTaskField(row, nameof(row.TaskName), "After staying");
+        using var star = f.Data.CaptureTaskField(row, nameof(row.Starred), true);
         f.Admit(star);
-        f.Data.UpdateTaskData(row);
-        Assert.Equal("After staying", Assert.Single(f.State.GetChangedTaskData()).TaskName);
+        f.AssertPending((nameof(row.TaskName), "Winner"), (nameof(row.Starred), true), (nameof(row.TodayIndex), 0));
         held.Release();
         Assert.True(await draining);
-        Assert.Equal(new[] { "Winner", "Winner" }, f.Api.TaskPuts);
+        Assert.Equal(new[] { "Winner", "Winner", "Winner" }, f.Api.TaskPuts);
+        Assert.True(f.Account.Tasks.Single(task => task.Id == row.Id).Starred);
         Assert.Empty(f.State.GetChangedTaskData());
         f.AssertPending();
 
         var revision = f.Revision;
         f.Admit(waiting);
-        f.Data.UpdateTaskData(row);
+        f.AssertPending((nameof(row.TaskName), "After staying"));
+        Assert.Equal(revision + 1, f.Revision);
+        Assert.Equal("After staying", f.Task().TaskName);
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal(new[] { "Winner", "Winner", "Winner", "After staying" }, f.Api.TaskPuts);
+        var stored = f.Account.Tasks.Single(task => task.Id == row.Id);
+        Assert.Equal(("After staying", true), (stored.TaskName, stored.Starred));
         Assert.Empty(f.State.GetChangedTaskData());
         f.AssertPending();
-        Assert.Equal(revision, f.Revision);
     }
 
     [Theory]
@@ -304,27 +319,34 @@ public sealed class ScalarEditSyncTests
         Assert.Equal(45, f.Data.GetDataStateUserSettings()!.DeleteDelayDays);
     }
 
-    [Fact]
-    public async Task ReopeningAndRenamingACleanedUpTaskKeepsItVisible()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(null)]
+    public async Task ReopeningAndRenamingACleanedUpTaskKeepsItVisible(int? oldInboxIndex)
     {
         using var f = new EditFixture();
         var seed = f.Account.Tasks.Single(t => t.Id == 1);
         seed.Completed = seed.CleanedUp = true;
         seed.DateCompleted = DateTime.UtcNow.AddDays(-10);
+        seed.InboxIndex = oldInboxIndex;
         await f.SignIn();
         var task = f.Task();
-        f.Admit(f.Change(task, () => task.Completed = false));
-        f.Data.UpdateTaskData(task);
-        f.AssertPending((nameof(task.Completed), false));
+        using var reopen = f.Data.CaptureTaskField(task, nameof(task.Completed), false);
+        f.Admit(reopen);
+        f.AssertPending((nameof(task.Completed), false), (nameof(task.CleanedUp), false),
+            (nameof(task.DateCompleted), null), (nameof(task.InboxIndex), 2));
+        Assert.Equal((false, false, null, 2), (task.Completed, task.CleanedUp, task.DateCompleted, task.InboxIndex));
         Assert.True(await f.Sync.TrySync());
+        var reopened = f.Account.Tasks.Single(row => row.Id == task.Id);
+        Assert.Equal((false, false, null, 2), (reopened.Completed, reopened.CleanedUp, reopened.DateCompleted, reopened.InboxIndex));
         f.AssertPending();
         task = f.Task();
-        f.Admit(f.Change(task, () => task.TaskName = "First rename"));
-        f.Data.UpdateTaskData(task);
+        using var first = f.Data.CaptureTaskField(task, nameof(task.TaskName), "First rename");
+        f.Admit(first);
         await f.Data.FetchRemoteTaskData();
         task = f.Task();
-        f.Admit(f.Change(task, () => task.TaskName = "Second rename"));
-        f.Data.UpdateTaskData(task);
+        using var second = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Second rename");
+        f.Admit(second);
         f.AssertPending((nameof(task.TaskName), "Second rename"));
         Assert.True(await f.Sync.TrySync());
 
@@ -332,6 +354,7 @@ public sealed class ScalarEditSyncTests
         Assert.False(f.Task().CleanedUp);
         Assert.False(f.Task().Completed);
         Assert.Equal("Second rename", f.Task().TaskName);
+        Assert.Equal("Second rename", f.Account.Tasks.Single(row => row.Id == task.Id).TaskName);
     }
 
     [Theory]
@@ -352,35 +375,41 @@ public sealed class ScalarEditSyncTests
             await held.Arrived;
         }
 
-        f.Admit(f.Change(task, () => task.TaskName = "Keep this rename"));
-        f.Data.UpdateTaskData(task);
+        var idField = project ? nameof(task.ProjectId) : nameof(task.ContextId);
+        var nameField = project ? nameof(task.ProjectName) : nameof(task.ContextName);
+        var rankField = project ? nameof(task.ProjectIndex) : nameof(task.ContextIndex);
+        using var rename = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Keep this rename");
+        f.Admit(rename);
         string name = pending ? "Parent" : f.StoredCollectionName(!project);
-        f.Admit(f.Change(task, () =>
-        {
-            if (project) task.ProjectName = name;
-            else task.ContextName = name;
-        }));
-        f.Data.UpdateTaskData(task);
+        using var assignment = pending ? f.Data.CaptureTaskField(task, nameField, name)
+            : f.Data.CaptureTaskAssignment(task, project, 1);
+        f.Admit(assignment);
         var queued = Assert.Single(f.State.GetChangedTaskData());
-        Assert.Equal(pending ? (int?)null : 1, project ? queued.ProjectId : queued.ContextId);
+        int? selectedId = pending ? null : 1;
+        Assert.Equal(selectedId, queued[idField]);
+        Assert.Equal((selectedId, name, 0), ((int?)task[idField], (string?)task[nameField], (int?)task[rankField]));
         if (!pending)
         {
             if (project) f.Data.DeleteProject((ProjectDisplayModel)f.Collection(false));
             else f.Data.DeleteContext((ContextDisplayModel)f.Collection(true));
-            Assert.Null(project ? queued.ProjectId : queued.ContextId);
+            Assert.Null(queued[idField]);
         }
-        f.AssertPending((nameof(task.TaskName), "Keep this rename"));
+        f.AssertPending((nameof(task.TaskName), "Keep this rename"), (idField, null),
+            (nameField, pending ? name : null), (rankField, pending ? 0 : null));
+        Assert.Equal((null, pending ? name : null, pending ? 0 : null),
+            ((int?)task[idField], (string?)task[nameField], (int?)task[rankField]));
         held.Release();
         Assert.True(await f.Sync.TrySync());
 
         var stored = f.Account.Tasks.Single(row => row.Id == 1);
         Assert.Equal("Keep this rename", stored.TaskName);
         Assert.Null(project ? stored.ProjectId : stored.ContextId);
+        Assert.Equal(pending ? 0 : (int?)null, project ? stored.ProjectIndex : stored.ContextIndex);
         f.AssertPending();
     }
 
     [Fact]
-    public async Task AReorderAndUnstarRetainOnlyTheStarEdit()
+    public async Task AReorderAndUnstarKeepTheOtherTasksRank()
     {
         using var f = new EditFixture();
         foreach (var task in f.Account.Tasks)
@@ -391,17 +420,17 @@ public sealed class ScalarEditSyncTests
         await f.SignIn();
         var first = f.Task();
         var second = f.Data.GetDataStateTasks()!.Single(t => t.Id == 2);
-        f.Admit(f.Change(second, () => second.TodayIndex = 0));
-        f.Data.UpdateTaskData(second);
-        f.Admit(f.Change(first, () => first.TodayIndex = 1));
-        f.Data.UpdateTaskData(first);
-        f.AssertPending();
-        f.Admit(f.Change(first, () => first.Starred = false));
-        f.Data.UpdateTaskData(first);
-        f.AssertPending((nameof(first.Starred), false));
-        Assert.Null(f.State.GetChangedTaskData().Single(row => row.Id == 1).TodayIndex);
+        var ranks = f.Data.CaptureTaskRanks(nameof(first.TodayIndex), [(second, 0), (first, 1)]);
+        f.Data.AdmitTaskRanks(ranks);
+        foreach (var rank in ranks) rank?.Dispose();
+        f.AssertPending((nameof(first.TodayIndex), 1), (nameof(second.TodayIndex), 0));
+        using var unstar = f.Data.CaptureTaskField(first, nameof(first.Starred), false);
+        f.Admit(unstar);
+        f.AssertPending((nameof(first.Starred), false), (nameof(first.TodayIndex), null), (nameof(second.TodayIndex), 0));
+        Assert.Equal((false, null, 0), (first.Starred, first.TodayIndex, second.TodayIndex));
         Assert.True(await f.Sync.TrySync());
         Assert.Null(f.Account.Tasks.Single(row => row.Id == 1).TodayIndex);
+        Assert.Equal(0, f.Account.Tasks.Single(row => row.Id == 2).TodayIndex);
         Assert.False(f.Task().Starred);
         f.AssertPending();
     }

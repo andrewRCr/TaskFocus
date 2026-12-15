@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -9,7 +10,9 @@ using TaskFocusDesktop.CustomControls;
 using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.Views.Components;
 using TaskFocusDesktop.Views.Dialogs;
+using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusDesktop.ViewModels.Dialogs;
+using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusUI.Library.Tests;
 using Caliburn.Micro;
 using TaskFocusUI.Library.Models;
@@ -96,6 +99,41 @@ public sealed class TaskPickerTests
         vm.UserHasProjects = vm.UserHasContexts = true;
         return vm;
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task TaskPickerPersistsSelectionThroughItsListOwner(bool project) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var f = new EditFixture();
+        await f.SignIn();
+        var vm = new InboxViewModel(new EventAggregator(), new AppState { IsAuthenticated = true }, null!,
+            f.State, f.Data, f.Helper);
+        try
+        {
+            var row = f.Task();
+            var view = new TaskItemView { DataContext = row };
+            var list = new ListBox { DataContext = vm, Items = { view } };
+            typeof(TaskViewModelBase).GetMethod("OnViewLoaded", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(vm, [list]);
+            using var source = Mount(list);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            var picker = Descendants<CollectionPicker>(view).Single(p => p.IsProject == project);
+            Assert.Single(picker.Items);
+            picker.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+            Assert.Single(f.Api.TaskPuts);
+            var stored = f.Account.Tasks.Single(task => task.Id == row.Id);
+            Assert.Equal((1, 0), project ? (stored.ProjectId, stored.ProjectIndex) : (stored.ContextId, stored.ContextIndex));
+        }
+        finally
+        {
+            vm.StopWatchingTaskData();
+        }
+    });
 
     [Theory]
     [InlineData(true, true)]

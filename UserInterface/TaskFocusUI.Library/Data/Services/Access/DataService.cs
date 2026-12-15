@@ -38,9 +38,9 @@ namespace TaskFocusUI.Library.Data.Services
         // ====================
 
         // makes working copy clones of new data state
-        void IDataServiceInternal.UpdateAllWorkingDataAfterPull()
+        void IDataServiceInternal.UpdateAllWorkingDataAfterPull(bool force)
         {
-            UpdateWorkingTasksFromDataState();
+            if (!UpdateWorkingTasksFromDataState(force)) return;
             UpdateWorkingProjectsFromDataState();
             UpdateWorkingContextsFromDataState();
         }

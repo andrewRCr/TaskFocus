@@ -17,6 +17,7 @@ public sealed class ClientWriteRevisionTests
     {
         internal SessionApi Api { get; } = new();
         internal string? LoseNextPut { get; set; }
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpStatusCode?>>? ReplyBeforeSend { get; set; }
         public HttpClient APIClient { get; }
         public Transport()
         {
@@ -28,6 +29,7 @@ public sealed class ClientWriteRevisionTests
         {
             var path = request.RequestUri!.AbsolutePath;
             if (path == "/api/user/put/settings") request.RequestUri = new(APIClient.BaseAddress!, "/api/user/settings");
+            if (ReplyBeforeSend != null && await ReplyBeforeSend(request, token) is { } status) return new(status);
             var response = await base.SendAsync(request, token);
             if (request.Method == HttpMethod.Put && path.Equals(LoseNextPut, StringComparison.OrdinalIgnoreCase))
             {

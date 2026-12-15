@@ -245,12 +245,11 @@
                                       materialDesign:TextFieldAssist.HasClearButton="False"
                                       Margin="5 5 15 5" 
                                       Style="{StaticResource collectionTextInputStyle}"
-                                      SelectionChanged="CollectionComboBox_SelectionChanged"
                                       DropDownClosed="CollectionComboBox_DropDownClosed"
                                       ItemsSource="{Binding DataContext.LocalProjects, 
                                                     RelativeSource={RelativeSource AncestorType=ListBox}}"
                                       DisplayMemberPath="ProjectName"
-                                      SelectedValue="{Binding ProjectName}"
+                                      SelectedValue="{Binding ProjectName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                                       SelectedValuePath="ProjectName" />
 
                             <TextBlock x:Name="placeholderText" 
@@ -303,16 +302,14 @@
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
                             <customControls:CollectionPicker x:Name="collectionComboBox"
-                                         Text="{TemplateBinding Text}" 
                                          materialDesign:TextFieldAssist.HasClearButton="False"
                                          Margin="5 5 15 5" 
                                          Style="{StaticResource collectionTextInputStyle}"
                                          ItemsSource="{Binding DataContext.LocalContexts, 
                                                                RelativeSource={RelativeSource AncestorType=ListBox}}"
-                                         SelectionChanged="CollectionComboBox_SelectionChanged"
                                          DropDownClosed="CollectionComboBox_DropDownClosed"   
                                          DisplayMemberPath="ContextName"
-                                         SelectedValue="{Binding ContextName}"
+                                         SelectedValue="{Binding ContextName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                                          SelectedValuePath="ContextName" />
                             
                             <TextBlock x:Name="placeholderText" 
@@ -369,9 +366,8 @@
                         <Grid>
                             <DatePicker x:Name="dueDatePicker"
                                         Text="Due"     
-                                        SelectedDate="{Binding DueDate}"                                      
-                                        BorderBrush="{StaticResource ForegroundTertiaryBrush}"
-                                        SelectedDateChanged="DatePicker_SelectedDateChanged" />
+                                        SelectedDate="{Binding DueDate, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                                        BorderBrush="{StaticResource ForegroundTertiaryBrush}" />
 
                             <TextBlock x:Name="placeholderText" 
                                        IsHitTestVisible="False"
@@ -474,7 +470,7 @@
                                          Margin="0 0 0 0" />
 
                 <!-- starred "checkbox" -->
-                <customControls:CheckBoxButton IsChecked="{Binding Starred}"
+                <customControls:CheckBoxButton IsChecked="{Binding Starred, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                                                CheckBoxFocusEllipseHoverColor="{StaticResource BackgroundLightestGreyBrush}"
                                                CheckBoxFocusEllipsePressedColor="{StaticResource BackgroundLightestGreyBrush}"
                                                Style="{StaticResource taskItemCheckBoxButtonTemplate}"
@@ -503,12 +499,12 @@
                 </customControls:CheckBoxButton>
 
                 <!--completion checkbox-->
-                <CheckBox IsChecked="{Binding Completed}" 
+                <CheckBox IsChecked="{Binding Completed, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                           Margin="6 0 0 0"
                           Style="{StaticResource completedCheckBoxStyle}" />
 
                 <!--task name value-->
-                <TextBox Text="{Binding TaskName}"
+                <TextBox Text="{Binding TaskName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                          Margin="15 5 15 5"    
                          Style="{StaticResource taskTextInputStyle}" />
 
@@ -518,7 +514,7 @@
                           />
 
                 <!--context dropdown-->
-                <ComboBox Text="{Binding ContextName}" 
+                <ComboBox
                           Style="{StaticResource contextComboBoxTemplate}"
                           />
 

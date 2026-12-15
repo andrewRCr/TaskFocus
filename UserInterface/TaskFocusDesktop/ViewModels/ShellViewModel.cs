@@ -437,7 +437,7 @@ namespace TaskFocusDesktop.ViewModels
                     _refreshSaveChoice?.Invoke();
                     return;
                 }
-                const string title = "Collection edit couldn't be saved";
+                const string title = "Edit couldn't be saved";
                 if (_collectionLossStatus is { } open && open.Session == session)
                 {
                     open.Dialog.UpdateMessage(title, open.Dialog.Message + Environment.NewLine + message);

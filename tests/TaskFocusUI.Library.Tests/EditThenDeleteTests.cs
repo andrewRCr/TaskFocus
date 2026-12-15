@@ -124,9 +124,11 @@ namespace TaskFocusUI.Library.Tests
         public async Task DeletingATaskWhileItsEditIsSendingKeepsTheTimeOfTheEdit()
         {
             await LoadAsync();
-            Rename("task", 1);
-            var edited = Assert.Single(_state.GetChangedTaskData()).ClientLastUpdated;
-            _api.BeforeGetReply = () => Delete("task", 1);
+            var task = _data.GetDataStateTasks()!.Single(row => row.Id == 1);
+            using var edit = _data.CaptureTaskField(task, nameof(task.TaskName), "Renamed");
+            _data.AdmitEdit(edit);
+            var edited = Assert.Single(_state.GetSession().PendingFields).MadeAt;
+            _api.BeforePutReply = () => { Delete("task", 1); return Task.CompletedTask; };
 
             Assert.True(await _sync.TrySync());
 
@@ -144,6 +146,26 @@ namespace TaskFocusUI.Library.Tests
             AssertNothingPending();
             Assert.Equal(["PUT task 1", "DELETE task 1"], _api.Writes);
             Assert.DoesNotContain(_api.Tasks, task => task.Id == 1);
+        }
+
+        [Fact]
+        public async Task DeletingATaskDuringItsLookupSkipsTheSupersededEdit()
+        {
+            await LoadAsync();
+            var task = _data.GetDataStateTasks()!.Single(row => row.Id == 1);
+            using var edit = _data.CaptureTaskField(task, nameof(task.TaskName), "Renamed");
+            _data.AdmitEdit(edit);
+            _api.BeforeGetReply = () => Delete("task", 1);
+
+            Assert.True(await _sync.TrySync());
+            Assert.Empty(_api.Writes);
+            Assert.DoesNotContain(_data.GetDataStateTasks()!, row => row.Id == 1);
+            Assert.Equal(1, Assert.Single(_state.GetChangedTaskData()).Id);
+
+            Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+            Assert.Equal(["DELETE task 1"], _api.Writes);
+            Assert.DoesNotContain(_api.Tasks, row => row.Id == 1);
+            AssertNothingPending();
         }
 
         [Fact]

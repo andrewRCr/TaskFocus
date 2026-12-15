@@ -15,6 +15,7 @@ namespace TaskFocusUI.Library.Models
         private static readonly ConditionalWeakTable<object, Dictionary<string, ScalarChange>> Changes = new();
 
         internal long Order { get; } = Interlocked.Increment(ref _nextOrder);
+        internal DateTimeOffset MadeAt { get; } = DateTimeOffset.Now;
         internal object? Before { get; } = before;
         internal object? Value { get; } = value;
         internal bool IsEdit => !Equals(Before, Value);
@@ -69,6 +70,11 @@ namespace TaskFocusUI.Library.Models
                 if (!targetChanges.TryGetValue(name, out var previous) || change.Order > previous.Order)
                     targetChanges[name] = change;
             }
+        }
+
+        internal static void ClearChanges(object row)
+        {
+            lock (Gate) Changes.Remove(row);
         }
 
         internal static ScalarChange[] CarriedBy(object row)

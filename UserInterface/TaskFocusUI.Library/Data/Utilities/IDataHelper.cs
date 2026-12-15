@@ -10,7 +10,6 @@ namespace TaskFocusUI.Library.Data.Utilities
         ContextDisplayModel? FocusedContext { get; internal set; }
         List<TaskDisplayModel>? FocusedContextTasks { get; internal set; }
 
-        TaskDataCompareResult HasTaskDataChanged(TaskDisplayModel workingTask);
         bool IsTaskDueOrOverDue(TaskDisplayModel workingTask);
         List<TaskDisplayModel> GetTodayWorkingTasks();
 

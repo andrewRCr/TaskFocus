@@ -1,10 +1,10 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
+using TaskFocusUI.Library.Data.Services.Synchronization;
 using TaskFocusUI.Library.Data.Utilities;
 using TaskFocusUI.Library.Models;
 
@@ -12,44 +12,16 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
-        private int _taskUpdateEntered = 0;
-        private TaskDisplayModel? _taskBeingUpdated;
-
-        // helper methods
-        // ====================
         private void HandleTaskViewChanges(TaskDisplayModel task)
         {
-            // if has both project and context, task is no longer in inbox
-            if (task.InboxIndex != null && ((task.ProjectId != null && task.ContextId != null) || (task.CleanedUp)))
+            if (task.CleanedUp)
             {
-                task.InboxIndex = null;
+                task.InboxIndex = task.TodayIndex = task.ProjectIndex = task.ContextIndex = null;
+                return;
             }
-
-            // if task is no longer in Today view
-            if (task.TodayIndex != null && (
-                (!task.Starred && !_dataHelper.IsTaskDueOrOverDue(task))) || // neither starred nor due/overdue
-                (task.Completed && task.DateCompleted != DateTime.Now.Date) || // completed earlier than today
-                (task.CleanedUp))
-            {
-                task.TodayIndex = null;
-            }
-
-            if (task.ProjectIndex != null && task.CleanedUp)
-            {
-                task.ProjectIndex = null;
-            }
-
-            if (task.ContextIndex != null && task.CleanedUp)
-            {
-                task.ContextIndex = null;
-            }
-
-            // if task should now be in Today view
-            if (task.TodayIndex == null && (task.Starred || _dataHelper.IsTaskDueOrOverDue(task)) &&
-                !(task.Completed && task.DateCompleted != DateTime.Now.Date))
-            {
-                task.TodayIndex = NextIndex(_dataState.GetTasks()!, x => x.TodayIndex);
-            }
+            if (task.ProjectId != null && task.ContextId != null) task.InboxIndex = null;
+            if (!TodayEligible(task)) task.TodayIndex = null;
+            else task.TodayIndex ??= NextIndex(_dataState.GetWorkingTasks()!, x => x.TodayIndex);
         }
 
         // the server records its own completion date, in UTC, once it receives the change
@@ -58,7 +30,9 @@ namespace TaskFocusUI.Library.Data.Services
             if (task.Completed)
             {
                 // only when it is checked off here, so an older completion keeps the date it has (or lacks)
-                if (task.DateCompleted == null && !WasCompleted(task)) task.DateCompleted = DateTime.UtcNow;
+                if (task.DateCompleted == null) task.DateCompleted = DateTime.UtcNow;
+                if (_dataState.GetChangedSettingsData() == null && _dataState.GetUserSettings()!.CleanUpImmediately)
+                    task.CleanedUp = true;
                 return;
             }
 
@@ -69,172 +43,251 @@ namespace TaskFocusUI.Library.Data.Services
             task.CleanedUp = false;
             if (task.ProjectId == null || task.ContextId == null)
             {
-                task.InboxIndex = NextIndex(_dataState.GetTasks()!, x => x.InboxIndex);
+                task.InboxIndex = NextIndex(_dataState.GetWorkingTasks()!, x => x.InboxIndex);
             }
             if (task.ProjectId != null)
             {
-                task.ProjectIndex = NextIndex(_dataState.GetTasks()!.Where(x => x.ProjectId == task.ProjectId), x => x.ProjectIndex);
+                task.ProjectIndex = NextIndex(_dataState.GetWorkingTasks()!.Where(x => x.ProjectId == task.ProjectId), x => x.ProjectIndex);
             }
             if (task.ContextId != null)
             {
-                task.ContextIndex = NextIndex(_dataState.GetTasks()!.Where(x => x.ContextId == task.ContextId), x => x.ContextIndex);
+                task.ContextIndex = NextIndex(_dataState.GetWorkingTasks()!.Where(x => x.ContextId == task.ContextId), x => x.ContextIndex);
             }
         }
 
-        private bool WasCompleted(TaskDisplayModel task) => task.Id == null
-            ? _dataState.GetChangedTaskData().Find(x => x.TempLocalId == task.TempLocalId)?.Completed == true
-            : _dataState.GetTasks()!.Find(x => x.Id == task.Id)?.Completed == true;
-
-        private void HandleTaskProjectChanged(TaskDisplayModel task)
+        private void ApplyAssignment(TaskDisplayModel task, bool project, int? id, string? name)
         {
-            if (task.ProjectName == null) // project was unassigned
+            var rows = _dataState.GetWorkingTasks()!;
+            if (project)
             {
-                task.ProjectId = null;
-                task.ProjectIndex = null;
-
-                // if not already in inbox, will need InboxIndex assigned
-                if (task.InboxIndex == null)
-                {
-                    task.InboxIndex = NextIndex(_dataState.GetTasks()!, x => x.InboxIndex);
-                    //LogInformation($"{task.TaskName}: new InboxIndex is {task.InboxIndex}");
-                }
+                (task.ProjectId, task.ProjectName) = (id, name);
+                task.ProjectIndex = name == null ? null : NextIndex(rows.Where(row => row.ProjectId == id && (id != null || row.ProjectName == name)), row => row.ProjectIndex);
             }
-            else // has new assigned project
+            else
             {
-                // lookup ProjectId by projectName and assign
-                // note: unique project names are enforced on add/update
-                ProjectDisplayModel? FindAssignedProject()
-                {
-                    List<ProjectDisplayModel> userProjects = _dataState.GetProjects()!.ToList();
-                    return userProjects.Find(x => x.ProjectName == task.ProjectName);
-                }
-
-                ProjectDisplayModel? assignedProject = FindAssignedProject();
-                if (assignedProject == null)
-                {
-                    // for now, do nothing; this should never be triggered
-                    // leaving here in case in the future may change UI
-                    // to allow user to directly assign and create at the same time
-
-                    //ProjectModel newProject = new ProjectModel { ProjectName = task.ProjectName };
-                    //assignedProject = AddProject(newProject);
-                    //task.ProjectIndex = 0;
-                    //task.ProjectId =  assignedProject!.Id;
-                }
-                else
-                {
-                    // determine project index for task
-                    List<TaskDisplayModel> projectTasks = new();
-                    if (assignedProject.Id != null)
-                    {
-                        projectTasks = _dataState.GetTasks()!
-                            .Where(x => x.ProjectId == assignedProject.Id).ToList();
-                        task.ProjectId = assignedProject!.Id;
-                    }
-                    //else
-                    //{
-                    //    projectTasks = _dataState.GetTasks()!
-                    //        .Where(x => x.ProjectId == assignedProject.TempLocalId).ToList();
-                    //    task.ProjectId = assignedProject!.TempLocalId;
-                    //}
-
-                    task.ProjectIndex = NextIndex(projectTasks, x => x.ProjectIndex);
-                   // LogInformation($"{task.TaskName}: new ProjectId is {task.ProjectId}, projectName {task.ProjectName}");
-                }           
+                (task.ContextId, task.ContextName) = (id, name);
+                task.ContextIndex = name == null ? null : NextIndex(rows.Where(row => row.ContextId == id && (id != null || row.ContextName == name)), row => row.ContextIndex);
+                if (name != null) LogInformation($"{task.TaskName}: new ContextId is {id}, contextName {name}");
             }
+
+            if (name == null && !task.CleanedUp && task.InboxIndex == null)
+                task.InboxIndex = NextIndex(rows, row => row.InboxIndex);
         }
 
-        private void HandleTaskContextChanged(TaskDisplayModel task)
-        {
-            if (task.ContextName == null)  // context was unassigned
-            {
-                task.ContextId = null;
-                task.ContextIndex = null;
-
-                // if not already in inbox, will need InboxIndex assigned
-                if (task.InboxIndex == null)
-                {
-                    task.InboxIndex = NextIndex(_dataState.GetTasks()!, x => x.InboxIndex);
-                    //LogInformation($"{task.TaskName}: new InboxIndex is {task.InboxIndex}");
-                }
-            }
-            else // has new assigned context
-            {
-                // lookup ContextId by contextName and assign
-                // note: unique context names are enforced on add/update
-                ContextDisplayModel? FindAssignedContext()
-                {
-                    List<ContextDisplayModel> userContexts = _dataState.GetContexts()!.ToList();
-                    return userContexts.Find(x => x.ContextName == task.ContextName);
-                }
-
-                ContextDisplayModel? assignedContext = FindAssignedContext();
-                if (assignedContext == null)
-                {
-                    // for now, do nothing; this should never be triggered
-                    // leaving here in case in the future may change UI
-                    // to allow user to directly assign and create at the same time
-
-                    //ContextModel newContext = new ContextModel { ContextName = task.ContextName };
-                    //assignedContext = AddContext(newContext);
-                    //task.ContextIndex = 0;
-                    //task.ContextId = assignedContext!.Id;
-                }
-                else
-                {
-                    // determine context index for task
-                    List<TaskDisplayModel> contextTasks = new();
-                    if (assignedContext.Id != null)
-                    {
-                        contextTasks = _dataState.GetTasks()!
-                            .Where(x => x.ContextId == assignedContext.Id).ToList();
-                        task.ContextId = assignedContext!.Id;
-                    }
-
-                    task.ContextIndex = NextIndex(contextTasks, x => x.ContextIndex);
-                    LogInformation($"{task.TaskName}: new ContextId is {task.ContextId}, contextName {task.ContextName}");
-                    //LogInformation($"{task.TaskName}: new ContextIndex is {task.ContextIndex}")
-                }
-            }
-        }
+        private int? ResolveSavedParent(bool project, string? name) => project
+            ? _dataState.GetWorkingProjects()?.Find(row => row.ProjectName == name)?.Id
+            : _dataState.GetWorkingContexts()?.Find(row => row.ContextName == name)?.Id;
 
         // removing a task leaves a gap in the positions, so they only order a list: a new task goes after the highest
-        private static int NextIndex(IEnumerable<TaskDisplayModel> tasks, Func<TaskDisplayModel, int?> index) => (tasks.Max(index) ?? -1) + 1;
+        internal static int NextIndex(IEnumerable<TaskDisplayModel> tasks, Func<TaskDisplayModel, int?> index) => (tasks.Max(index) ?? -1) + 1;
 
-        // processes updated task data locally + flags for sync
-        private void ProcessLocalTaskUpdate(ClientSession session, TaskDataCompareResult compareResult, TaskDisplayModel workingTask)
+        private static readonly string[] TaskRanks = [nameof(TaskModel.InboxIndex), nameof(TaskModel.TodayIndex),
+            nameof(TaskModel.ProjectIndex), nameof(TaskModel.ContextIndex)];
+
+        private TaskDisplayModel ProjectTask(TaskDisplayModel basis)
         {
-            if (!compareResult.IndicesOnly)
-            {
-                HandleTaskCompletedChanged(workingTask);
-                // handle change of collection task belongs to
-                if (compareResult.ProjectNameChanged) { HandleTaskProjectChanged(workingTask); }
-                if (compareResult.ContextNameChanged) { HandleTaskContextChanged(workingTask); }
-                // handle any adjustments to which view pages the task appears in
-                HandleTaskViewChanges(workingTask);
-            }
+            var task = basis.Clone();
+            Session.ProjectTask(EditIdentity(basis) ?? basis, basis, task);
+            if (task.ProjectId is int project)
+                task.ProjectName = Session.RenameStamps.GetValueOrDefault((typeof(ProjectDisplayModel), project))?.Name.Value as string
+                    ?? task.ProjectName ?? _dataState.GetProjects()?.Find(row => row.Id == project)?.ProjectName;
+            if (task.ContextId is int context)
+                task.ContextName = Session.RenameStamps.GetValueOrDefault((typeof(ContextDisplayModel), context))?.Name.Value as string
+                    ?? task.ContextName ?? _dataState.GetContexts()?.Find(row => row.Id == context)?.ContextName;
+            ScalarChange.ClearChanges(task);
+            return task;
+        }
 
+        private bool UpdateWorkingTasksFromDataState(bool force = false)
+        {
+            var rows = _dataState.GetTasks()!.ConvertAll(ProjectTask);
+            if (!force && _dataState.GetWorkingTasks() is { } current && SyncRowComparison.SameRows(rows, current, SyncRowComparison.SameValues))
+                return false;
+            _dataState.SetWorkingTasks(rows);
+            return true;
+        }
+
+        void IDataServiceInternal.PublishTaskCreate(TaskDisplayModel queued, TaskDisplayModel saved)
+        {
+            var working = _dataState.GetWorkingTasks()!;
+            var draft = working.Find(row => row.Id == null && row.TempLocalId == queued.TempLocalId);
+            working.RemoveAll(row => row.Id == saved.Id);
+            if (queued.Deleted.HasValue)
+            {
+                if (draft != null) working.Remove(draft);
+                return;
+            }
+            var projected = ProjectTask(saved);
+            if (draft == null) working.Add(projected);
+            else draft.ValueAssign(projected);
+        }
+
+        public ScalarEdit? CaptureTaskField(TaskDisplayModel working, string field, object? value)
+        {
+            if (!ValidTaskValue(field, value)) return null;
+            if (field == nameof(TaskModel.TaskName)) value = ((string)value!).Trim();
+            var session = Session;
+            lock (session.Gate)
+            {
+                var edit = CaptureEdit(session, working, new ScalarChange(field, working[field], value));
+                if (edit != null && TaskRanks.Contains(field))
+                {
+                    var applies = RankMembership(working, field);
+                    edit.TaskGuard = basis =>
+                    {
+                        // a drop can follow a pending assignment or a star that placed the task in this list
+                        var membership = basis.Clone();
+                        foreach (var pending in edit.Row.Fields.Values)
+                            if (!TaskRanks.Contains(pending.Field) && pending.TaskGuard?.Invoke(basis) != false)
+                                membership[pending.Field] = pending.Value!;
+                        return applies(membership);
+                    };
+                }
+                return edit;
+            }
+        }
+
+        public ScalarEdit? CaptureTaskAssignment(TaskDisplayModel working, bool project, int? id) =>
+            CaptureTaskField(working, project ? nameof(TaskModel.ProjectId) : nameof(TaskModel.ContextId), id);
+
+        public ScalarEdit?[] CaptureTaskRanks(string rank, IEnumerable<(TaskDisplayModel Row, int Position)> changes)
+        {
+            var session = Session;
+            lock (session.Gate)
+                return session == Session && TaskRanks.Contains(rank)
+                    ? changes.Select(change => CaptureTaskField(change.Row, rank, change.Position)).ToArray() : [];
+        }
+
+        public void AdmitTaskRanks(IEnumerable<ScalarEdit?> batch)
+        {
+            var session = Session;
+            bool changed = false;
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return;
-                workingTask.ClientLastUpdated = DateTimeOffset.Now;
-                FindRow(_dataState.GetTasks(), workingTask)?.ValueAssign(workingTask);
+                foreach (var edit in batch)
+                    if (edit?.Session == session && !edit.Row.Ended && FindWorkingRow(edit.Row) is TaskDisplayModel task)
+                        changed |= AdmitTaskEdit(edit, task);
+            }
+            if (changed) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
+        }
 
-                var queue = _dataState.GetChangedTaskData();
-                var queued = FindRow(queue, workingTask);
-                if (queued != null) queued.ValueAssign(workingTask);
-                else if (workingTask.Id.HasValue) queue.Add(queued = workingTask.Clone());
-                if (queued != null) session.Restamp(queued);
+        private static Func<TaskDisplayModel, bool> RankMembership(TaskDisplayModel working, string rank)
+        {
+            var (project, context) = (working.ProjectId, working.ContextId);
+            return rank switch
+            {
+                nameof(TaskModel.ProjectIndex) => row => !row.CleanedUp && row.ProjectId == project,
+                nameof(TaskModel.ContextIndex) => row => !row.CleanedUp && row.ContextId == context,
+                nameof(TaskModel.InboxIndex) => row => !row.CleanedUp && (row.ProjectId == null || row.ContextId == null),
+                _ => TodayEligible
+            };
+        }
+
+        private static bool TodayEligible(TaskDisplayModel row) => !row.CleanedUp &&
+            (row.DateCompleted == null || row.DateCompleted == DateTime.Now.Date) &&
+            (row.Starred || row.DueDate <= DateTime.Now.Date);
+
+        private void AdmitAutomaticTaskEdit(TaskDisplayModel working, string field, object? value, Func<TaskDisplayModel, bool> guard)
+        {
+            var session = Session;
+            lock (session.Gate)
+            {
+                if (session != Session) return;
+                using var edit = CaptureTaskField(working, field, value);
+                if (edit == null) return;
+                edit.TaskGuard = guard;
+                AdmitEdit(edit);
             }
         }
 
-        // updates local "working" copy of task data, for use after sync
-        private void UpdateWorkingTasksFromDataState()
+        private bool AdmitTaskEdit(ScalarEdit edit, TaskDisplayModel working, bool relabel = false)
         {
-            List<TaskDisplayModel> workingDisplayTaskList = _dataState.GetTasks()!.ConvertAll(task => task.Clone());
-            _dataState.SetWorkingTasks(workingDisplayTaskList);
+            var session = edit.Session;
+            var field = edit.Change.PropertyName!;
+            if (edit.Settled || !ValidTaskValue(field, edit.Change.Value) || FindRow(_dataState.GetTasks(), working) is not { } basis)
+                return false;
+
+            var projected = ProjectTask(basis);
+            if (TaskRanks.Contains(field) && edit.TaskGuard?.Invoke(projected) == false) return false;
+            if (Equals(projected[field], edit.Change.Value))
+            {
+                session.Admit(edit, false);
+                edit.Row.AcceptedOrders[field] = Math.Max(edit.Order, edit.Row.AcceptedOrders.GetValueOrDefault(field));
+                return false;
+            }
+
+            session.Admit(edit, true);
+            if (edit.Row.Fields.GetValueOrDefault(field)?.Mutation != edit.Order) return false;
+            var task = projected.Clone();
+            task[field] = edit.Change.Value!;
+            if (field == nameof(task.Completed)) HandleTaskCompletedChanged(task);
+            var project = field is nameof(task.ProjectName) or nameof(task.ProjectId);
+            var context = field is nameof(task.ContextName) or nameof(task.ContextId);
+            if (!relabel && (project || context))
+            {
+                var label = project ? nameof(task.ProjectName) : nameof(task.ContextName);
+                var idField = project ? nameof(task.ProjectId) : nameof(task.ContextId);
+                var id = (int?)task[idField];
+                var name = (string?)task[label];
+                if (field == label) id = ResolveSavedParent(project, name);
+                else name = project ? _dataState.GetWorkingProjects()?.Find(row => row.Id == id && id.HasValue)?.ProjectName
+                    : _dataState.GetWorkingContexts()?.Find(row => row.Id == id && id.HasValue)?.ContextName;
+                ApplyAssignment(task, project, id, name);
+                session.Record(edit, field == label ? idField : label, task[field == label ? idField : label]);
+            }
+            if (!relabel && field != nameof(task.TaskName) && !TaskRanks.Contains(field)) HandleTaskViewChanges(task);
+            Func<TaskDisplayModel, bool>? cleanupGuard = field == nameof(task.CleanedUp) ? edit.TaskGuard : null;
+            if (field == nameof(task.Completed) && task.CleanedUp && !projected.CleanedUp)
+            {
+                // a local check-off can clean up in its own PUT while its placement is still current
+                var (completed, date) = (basis.Completed, basis.DateCompleted);
+                cleanupGuard = row => !row.Completed || (completed && row.DateCompleted == date);
+            }
+            if (cleanupGuard is { } completionGuard)
+            {
+                var (projectId, contextId) = (projected.ProjectId, projected.ContextId);
+                cleanupGuard = row => completionGuard(row) &&
+                    ParentId(edit.Row, nameof(row.ProjectId), row.ProjectId) == projectId &&
+                    ParentId(edit.Row, nameof(row.ContextId), row.ContextId) == contextId;
+                if (field == nameof(task.CleanedUp))
+                    edit.Row.Fields[field] = edit.Row.Fields[field] with { TaskGuard = cleanupGuard };
+            }
+            foreach (var derived in TaskRanks.Concat([nameof(task.CleanedUp), nameof(task.DateCompleted)]))
+                if (!relabel && derived != field && (!Equals(projected[derived], task[derived]) ||
+                    (project && derived == nameof(task.ProjectIndex)) ||
+                    (context && derived == nameof(task.ContextIndex))))
+                    session.Record(edit, derived, task[derived], taskGuard: derived == nameof(task.DateCompleted) ? null : cleanupGuard);
+            if (field == nameof(task.Completed) && !task.Completed && (basis.Completed || edit.Row.DoneMayBeStored))
+                edit.Row.Reopen = edit.Row.Fields.Values.Where(value => value.Mutation == edit.Order).ToArray();
+            var queue = _dataState.GetChangedTaskData();
+            var queued = FindRow(queue, working);
+            if (queued == null) queue.Add(queued = new() { Id = working.Id });
+            if (queued.Id.HasValue)
+            {
+                if (project || field == nameof(task.ProjectIndex))
+                    (queued.ProjectId, queued.ProjectName, queued.ProjectIndex) = (task.ProjectId, task.ProjectName, task.ProjectIndex);
+                if (context || field == nameof(task.ContextIndex))
+                    (queued.ContextId, queued.ContextName, queued.ContextIndex) = (task.ContextId, task.ContextName, task.ContextIndex);
+            }
+            session.Restamp(queued);
+            ScalarChange.ClearChanges(task);
+            working.ValueAssign(task);
+            return true;
         }
-    
+
+        private static int? ParentId(EditedRow row, string field, int? confirmed) =>
+            row.Fields.TryGetValue(field, out var pending) ? (int?)pending.Value : confirmed;
+
+        private static bool ValidTaskValue(string field, object? value) => field switch
+        {
+            nameof(TaskModel.TaskName) => value is string,
+            nameof(TaskModel.Completed) or nameof(TaskModel.Starred) or nameof(TaskModel.CleanedUp) => value is bool,
+            nameof(TaskModel.ProjectName) or nameof(TaskModel.ContextName) => value is null or string,
+            nameof(TaskModel.DueDate) => value is null or DateTime,
+            _ => (TaskRanks.Contains(field) || field is nameof(TaskModel.ProjectId) or nameof(TaskModel.ContextId)) && value is null or int
+        };
+
         // a completed task is deleted once more whole days than the delete delay have passed since its completion;
         // completion dates are UTC, so the age is the same in every time zone and across daylight saving
         private static bool IsExpired(TaskDisplayModel task, int deleteDelayDays) =>
@@ -247,11 +300,6 @@ namespace TaskFocusUI.Library.Data.Services
         private static bool IsAssignedToCollection(int? taskCollectionId, string? taskCollectionName, int? id, string name) =>
             id.HasValue ? taskCollectionId == id : taskCollectionId == null && taskCollectionName == name;
 
-        // each local edit gives the task and its queued change the same time. after signing in again, the task is the
-        // server's row while an older change to it may still wait to be sent; an automatic change to the row would
-        // overwrite that change, so it is left until the change is sent.
-        private bool IsBehindQueuedChange(TaskDisplayModel task) => QueuedChange(task) is TaskDisplayModel queued && queued.ClientLastUpdated != task.ClientLastUpdated;
-
         // manages completed task cleanedUp status; for use prior to each sync (expired tasks are deleted during it)
         void IDataServiceInternal.PerformCompletedTaskCleanup()
         {
@@ -259,25 +307,27 @@ namespace TaskFocusUI.Library.Data.Services
             var userSettings = _dataState.GetUserSettings()!;
             // a changed delay applies once it is saved, so a change made later on another device isn't undercut by it
             var completedTasks = _dataState.GetChangedSettingsData() != null ? [] : _dataState.GetWorkingTasks()!.Where(x =>
-                x.Completed && x.DateCompleted != null && !x.CleanedUp && !IsExpired(x, userSettings.DeleteDelayDays) && !IsBehindQueuedChange(x)).ToList();
+                x.Completed && x.DateCompleted != null && !x.CleanedUp && !IsExpired(x, userSettings.DeleteDelayDays)).ToList();
             foreach (var workingTask in completedTasks)
             {
                 int daysPassedSinceTaskCompletion = (DateTime.UtcNow - (DateTime)workingTask.DateCompleted!).Days;
                 int cleanupIntervalSetting = userSettings.CleanUpDelayDays;
                 if (userSettings.CleanUpImmediately || (daysPassedSinceTaskCompletion > cleanupIntervalSetting))
                 {
-                    workingTask.CleanedUp = true;
-                    UpdateTaskData(workingTask);
+                    var date = workingTask.DateCompleted;
+                    AdmitAutomaticTaskEdit(workingTask, nameof(TaskModel.CleanedUp), true,
+                        row => row.Completed && row.DateCompleted == date);
                 }
             }
 
             // remove TodayIndex from any completed (but not CleanedUp) tasks from view if completed > 1 day ago
             var oldCompletedTodayTasks = _dataState.GetWorkingTasks()!.Where(
-                x => x.TodayIndex != null && x.Completed && (x.DateCompleted < DateTime.Now.Date) && !IsBehindQueuedChange(x)).ToList();
+                x => x.TodayIndex != null && x.Completed && (x.DateCompleted < DateTime.Now.Date)).ToList();
             foreach (TaskDisplayModel workingTask in oldCompletedTodayTasks)
             {
-                // force update: will detect and remove TodayIndex, as well as shift other task indices accordingly if needed
-                UpdateTaskData(workingTask, true);
+                var date = workingTask.DateCompleted;
+                AdmitAutomaticTaskEdit(workingTask, nameof(TaskModel.TodayIndex), null,
+                    row => row.Completed && row.DateCompleted == date);
             }
         }
 
@@ -310,6 +360,7 @@ namespace TaskFocusUI.Library.Data.Services
                 lock (session.Gate)
                 {
                     session.Check();
+                    if (QueuedChange(task) != null) continue;
                     EndRow(session, task);
                     _dataState.GetTasks()!.Remove(task);
                     _dataState.GetWorkingTasks()?.RemoveAll(x => x.Id == task.Id);
@@ -335,30 +386,15 @@ namespace TaskFocusUI.Library.Data.Services
             int nextTodayIndex = NextIndex(combinedTodayTasks, x => x.TodayIndex);
             foreach (TaskDisplayModel task in combinedTodayTasks)
             {
-                if (task.DueDate <= DateTime.Now.Date && task.TodayIndex == null && !IsBehindQueuedChange(task))
+                if (task.DueDate <= DateTime.Now.Date && task.TodayIndex == null)
                 {
-                    task.TodayIndex = nextTodayIndex;
-                    UpdateTaskData(task, true);
+                    AdmitAutomaticTaskEdit(task, nameof(TaskModel.TodayIndex), nextTodayIndex, TodayEligible);
                     nextTodayIndex++;
                 }
             }
         }
 
         public List<TaskDisplayModel> GetTodayTasks() => _dataHelper.GetTodayWorkingTasks();
-
-        public bool IsTaskCurrentlyBeingUpdated(TaskDisplayModel task)
-        {
-            if (_taskBeingUpdated != null)
-            {
-                if (task.Id == null && task.TempLocalId != null)
-                {
-                    return _taskBeingUpdated.TempLocalId == task.TempLocalId;
-                }
-                else { return _taskBeingUpdated.Id == task.Id; }
-            }
-
-            return false;
-        }
 
         // data state CRUD operations
         // ====================
@@ -371,13 +407,27 @@ namespace TaskFocusUI.Library.Data.Services
         {
             var session = _dataState.GetSession();
             var taskList = await _taskEndpoint.GetAllTasksForUser();
-            session.Check();
-            var displayTaskList = _mapper.Map<List<TaskDisplayModel>>(taskList);
-            _dataState.SetTasks(displayTaskList);
-            UpdateWorkingTasksFromDataState();
-
-            _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
+            lock (session.Gate)
+            {
+                session.Check();
+                var queue = _dataState.GetChangedTaskData();
+                var displayTaskList = _mapper.Map<List<TaskDisplayModel>>(taskList);
+                foreach (var old in _dataState.GetTasks()?.ToArray() ?? [])
+                    if (old.Id == null)
+                    {
+                        if (IsLiveTaskDraft(old, queue)) displayTaskList.Add(old);
+                    }
+                    else if (!displayTaskList.Exists(task => task.Id == old.Id))
+                        DataSyncService.EndMissingTask(_dataState, session, old.Id.Value, notify: false);
+                displayTaskList.RemoveAll(task => task.Id.HasValue && queue.Exists(row => row.Id == task.Id && row.Deleted.HasValue));
+                _dataState.SetTasks(displayTaskList);
+                UpdateWorkingTasksFromDataState();
+            }
         }
+
+        internal static bool IsLiveTaskDraft(TaskDisplayModel row, List<TaskDisplayModel> queue) =>
+            row.Id == null && row.TempLocalId is int tempId && queue.Exists(queued =>
+                queued.Id == null && queued.TempLocalId == tempId && !queued.Deleted.HasValue);
 
         // validates request, processes local add, flags for sync, refreshes UI
         public void AddTask(TaskDisplayModel workingTask)
@@ -388,15 +438,15 @@ namespace TaskFocusUI.Library.Data.Services
 
             if (workingTask.ProjectName == null || workingTask.ContextName == null)
             {
-                workingTask.InboxIndex = NextIndex(_dataState.GetTasks()!, x => x.InboxIndex);
+                workingTask.InboxIndex = NextIndex(_dataState.GetWorkingTasks()!, x => x.InboxIndex);
             }
 
-            if (workingTask.ProjectName != null) HandleTaskProjectChanged(workingTask);
-            if (workingTask.ContextName != null) HandleTaskContextChanged(workingTask);
+            if (workingTask.ProjectName is string project) ApplyAssignment(workingTask, true, ResolveSavedParent(true, project), project);
+            if (workingTask.ContextName is string context) ApplyAssignment(workingTask, false, ResolveSavedParent(false, context), context);
 
             if (workingTask.Starred || _dataHelper.IsTaskDueOrOverDue(workingTask))
             {
-                workingTask.TodayIndex = NextIndex(_dataState.GetTasks()!, x => x.TodayIndex);
+                workingTask.TodayIndex = NextIndex(_dataState.GetWorkingTasks()!, x => x.TodayIndex);
             }
 
             lock (session.Gate)
@@ -460,7 +510,8 @@ namespace TaskFocusUI.Library.Data.Services
                     // only mark it: a push may already be sending its values
                     var queuedTask = _dataState.GetChangedTaskData().Find(x => x.Id == dataStateTask.Id);
                     if (queuedTask == null) _dataState.GetChangedTaskData().Add(queuedTask = dataStateTask.Clone());
-                    else queuedTask.Deleted = dataStateTask.Deleted;
+                    else (queuedTask.Deleted, queuedTask.ProjectId, queuedTask.ContextId) =
+                        (dataStateTask.Deleted, dataStateTask.ProjectId, dataStateTask.ContextId);
                     session.Restamp(queuedTask);
 
                     // local delete
@@ -473,41 +524,13 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
 
-        // validates request, performs additional processing, refreshes UI
         public void UpdateTaskData(TaskDisplayModel workingTask, bool forceUpdate = false)
         {
             var session = Session;
-            if (session.Leaving) return;
-            TaskDataCompareResult compareResult = _dataHelper.HasTaskDataChanged(workingTask);
-
-            if (compareResult.HasChanged || forceUpdate)
-            {
-                if (_taskBeingUpdated != null)
-                {
-                    if (workingTask.Id == null && workingTask.TempLocalId != _taskBeingUpdated.TempLocalId ||
-                        workingTask.Id != _taskBeingUpdated.Id)
-                    {
-                        // unlock
-                        Interlocked.Exchange(ref _taskUpdateEntered, 0);
-                        _taskBeingUpdated = null;
-                    }
-                }
-
-                // lock, to prevent other property changes during ProcessLocalTaskUpdate from triggering new Update calls
-                if (Interlocked.Increment(ref _taskUpdateEntered) != 1) { return; }
-                _taskBeingUpdated = workingTask;
-
-                // do any additional required processing (updating indices, etc)
-                // as well as update non-working local copies + flag for sync
-                ProcessLocalTaskUpdate(session, compareResult, workingTask);
-
-                // unlock
-                Interlocked.Exchange(ref _taskUpdateEntered, 0);
-                _taskBeingUpdated = null;
-
-                // trigger UI update
-                _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
-            }
+            lock (session.Gate)
+                foreach (var change in ScalarChange.CarriedBy(workingTask).OrderBy(change => change.Order))
+                    if (!session.HasCapture(change))
+                        AdmitEdit(CaptureEdit(session, workingTask, change));
         }
     }
 }

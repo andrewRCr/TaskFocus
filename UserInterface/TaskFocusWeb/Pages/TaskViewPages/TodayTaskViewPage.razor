@@ -76,14 +76,6 @@
         {         
             var combinedTodayTasks = DataService.GetTodayTasks();
             _todayTasks = combinedTodayTasks.OrderBy(x => x.TodayIndex).ToList();
-            SubscribeToTaskPropertyChangedEvents(_todayTasks);
         }
-    }
-
-    public override void Dispose()
-    {
-        // unsubscribe from event handlers
-        base.Dispose(); // for -= AppStateChanged; -= DataStateChanged;
-        UnsubscribeFromTaskPropertyChangedEvents(_todayTasks);
     }
 }

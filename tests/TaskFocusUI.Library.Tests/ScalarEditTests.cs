@@ -16,12 +16,22 @@ public sealed class ScalarEditTests
         await f.SignIn();
         var task = f.Task();
         f.State.GetTasks()!.Single(t => t.Id == task.Id).CleanedUp = true;
+        var stored = f.Account.Tasks.Single(t => t.Id == task.Id);
+        stored.CleanedUp = true;
+        TaskModel? sent = null;
+        f.Api.RecordPut = body => sent = Assert.IsType<TaskModel>(body);
 
-        f.Admit(f.Change(task, () => task.TaskName = "Mine"));
-        f.Data.UpdateTaskData(task);
+        using var rename = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Mine");
+        f.Admit(rename);
 
         f.AssertPending((nameof(task.TaskName), "Mine"));
-        Assert.Equal("Mine", Assert.Single(f.State.GetChangedTaskData()).TaskName);
+        Assert.Equal(("Mine", true, 0), (task.TaskName, task.CleanedUp, task.InboxIndex));
+        Assert.True(await f.Sync.TrySync());
+        Assert.NotNull(sent);
+        Assert.Equal(("Mine", true, 0), (sent.TaskName, sent.CleanedUp, sent.InboxIndex));
+        Assert.Equal(("Mine", true, 0),
+            (f.Account.Tasks.Single(t => t.Id == task.Id).TaskName, f.Task().CleanedUp, f.Task().InboxIndex));
+        f.AssertPending();
     }
 
     [Fact]
@@ -31,25 +41,23 @@ public sealed class ScalarEditTests
         await f.SignIn();
         var task = f.Task();
         var oldName = task.TaskName;
-        var rename = f.Change(task, () => task.TaskName = "Mine");
-        var star = f.Change(task, () => task.Starred = true);
+        using var rename = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Mine");
+        using var star = f.Data.CaptureTaskField(task, nameof(task.Starred), true);
         f.Admit(star);
-        f.Data.UpdateTaskData(task);
         f.Admit(rename);
-        f.Data.UpdateTaskData(task);
-        f.AssertPending((nameof(task.TaskName), "Mine"), (nameof(task.Starred), true));
+        f.AssertPending((nameof(task.TaskName), "Mine"), (nameof(task.Starred), true), (nameof(task.TodayIndex), 0));
 
-        var restore = f.Change(task, () => task.TaskName = oldName);
+        using var restore = f.Data.CaptureTaskField(task, nameof(task.TaskName), oldName);
         f.Admit(restore);
-        f.Data.UpdateTaskData(task);
         f.Admit(rename);
-        f.AssertPending((nameof(task.TaskName), oldName), (nameof(task.Starred), true));
+        f.AssertPending((nameof(task.TaskName), oldName), (nameof(task.Starred), true), (nameof(task.TodayIndex), 0));
         Assert.True(await f.Sync.TrySync());
         var revision = f.Revision;
         f.Admit(restore);
         f.AssertPending();
         Assert.Equal(revision, f.Revision);
-        Assert.Equal(oldName, f.Account.Tasks.Single(t => t.Id == task.Id).TaskName);
+        var stored = f.Account.Tasks.Single(t => t.Id == task.Id);
+        Assert.Equal((oldName, true, 0), (stored.TaskName, stored.Starred, stored.TodayIndex));
     }
 
     [Fact]
@@ -206,37 +214,39 @@ public sealed class ScalarEditTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ANameAlreadySavedByAnotherCallbackSettlesWhenItsCallbackFinishes(bool admitBeforeReply)
+    public async Task ANameWaitsForItsOwnCallbackBeforeSaving(bool admitBeforeReply)
     {
         using var f = new EditFixture();
         await f.SignIn();
         var task = f.Task();
-        var rename = f.Change(task, () => task.TaskName = "Mine");
-        f.Admit(f.Change(task, () => task.Starred = true));
-        f.Data.UpdateTaskData(task);
+        var original = task.TaskName;
+        using var rename = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Mine");
+        using var star = f.Data.CaptureTaskField(task, nameof(task.Starred), true);
+        f.Admit(star);
         var beforeRename = f.Revision;
         using var held = f.Api.Hold("task", "Put");
         var syncing = f.Sync.TrySync();
         await held.Arrived;
-        Assert.Equal("Mine", f.Account.Tasks.Single(t => t.Id == task.Id).TaskName);
+        var first = f.Account.Tasks.Single(t => t.Id == task.Id);
+        Assert.Equal((original, true), (first.TaskName, first.Starred));
         if (admitBeforeReply)
         {
             f.Admit(rename);
-            f.Data.UpdateTaskData(task);
-            f.AssertPending((nameof(task.TaskName), "Mine"), (nameof(task.Starred), true));
+            f.AssertPending((nameof(task.TaskName), "Mine"), (nameof(task.Starred), true), (nameof(task.TodayIndex), 0));
         }
         held.Release();
         Assert.True(await syncing);
-        if (!admitBeforeReply)
-        {
-            f.Admit(rename);
-            f.Data.UpdateTaskData(task);
-        }
+        if (!admitBeforeReply) f.Admit(rename);
 
         Assert.Equal(beforeRename + 1, f.Revision);
-        f.AssertPending();
+        f.AssertPending((nameof(task.TaskName), "Mine"));
+        Assert.Single(f.State.GetChangedTaskData());
+        Assert.Equal("Mine", f.Task().TaskName);
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal(new[] { original, "Mine" }, f.Api.TaskPuts);
+        Assert.Equal("Mine", f.Account.Tasks.Single(t => t.Id == task.Id).TaskName);
         Assert.Empty(f.State.GetChangedTaskData());
-        Assert.Single(f.Api.Writes);
+        f.AssertPending();
     }
 
     [Theory]

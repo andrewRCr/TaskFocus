@@ -65,12 +65,12 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpPut]
-        public IActionResult Put(TaskModel updatedTask)
+        public IActionResult Put(TaskModel updatedTask, [FromQuery] bool preserveUnchangedName = false)
         {
             if (updatedTask.Id is null or <= 0 || updatedTask.TaskName == null) { return BadRequest(); }
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.UpdateTaskData(updatedTask, userId) switch
+            return _taskData.UpdateTaskData(updatedTask, userId, preserveUnchangedName) switch
             {
                 ResourceUpdateResult.Updated => Ok(),
                 ResourceUpdateResult.InvalidParent => BadRequest(),

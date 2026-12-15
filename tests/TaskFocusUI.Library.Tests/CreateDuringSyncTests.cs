@@ -46,7 +46,7 @@ public sealed class CreateDuringSyncTests : IDisposable
     public async Task CreateDuringDeletionReadStaysOnPageAndIsAcknowledgedOnNextSync(string resource)
     {
         await LoadAsync();
-        await DuringListReadAsync(resource, 2, () => Add(resource, "New", completed: resource == "task"));
+        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () => Add(resource, "New", completed: resource == "task"));
 
         var saved = Assert.Single(Saved(resource));
         var page = Assert.Single(Page(resource));
@@ -60,11 +60,18 @@ public sealed class CreateDuringSyncTests : IDisposable
         }
         Assert.Empty(_api.PostedNames);
 
-        Assert.True(await _sync.TrySync());
+        if (resource == "task")
+        {
+            await DuringListReadAsync(resource, 1, () =>
+                Assert.Equal(FakeApi.User, Assert.IsType<TaskDisplayModel>(Assert.Single(Page(resource))).UserId));
+        }
+        else Assert.True(await _sync.TrySync());
 
         var serverId = Assert.Single(_api.ServerIds(resource));
         Assert.Equal(new[] { "New" }, _api.PostedNames);
-        foreach (var copy in new[] { saved, page, queued, Assert.Single(Saved(resource)), Assert.Single(Page(resource)) })
+        var acknowledged = new[] { Assert.Single(Saved(resource)), Assert.Single(Page(resource)) };
+        ISyncableData[] copies = resource == "task" ? [page, .. acknowledged] : [saved, page, queued, .. acknowledged];
+        foreach (var copy in copies)
         {
             Assert.Equal(serverId, copy.Id);
             Assert.Null(copy.TempLocalId);
@@ -72,9 +79,10 @@ public sealed class CreateDuringSyncTests : IDisposable
             Assert.Equal(_api.LastCreateClientTime, copy.ClientLastUpdated);
             if (copy is TaskDisplayModel done) Assert.Equal(_api.CompletionDate, done.DateCompleted);
         }
-        // the production lists don't return the owner, so only the acknowledged copies carry it
-        foreach (var copy in new[] { saved, page, queued })
-            Assert.Equal(FakeApi.User, copy is TaskDisplayModel task ? task.UserId : ((ProjectDisplayModel)copy).UserId);
+        if (resource == "task") Assert.Equal(FakeApi.User, Assert.IsType<TaskDisplayModel>(page).UserId);
+        else
+            foreach (var copy in new[] { saved, page, queued })
+                Assert.Equal(FakeApi.User, ((ProjectDisplayModel)copy).UserId);
         Assert.Empty(Queued(resource));
         Assert.Equal(ESyncStatus.Synchronized, _data.GetCurrentSyncStatus());
     }
@@ -89,7 +97,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         var first = Assert.Single(Page(resource));
         var firstTemporaryId = first.TempLocalId;
         int? secondTemporaryId = null;
-        await DuringListReadAsync(resource, 2, () =>
+        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () =>
         {
             Add(resource, "Second");
             secondTemporaryId = Page(resource).Single(row => Name(row) == "Second").TempLocalId;
@@ -115,13 +123,24 @@ public sealed class CreateDuringSyncTests : IDisposable
     [Theory]
     [InlineData("task")]
     [InlineData("project")]
-    public async Task RenameImmediatelyAfterCreateIsSavedOnNextSync(string resource)
+    [InlineData("task", true)]
+    public async Task RenameImmediatelyAfterCreateIsSavedOnNextSync(string resource, bool capturedBeforePost = false)
     {
         await LoadAsync();
         Add(resource, "Before");
         var page = Assert.Single(Page(resource));
 
-        await DuringListReadAsync(resource, 1, () => Rename(page, "After"));
+        if (page is TaskDisplayModel draft)
+        {
+            using var beforePost = capturedBeforePost ? _data.CaptureTaskField(draft, nameof(draft.TaskName), "After") : null;
+            await DuringListReadAsync(resource, 1, () =>
+            {
+                using var duringPull = capturedBeforePost ? null : _data.CaptureTaskField(draft, nameof(draft.TaskName), "After");
+                _data.AdmitEdit(beforePost ?? duringPull);
+                Assert.Equal("After", Name(Assert.Single(Page(resource))));
+            });
+        }
+        else await DuringListReadAsync(resource, 1, () => Rename(page, "After"));
 
         Assert.True(await _sync.TrySync());
         Assert.Equal(new[] { "Before" }, _api.PostedNames);
@@ -342,7 +361,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         _api.Projects.Add(2, new ProjectModel { Id = 2, ProjectName = "Remaining", OrderIndex = 1 });
         await LoadAsync();
 
-        await DuringListReadAsync(resource, 2, () =>
+        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () =>
         {
             if (resource == "task") _api.Tasks.Remove(1);
             else _api.Projects.Remove(1);
@@ -385,7 +404,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         if (resource == "task") _state.GetChangedTaskData().Clear();
         else _state.GetChangedProjectData().Clear();
 
-        await DuringListReadAsync(resource, 2, () => Add(resource, "Already deleted", deleted: DateTimeOffset.Now));
+        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () => Add(resource, "Already deleted", deleted: DateTimeOffset.Now));
 
         Assert.Empty(Saved(resource));
         Assert.Empty(Page(resource));

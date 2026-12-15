@@ -103,7 +103,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 List<TaskDisplayModel> unorderedCompletedTasks = _dataService.GetDataStateTasks()!.Where(x => x.Completed).ToList();
            
                 CompletedTasks = new ObservableCollection<TaskDisplayModel>(unorderedCompletedTasks.OrderBy(x => x.DateCompleted).ToList());
-                SubscribeToTaskPropertyChangedEvents(CompletedTasks);
                 LocalTasks = CompletedTasks;
 
                 ShowEmptyTaskListTutorialText = CompletedTasks.Count == 0;
@@ -122,18 +121,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             LoadAllLocalData();
             //_logger.Info("CompletedViewModel: returned true on HandleDataStateChanged!");
             return true;
-        }
-
-        // ViewSwitchedEvent handler
-        public override async Task HandleAsync(ViewSwitchedEvent message, CancellationToken cancellationToken)
-        {
-            if (message.SwitchedContentPanel == ViewCatalog.ContentPanel.MainContent &&
-                ActiveMainContentView == ViewCatalog.MainContentView.Completed)
-            {
-                UnsubscribeFromTaskPropertyChangedEvents(CompletedTasks);
-            }
-
-            await base.HandleAsync(message, cancellationToken);
         }
     }
 }

@@ -65,13 +65,13 @@ namespace TaskFocusUI.Library.Data.Services
             if (name.Length == 0) return $"Enter a {kind} name.";
             if (CollectionNames.LengthError(name, project) is { } error) return error;
 
-            ICollectionDisplayModel row;
+            bool tasksRelabelled = false;
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving || attempt.Row.Ended ||
                     FindWorkingRow(attempt.Row) is not ICollectionDisplayModel current)
                     return $"This {kind} is no longer available.";
-                row = current;
+                var row = current;
                 if (attempt.Row.AcceptedOrders.GetValueOrDefault(attempt.Change.PropertyName!) >= attempt.Order) return null;
                 if (!IsCollectionNameUnique(row, name)) return $"That {kind} name is already in use.";
                 if (row.Name == name)
@@ -79,22 +79,36 @@ namespace TaskFocusUI.Library.Data.Services
                     attempt.Row.AcceptedOrders[attempt.Change.PropertyName!] = attempt.Order;
                     return null;
                 }
-            }
-
-            // task updates resolve the previous name and retain their assigned positions
-            if (row is ProjectDisplayModel p)
-                foreach (var task in ProjectTasks(p.Id, p.ProjectName)) { task.ProjectName = name; UpdateTaskData(task); }
-            if (row is ContextDisplayModel c)
-                foreach (var task in ContextTasks(c.Id, c.ContextName)) { task.ContextName = name; UpdateTaskData(task); }
-
-            lock (session.Gate)
-            {
-                if (session != Session || session.Leaving || attempt.Row.Ended) return null;
+                // a collection rename keeps each child's membership and position
+                var tasks = project ? ProjectTasks(row.Id, row.Name) : ContextTasks(row.Id, row.Name);
+                var label = project ? nameof(TaskDisplayModel.ProjectName) : nameof(TaskDisplayModel.ContextName);
+                foreach (var task in tasks)
+                {
+                    if (row.Id.HasValue)
+                    {
+                        task.Relabel(project, name);
+                        tasksRelabelled = true;
+                        continue;
+                    }
+                    using var edit = CaptureEdit(session, task, new ScalarChange(label, task[label], name));
+                    if (edit != null) tasksRelabelled |= AdmitTaskEdit(edit, task, relabel: true);
+                }
                 session.Admit(attempt, true);
-                if (attempt.Row.Fields.GetValueOrDefault(attempt.Change.PropertyName!)?.Mutation == attempt.Order &&
-                    FindWorkingRow(attempt.Row) is ICollectionDisplayModel current)
-                    RecordCollectionEdit(session, current);
+                if (attempt.Row.Fields.GetValueOrDefault(attempt.Change.PropertyName!) is { } field &&
+                    field.Mutation == attempt.Order)
+                {
+                    if (row.Id is int id)
+                    {
+                        var children = tasks.Concat(_dataState.GetTasks()!)
+                            .Concat(_dataState.GetChangedTaskData().Where(task => task.Deleted.HasValue));
+                        var ids = children.Where(task => task.Id.HasValue && (project ? task.ProjectId : task.ContextId) == id)
+                            .Select(task => task.Id!.Value).Distinct();
+                        session.RenameStamps[(attempt.Row.Kind, id)] = new(field, project, id, ids.ToDictionary(child => child, _ => (long?)0));
+                    }
+                    RecordCollectionEdit(session, row);
+                }
             }
+            if (tasksRelabelled) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
             _dataState.InvokeDataStateChanged(project ? nameof(EDataRefreshType.Projects) : nameof(EDataRefreshType.Contexts));
             return null;
         }
@@ -165,7 +179,12 @@ namespace TaskFocusUI.Library.Data.Services
             {
                 if (session != Session || session.Leaving || edit.Row.Ended) return;
                 var working = FindWorkingRow(edit.Row);
-                session.Admit(edit, working != null && edit.Change.IsEdit && IsValid(working, edit.Change));
+                if (working is TaskDisplayModel task)
+                {
+                    if (AdmitTaskEdit(edit, task))
+                        _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
+                }
+                else session.Admit(edit, working != null && edit.Change.IsEdit && IsValid(working, edit.Change));
             }
         }
 

@@ -3,6 +3,8 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.API;
@@ -45,6 +47,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataService = dataService;
 
             _dataService.SyncRequestHandler += DataService_SyncRequested;
+            ((IDataStateInternal)_dataState).TaskEditLost += (token, notice) => CollectionEditLost?.Invoke(token, notice);
         }
 
         // helper methods
@@ -153,7 +156,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 var choice = choose();
                 if (await Task.WhenAny(choice, save).WaitAsync(session.Token) == save && await save)
                     return accepted = true;
-                return accepted = await choice.WaitAsync(session.Token) || required;
+                accepted = await choice.WaitAsync(session.Token) || required;
+                if (accepted && save.IsCompleted && session.FailedCompletion is { Deleted: null } task)
+                {
+                    try { await PushTasks(session, task).WaitAsync(TimeSpan.FromSeconds(15), session.Token); }
+                    catch (Exception ex) { LogError(ex.Message); }
+                }
+                return accepted;
             }
             catch (OperationCanceledException) when (session.Token.IsCancellationRequested)
             {
@@ -280,8 +289,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
             var today = Clock.GetLocalNow().Date;
             // an acknowledged create can change grouping even when both copies already hold the new ID
-            if (pushResult.NumRowsInserted > 0 || previousUserPageValues != GetUserPageValues() || PageRowsNeedRefresh(session, today))
-                _dataService.UpdateAllWorkingDataAfterPull();
+            _dataService.UpdateAllWorkingDataAfterPull(pushResult.NumRowsInserted > 0 ||
+                previousUserPageValues != GetUserPageValues() || PageRowsNeedRefresh(session, today));
             // clean up again with the settings this sync saved or pulled, so choosing "Immediately" or a shorter delay shows
             // at once (the next sync sends the changes)
             _dataService.PerformCompletedTaskCleanup();
@@ -313,12 +322,10 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
         private bool PageRowsNeedRefresh(ClientSession session, DateTime today)
         {
-            var tasks = _dataState.GetTasks()!;
             var previousDate = session.LastPageDecisionDate ?? _dataState.GetLastSync().Date;
-            return !SyncRowComparison.SameRows(tasks, _dataState.GetWorkingTasks()!, SyncRowComparison.SameValues) ||
-                   !SyncRowComparison.SameRows(_dataState.GetProjects()!, _dataState.GetWorkingProjects()!, SyncRowComparison.SameValues) ||
+            return !SyncRowComparison.SameRows(_dataState.GetProjects()!, _dataState.GetWorkingProjects()!, SyncRowComparison.SameValues) ||
                    !SyncRowComparison.SameRows(_dataState.GetContexts()!, _dataState.GetWorkingContexts()!, SyncRowComparison.SameValues) ||
-                   (previousDate != today && tasks.Any(task => task.DueDate is DateTime due &&
+                   (previousDate != today && _dataState.GetWorkingTasks()!.Any(task => task.DueDate is DateTime due &&
                        DuePresentation(due, previousDate) != DuePresentation(due, today)));
         }
 
@@ -328,6 +335,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
         private async Task<DataSyncResult> PushSync(ClientSession session)
         {
+            session.PushPass++;
             DataSyncResult result = new();
             if (_dataState.GetChangedUserData() is UserDisplayModel user)
                 result = _dataHelper.CombineSyncResults(result, await PushSyncableUserData(session, user));
@@ -336,7 +344,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 result = _dataHelper.CombineSyncResults(result, await PushSyncableUserData(session, settings));
             session.Check();
 
-            result = _dataHelper.CombineSyncResults(result, await PushRows(session, _dataState.GetChangedTaskData(), row => row.Clone()));
+            result = _dataHelper.CombineSyncResults(result, await PushTasks(session));
             session.Check();
             result = _dataHelper.CombineSyncResults(result, await PushRows(session, _dataState.GetChangedProjectData(), row => row.Clone()));
             session.Check();
@@ -372,7 +380,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                             sent.ServerLastUpdated = DateTimeOffset.Now;
                         create = sent switch
                         {
-                            TaskDisplayModel task => _mapper.Map<TaskModel>(task),
                             ProjectDisplayModel project => _mapper.Map<ProjectModel>(project),
                             ContextDisplayModel context => _mapper.Map<ContextModel>(context),
                             _ => throw new InvalidOperationException()
@@ -547,10 +554,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 {
                     switch (data.DataType)
                     {
-                        case ESyncableDataType.Task:
-                            await PushNewTask(session, (TaskDisplayModel)data, (TaskDisplayModel)queued,
-                                (TaskModel)create!, write!);
-                            break;
                         case ESyncableDataType.Project:
                             await PushNewProject(session, (ProjectDisplayModel)data, (ProjectDisplayModel)queued,
                                 (ProjectModel)create!, write!);
@@ -572,13 +575,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 switch (data.DataType)
                 {
-                    case ESyncableDataType.Task:
-
-                        // needs only the ID; the server accepts a task that is already gone
-                        await _taskEndpoint.DeleteTask(_mapper.Map<TaskModel>((TaskDisplayModel)data));
-
-                        break;
-
                     case ESyncableDataType.Project:
 
                         ProjectModel? serverProject = await _projectEndpoint.GetProjectById((int)data.Id);
@@ -602,58 +598,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 switch (data.DataType)
                 {
-                    case ESyncableDataType.Task:
-                    {
-                        TaskModel serverTask = await _taskEndpoint.GetTaskById((int)data.Id);
-                        TaskModel sent;
-                        ClientWrite? dispatch = null;
-                        lock (session.Gate)
-                        {
-                            session.Check();
-                            if (!queued.Deleted.HasValue) ((TaskDisplayModel)data).ValueAssign((TaskDisplayModel)queued);
-                            if (serverTask.ClientLastUpdated > data.ServerLastUpdated)
-                            {
-                                serverTask.ServerLastUpdated = DateTimeOffset.Now;
-                                serverTask.ClientLastUpdated = data.ServerLastUpdated;
-                                sent = serverTask;
-                            }
-                            else
-                            {
-                                data.ServerLastUpdated = DateTimeOffset.Now;
-                                sent = _mapper.Map<TaskModel>(data);
-                                dispatch = session.Snapshot(queued, sent, data.ClientLastUpdated, data.Deleted);
-                            }
-                        }
-
-                        await _taskEndpoint.UpdateTask(sent);
-                        lock (session.Gate)
-                        {
-                            session.Check();
-                            if (dispatch == null)
-                            {
-                                revision = AcknowledgeWinner(session, data, queued);
-                                break;
-                            }
-
-                            revision = dispatch.Revision;
-                            session.Acknowledge(dispatch);
-                            session.PushedTasks.Add(sent);
-                            var rows = _dataState.GetTasks()!;
-                            int index = rows.FindIndex(x => x.Id == data.Id);
-                            if (index >= 0)
-                            {
-                                if (IsSameRevision(session, queued, dispatch)) rows[index] = (TaskDisplayModel)data;
-                                else rows[index].ServerLastUpdated = data.ServerLastUpdated;
-                            }
-                            var page = _dataState.GetWorkingTasks()!.Find(x => x.Id == data.Id);
-                            if (page != null) page.ServerLastUpdated = data.ServerLastUpdated;
-                            result.NumRowsUpdated++;
-                        }
-                        break;
-                    }
-
                     case ESyncableDataType.Project:
-                        revision = await PushCollection(session, (ProjectDisplayModel)data, (ProjectDisplayModel)queued,
+                        (revision, result) = await PushCollection(session, (ProjectDisplayModel)data, (ProjectDisplayModel)queued,
                             _projectEndpoint.GetProjectById, _projectEndpoint.UpdateProject,
                             _dataState.GetChangedProjectData(), _dataState.GetProjects()!, _dataState.GetWorkingProjects()!,
                             (row, value) => row.ValueAssign(value));
@@ -661,7 +607,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         break;
 
                     case ESyncableDataType.Context:
-                        revision = await PushCollection(session, (ContextDisplayModel)data, (ContextDisplayModel)queued,
+                        (revision, result) = await PushCollection(session, (ContextDisplayModel)data, (ContextDisplayModel)queued,
                             _contextEndpoint.GetContextById, _contextEndpoint.UpdateContext,
                             _dataState.GetChangedContextData(), _dataState.GetContexts()!, _dataState.GetWorkingContexts()!,
                             (row, value) => row.ValueAssign(value));
@@ -673,34 +619,64 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             return (result, revision);
         }
 
-        private async Task<long?> PushCollection<T, TModel>(ClientSession session, T sent, T queued,
+        private async Task<(long? Revision, DataSyncResult Result)> PushCollection<T, TModel>(ClientSession session, T sent, T queued,
             Func<int, Task<TModel?>> lookup, Func<TModel, Task> put,
             List<T> queue, List<T> saved, List<T> working, Action<T, T> apply)
             where T : class, ICollectionDisplayModel where TModel : class, ICollectionWriteModel
         {
             int id = sent.Id!.Value;
-            var body = await lookup(id);
+            var key = (typeof(T), id);
+            DataSyncResult result = new();
+            TModel? body;
             ClientWrite? dispatch = null;
-            try
+            RenameStamp? rename;
+            lock (session.Gate)
             {
-                if (body != null)
+                session.Check();
+                if (session.RenameStamps.TryGetValue(key, out var pending)) pending.FirstPushPass ??= session.PushPass;
+            }
+            while ((body = await lookup(id)) != null)
+            {
+                int[] children;
+                lock (session.Gate)
                 {
-                    lock (session.Gate)
+                    session.Check();
+                    if (queued.Deleted.HasValue || !queue.Contains(queued)) return (null, result);
+                    rename = session.RenameStamps.GetValueOrDefault(key);
+                    if (rename != null) rename.FirstPushPass ??= session.PushPass;
+                    // a reader may have pulled since an earlier pass stamped the children
+                    var due = rename != null && !Equals(body.Name, rename.Name.Value);
+                    children = rename?.DueChildren(due, session.PushPass) ?? [];
+                    if (children.Length == 0)
                     {
-                        session.Check();
-                        if (queued.Deleted.HasValue || !queue.Contains(queued)) return null;
                         sent.ClientLastUpdated = queued.ClientLastUpdated;
                         dispatch = session.Snapshot(queued, body, sent.ClientLastUpdated, null);
                         body.Name = body.Name.Trim();
                         body.ClientLastUpdated = sent.ClientLastUpdated;
                         body.ServerLastUpdated = sent.ServerLastUpdated = DateTimeOffset.Now;
+                        break;
                     }
-                    await put(body);
+                }
+                foreach (var childId in children)
+                {
+                    TaskDisplayModel child;
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue || !queue.Contains(queued)) return (null, result);
+                        if (!ReferenceEquals(rename, session.RenameStamps.GetValueOrDefault(key))) break;
+                        var tasks = _dataState.GetChangedTaskData();
+                        child = tasks.Find(row => row.Id == childId) ?? new TaskDisplayModel { Id = childId };
+                        if (!tasks.Contains(child)) tasks.Add(child);
+                    }
+                    result = _dataHelper.CombineSyncResults(result, await PushTasks(session, child, rename));
                 }
             }
-            catch (System.Net.Http.HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+
+            if (body != null)
             {
-                body = null;
+                try { await put(body); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { body = null; }
             }
 
             var refresh = typeof(T) == typeof(ProjectDisplayModel) ? EDataRefreshType.Projects : EDataRefreshType.Contexts;
@@ -708,7 +684,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 EndMissingCollection(session, id, queue, saved, working);
                 _dataState.InvokeDataStateChanged(refresh.ToString());
-                return null;
+                return (null, result);
             }
 
             bool changed = false;
@@ -716,6 +692,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 session.Check();
                 session.Acknowledge(dispatch!);
+                if (session.RenameStamps.TryGetValue(key, out var pending) && dispatch!.Fields!.Contains(pending.Name))
+                    session.RenameStamps.Remove(key);
                 if (!queued.Deleted.HasValue && saved.FindIndex(row => row.Id == id) is int index && index >= 0)
                 {
                     var row = _mapper.Map<T>(body);
@@ -729,7 +707,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 }
             }
             if (changed) _dataState.InvokeDataStateChanged(refresh.ToString());
-            return dispatch!.Revision;
+            return (dispatch!.Revision, result);
         }
 
         private void EndMissingCollection<T>(ClientSession session, int id, List<T> queue, List<T> saved,
@@ -753,54 +731,231 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (notice != null && !session.Token.IsCancellationRequested) CollectionEditLost?.Invoke(session.Token, notice);
         }
 
-        private static long AcknowledgeWinner(ClientSession session, ISyncableData data, ISyncableData queued)
+        private async Task<DataSyncResult> PushTasks(ClientSession session, TaskDisplayModel? only = null, RenameStamp? renewal = null)
         {
-            // a server winner consumes the edits still queued at the reply
-            if (!queued.Deleted.HasValue)
+            DataSyncResult result = new();
+            var queue = _dataState.GetChangedTaskData();
+            TaskDisplayModel[] entries;
+            lock (session.Gate) entries = only == null ? queue.ToArray() : [only];
+            foreach (var queued in entries)
             {
-                data.ClientLastUpdated = queued.ClientLastUpdated;
-                session.Discard(queued, data.Id!.Value);
+                int? id;
+                bool deleted;
+                lock (session.Gate)
+                {
+                    session.Check();
+                    if (!queue.Contains(queued)) continue;
+                    (id, deleted) = (queued.Id, queued.Deleted.HasValue);
+                    if (!deleted && id == null) session.Creating = queued;
+                }
+
+                if (deleted)
+                {
+                    if (id.HasValue) await _taskEndpoint.DeleteTask(new() { Id = id });
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        queue.Remove(queued);
+                        if (id.HasValue) session.ForgetRenameChild(id.Value);
+                    }
+                    result.NumRowsDeleted++;
+                    continue;
+                }
+
+                try
+                {
+                    var body = id is int savedId ? await _taskEndpoint.GetTaskById(savedId) : _mapper.Map<TaskModel>(queued);
+                    if (body == null)
+                    {
+                        EndMissingTask(_dataState, session, id!.Value);
+                        continue;
+                    }
+                    ClientWrite write;
+                    var basisInbox = body.InboxIndex;
+                    RenameStamp[] stamps = [];
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue || !queue.Contains(queued)) continue;
+                        var basis = _mapper.Map<TaskDisplayModel>(body);
+                        write = session.SnapshotTask(queued, body, basis);
+                        if (id is int childId)
+                        {
+                            var linked = new List<RenameStamp>();
+                            foreach (var stamp in session.RenameStamps.Values)
+                            {
+                                if (!stamp.Children.TryGetValue(childId, out var pass) ||
+                                    pass != 0 && !ReferenceEquals(stamp, renewal)) continue;
+                                if (stamp.Includes(basis.ProjectId, basis.ContextId) || stamp.Includes(body.ProjectId, body.ContextId))
+                                    linked.Add(stamp);
+                                else stamp.Children[childId] = session.PushPass;
+                            }
+                            stamps = linked.ToArray();
+                            if (stamps.MaxBy(stamp => stamp.Name.Mutation) is { } latest &&
+                                (write.Fields!.MaxBy(field => field.Mutation)?.Mutation ?? 0) < latest.Name.Mutation)
+                                body.ClientLastUpdated = latest.Name.MadeAt;
+                        }
+                        if (id.HasValue && write.Fields is { Length: 0 } && stamps.Length == 0)
+                        {
+                            queue.Remove(queued);
+                            _dataState.GetTasks()!.RemoveAll(row => row.Id == id);
+                            _dataState.GetTasks()!.Add(_mapper.Map<TaskDisplayModel>(body));
+                            continue;
+                        }
+                    }
+                    if (id.HasValue)
+                    {
+                        try
+                        {
+                            if (!await PutTask(session, queued, body, basisInbox, stamps.Length > 0)) continue;
+                        }
+                        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+                        {
+                            EndMissingTask(_dataState, session, id.Value);
+                            continue;
+                        }
+                        result.NumRowsUpdated++;
+                    }
+                    else
+                    {
+                        body = await _taskEndpoint.AddTask(body, _dataState.GetCurrentUser()!.Id);
+                        result.NumRowsInserted++;
+                    }
+
+                    bool sendCompletion = false;
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        session.Acknowledge(write);
+                        foreach (var stamp in stamps) stamp.Children[id!.Value] = session.PushPass;
+                        if (id.HasValue && session.TaskRow(id.Value) is { } edited)
+                        {
+                            if (edited.Reopen?.FirstOrDefault(field => field.Field == nameof(TaskModel.Completed)) is { } reopen &&
+                                write.Fields!.Contains(reopen))
+                            {
+                                edited.Reopen = null;
+                                edited.ConfirmedReopen = sendCompletion = edited.Fields.GetValueOrDefault(nameof(TaskModel.Completed))?.Value is true;
+                            }
+                            if (body.Completed) edited.ConfirmedReopen = false;
+                            if (!body.Completed) edited.DoneMayBeStored = false;
+                            if (ReferenceEquals(session.FailedCompletion, queued)) session.FailedCompletion = null;
+                        }
+                        var confirmed = _mapper.Map<TaskDisplayModel>(body);
+                        if (id == null)
+                        {
+                            var alias = queue.Find(row => row.Id.HasValue && row.Id == body.Id);
+                            queued.Deleted ??= alias?.Deleted;
+                            if (alias != null) queue.Remove(alias);
+                            session.Handoff(queued, body.Id);
+                            session.ForgetRenameChild(body.Id!.Value, body);
+                            _dataState.GetTasks()!.RemoveAll(row => row.Id == null && row.TempLocalId == queued.TempLocalId);
+                            queued.Id = body.Id;
+                            if (queued.Deleted.HasValue) session.EndRow(typeof(TaskDisplayModel), body.Id!.Value);
+                        }
+                        var saved = _dataState.GetTasks()!;
+                        saved.RemoveAll(row => row.Id == body.Id);
+                        if (!queued.Deleted.HasValue) saved.Add(confirmed);
+                        if (id == null) ((IDataServiceInternal)_dataService).PublishTaskCreate(queued, confirmed);
+                        if (!queued.Deleted.HasValue && session.TaskRow(body.Id!.Value)?.Fields.Count is not > 0)
+                            queue.Remove(queued);
+                    }
+                    if (sendCompletion) result = _dataHelper.CombineSyncResults(result, await PushTasks(session, queued));
+                }
+                catch
+                {
+                    lock (session.Gate)
+                        if (id is int failedId && session.TaskRow(failedId) is { ConfirmedReopen: true } task &&
+                            task.Fields.GetValueOrDefault(nameof(TaskModel.Completed))?.Value is true) session.FailedCompletion = queued;
+                    throw;
+                }
+                finally
+                {
+                    if (id == null) lock (session.Gate) session.Creating = null;
+                }
             }
-            return session.RevisionOf(queued);
+            return result;
         }
 
-        private async Task PushNewTask(ClientSession session, TaskDisplayModel sent, TaskDisplayModel queued,
-            TaskModel body, ClientWrite write)
+        private async Task<bool> PutTask(ClientSession session, TaskDisplayModel queued, TaskModel body, int? basisInbox, bool stamping)
         {
-            var acknowledged = await _taskEndpoint.AddTask(
-                body, _dataState.GetCurrentUser()!.Id);
+            while (true)
+            {
+                try
+                {
+                    Task request;
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue) return false;
+                        request = _taskEndpoint.UpdateTask(body, preserveUnchangedName: stamping);
+                    }
+                    await request;
+                    return true;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+                {
+                    string kind;
+                    if (body.ProjectId is int project && await ReadParent(() => _projectEndpoint.GetProjectById(project)) == null)
+                    {
+                        (body.ProjectId, body.ProjectName, body.ProjectIndex) = (null, null!, null);
+                        kind = "project";
+                    }
+                    else if (body.ContextId is int context && await ReadParent(() => _contextEndpoint.GetContextById(context)) == null)
+                    {
+                        (body.ContextId, body.ContextName, body.ContextIndex) = (null, null!, null);
+                        kind = "context";
+                    }
+                    else throw;
+
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue) return false;
+                        if (!body.CleanedUp && body.InboxIndex == null)
+                            body.InboxIndex = basisInbox ?? DataService.NextIndex(
+                                _dataState.GetWorkingTasks()!.Concat(_dataState.GetTasks()!), row => row.InboxIndex);
+                        body.ServerLastUpdated = DateTimeOffset.Now;
+                        var notice = $"Couldn’t save the {kind} assignment for ‘{body.TaskName}’. This {kind} was deleted on another device.";
+                        if (session.Leaving) session.FinalCollectionLoss = (session.FinalCollectionLoss + " " + notice).TrimStart();
+                        CollectionEditLost?.Invoke(session.Token, notice);
+                    }
+                }
+            }
+
+            async Task<T> ReadParent<T>(Func<Task<T>> read)
+            {
+                Task<T> request;
+                lock (session.Gate)
+                {
+                    session.Check();
+                    request = read();
+                }
+                var parent = await request;
+                session.Check();
+                return parent;
+            }
+        }
+
+        internal static void EndMissingTask(IDataState state, ClientSession session, int id, bool notify = true)
+        {
+            string? notice = null;
             lock (session.Gate)
             {
                 session.Check();
-                var tempId = sent.TempLocalId;
-                bool newer = !IsSameRevision(session, queued, write);
-                session.Acknowledge(write);
-                session.Handoff(queued, acknowledged.Id);
-                if (tempId.HasValue)
+                var working = state.GetWorkingTasks();
+                if (session.TaskRow(id)?.Fields.Count > 0 && working?.Find(row => row.Id == id) is { } row)
                 {
-                    AcknowledgeNewTask(_dataState.GetTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
-                    AcknowledgeNewTask(_dataState.GetWorkingTasks()!.Find(x => x.TempLocalId == tempId), acknowledged, newer);
+                    notice = $"Couldn’t save your edit to ‘{row.TaskName}’. This task was deleted on another device.";
+                    if (session.Leaving) session.FinalCollectionLoss = (session.FinalCollectionLoss + " " + notice).TrimStart();
                 }
-                AcknowledgeNewTask(queued, acknowledged, newer);
-                if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
-                sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
-                if (newer) session.PushedTasks.Add(acknowledged);
+                session.EndRow(typeof(TaskDisplayModel), id);
+                session.ForgetRenameChild(id);
+                state.GetChangedTaskData().RemoveAll(row => row.Id == id);
+                state.GetTasks()!.RemoveAll(row => row.Id == id);
+                if (notify) working?.RemoveAll(row => row.Id == id);
             }
-        }
-
-        private static void AcknowledgeNewTask(TaskDisplayModel? row, TaskModel acknowledged, bool keepRevision)
-        {
-            if (row == null) return;
-
-            row.Id = acknowledged.Id;
-            row.TempLocalId = null;
-            row.UserId = acknowledged.UserId;
-            row.ServerLastUpdated = acknowledged.ServerLastUpdated;
-            if (!keepRevision)
-            {
-                row.ClientLastUpdated = acknowledged.ClientLastUpdated;
-                row.DateCompleted = acknowledged.DateCompleted;
-            }
+            if (notice != null && !session.Token.IsCancellationRequested) ((IDataStateInternal)state).TaskEditLost?.Invoke(session.Token, notice);
+            if (notify) state.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
 
         private async Task PushNewProject(ClientSession session, ProjectDisplayModel sent, ProjectDisplayModel queued,
@@ -907,32 +1062,31 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             session.PushedSettings = false; // no longer needed for reference
 
             // task data
-            DataSyncResult tasksPullResult = new();
-            bool tasksChanged = false;
-            List<TaskModel> serverTasks = await _taskEndpoint.GetAllTasksForUser();
-            session.Check();
-            var changedRemoteTaskRows = serverTasks.Where(
-                x => x.ServerLastUpdated >= _dataState.GetLastSync()).ToList();
-
-            // handle local inserts/updates (originating from another client)
-            foreach (var serverTask in changedRemoteTaskRows)
+            var serverTasks = await _taskEndpoint.GetAllTasksForUser();
+            lock (session.Gate)
             {
-                DataSyncResult serverTaskResult = PullSyncableData(session, _mapper.Map<TaskDisplayModel>(serverTask), ref tasksChanged);
-                tasksPullResult = _dataHelper.CombineSyncResults(tasksPullResult, serverTaskResult);
+                session.Check();
+                var saved = _dataState.GetTasks()!;
+                var queue = _dataState.GetChangedTaskData();
+                foreach (var row in saved.ToArray())
+                    if (row.Id is int id && !serverTasks.Exists(task => task.Id == id))
+                    {
+                        EndMissingTask(_dataState, session, id);
+                        pullResult.NumRowsDeleted++;
+                    }
+
+                var previous = saved.Where(row => row.Id.HasValue).ToDictionary(row => row.Id!.Value);
+                saved.RemoveAll(row => !DataService.IsLiveTaskDraft(row, queue));
+                var cursor = _dataState.GetLastSync();
+                foreach (var row in _mapper.Map<List<TaskDisplayModel>>(serverTasks))
+                {
+                    if (queue.Exists(task => task.Id == row.Id && task.Deleted.HasValue)) continue;
+                    saved.Add(row);
+                    if (!previous.TryGetValue(row.Id!.Value, out var prior)) pullResult.NumRowsInserted++;
+                    else if (row.ServerLastUpdated == cursor || (row.ServerLastUpdated > cursor && !SyncRowComparison.SameValues(prior, row)))
+                        pullResult.NumRowsUpdated++;
+                }
             }
-
-            // handle local deletions (originating from another client)
-            DataSyncResult taskDeletionResult = await PullServerDataDeletions(session, ESyncableDataType.Task);
-            session.Check();
-            tasksPullResult = _dataHelper.CombineSyncResults(tasksPullResult, taskDeletionResult); 
-
-            // cleanup temp push history
-            session.PushedTasks.Clear();
-
-            if (tasksChanged || tasksPullResult.NumRowsDeleted > 0)
-                _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
-            if (_dataHelper.SyncChangesDetected(tasksPullResult))
-                pullResult = _dataHelper.CombineSyncResults(pullResult, tasksPullResult);
 
             // project data
             DataSyncResult projectsPullResult = new();
@@ -1049,33 +1203,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
             switch (data.DataType)
             {
-                case ESyncableDataType.Task:
-
-                    // skip rows this sync just updated; creates aren't recorded, so the server's stored values are read back
-                    var pushedServerTask = session.PushedTasks.Where(x => x.Id == data.Id);
-                    if (pushedServerTask.Any()) return result;
-
-                    TaskDisplayModel displayServerTask = (TaskDisplayModel)data;
-                    TaskDisplayModel? clientTask = _dataState.GetTasks()!.Where(
-                        x => x.Id == displayServerTask.Id).FirstOrDefault();
-
-                    if (clientTask == null) // insert
-                    {
-                        if (_dataState.GetChangedTaskData().Exists(x => x.Id == data.Id && x.Deleted.HasValue)) return result;
-                        _dataState.GetTasks()!.Add(displayServerTask.Clone());
-                        changed = true;
-                        result.NumRowsInserted++;
-                    }
-                    else // update
-                    {
-                        int i = _dataState.GetTasks()!.IndexOf(clientTask);
-                        changed |= !SyncRowComparison.SameValues(clientTask, displayServerTask);
-                        _dataState.GetTasks()![i] = displayServerTask;
-                        result.NumRowsUpdated++;
-                    }
-
-                    break;
-
                 case ESyncableDataType.Project:
                     return PullCollection(session, (ProjectDisplayModel)data, _dataState.GetProjects()!,
                         _dataState.GetChangedProjectData(), SyncRowComparison.SameValues, ref changed);
@@ -1140,25 +1267,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
             switch (dataType)
             {
-                case ESyncableDataType.Task:
-
-                    List<TaskModel> serverTasks = await _taskEndpoint.GetAllTasksForUser();
-                    session.Check();
-
-                    foreach (var clientDisplayTask in _dataState.GetTasks()!.ToList())
-                    {
-                        bool keep = clientDisplayTask.Id == null
-                            ? clientDisplayTask.TempLocalId is int tempId && _dataState.GetChangedTaskData().Exists(x => IsLiveCreate(x, tempId))
-                            : serverTasks.Exists(x => x.Id == clientDisplayTask.Id);
-                        if (!keep)
-                        {
-                            _dataState.GetTasks()!.Remove(clientDisplayTask);
-                            pullDeletionsResult.NumRowsDeleted++;
-                        }
-                    }
-
-                    break;
-
                 case ESyncableDataType.Project:
 
                     List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
