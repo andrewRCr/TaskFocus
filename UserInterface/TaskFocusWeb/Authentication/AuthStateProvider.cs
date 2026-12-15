@@ -1,4 +1,4 @@
-﻿using Blazored.LocalStorage;
+﻿using Microsoft.JSInterop;
 using Microsoft.AspNetCore.Components.Authorization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -11,22 +11,26 @@ namespace TaskFocusWeb.Authentication
     public class AuthStateProvider : AuthenticationStateProvider
     {
         private readonly HttpClient _httpClient;
-        private readonly ILocalStorageService _localStorage;
+        private readonly IJSRuntime _browser;
         private readonly IConfiguration _config;
-        private readonly IAPIHelper _apiHelper;
+        private readonly APIHelper _apiHelper;
         private readonly AppState _appState;
         private readonly AuthenticationState _anonymous;
         private AuthenticationState _currentState;
         private int _generation;
+        private Login? _login;
+        private Task<AuthenticationState>? _restore;
+        private sealed record Login(string? Id, string Token);
+        private string StorageKey => _config["authTokenStorageKey"] ?? "authToken";
 
         public AuthStateProvider(HttpClient httpClient,
-                                 ILocalStorageService localStorage,
+                                 IJSRuntime browser,
                                  IConfiguration config,
-                                 IAPIHelper apiHelper,
+                                 APIHelper apiHelper,
                                  AppState appState)
         {
             _httpClient = httpClient;
-            _localStorage = localStorage;
+            _browser = browser;
             _config = config;
             _apiHelper = apiHelper;
             _appState = appState;
@@ -39,31 +43,32 @@ namespace TaskFocusWeb.Authentication
         internal async Task RetrySessionRestoreAsync()
         {
             int generation = _generation;
+            _restore = null;
             var state = await GetAuthenticationStateAsync();
             if (IsCurrent(generation) && ReferenceEquals(state, _currentState))
                 NotifyAuthenticationStateChanged(Task.FromResult(state));
         }
 
-        public override async Task<AuthenticationState> GetAuthenticationStateAsync()
-        {
-            if (_currentState != _anonymous) return _currentState;
-            int generation = _generation;
-            string? authTokenStorageKey = _config["authTokenStorageKey"];
-            var token = authTokenStorageKey is null
-                ? null
-                : await _localStorage.GetItemAsync<string>(authTokenStorageKey);
-            if (generation != _generation) return _currentState;
-            if (string.IsNullOrWhiteSpace(token))
-            {
-                SessionRestoreFailed = false;
-                return _anonymous;
-            }
+        public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
+            _currentState != _anonymous ? Task.FromResult(_currentState) : _restore ??= RestoreAsync();
 
+        private async Task<AuthenticationState> RestoreAsync()
+        {
+            int generation = _generation;
+            Login? saved = null;
             try
             {
-                var authState = await LoadAuthenticatedStateAsync(token);
-                if (generation != _generation) return _currentState;
-                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
+                saved = await _browser.InvokeAsync<Login?>("taskFocus.readLogin", StorageKey);
+                if (!IsCurrent(generation)) return _currentState;
+                SessionRestoreFailed = false;
+                if (saved is null) return _currentState;
+                var login = saved.Id is null ? NewLogin(saved.Token) : saved;
+                var authState = ParseState(login.Token);
+                if (!await _apiHelper.GetLoggedInUserInfoAsync(login.Token,
+                    () => AcceptLoginAsync(generation, login, saved, write: saved.Id is null)))
+                    return _currentState;
+                _login = login;
+                _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", login.Token);
                 SessionRestoreFailed = false;
                 return _currentState = authState;
             }
@@ -75,7 +80,7 @@ namespace TaskFocusWeb.Authentication
                 || ex is HttpRequestException requestError && CredentialsRejected(requestError))
             {
                 SessionRestoreFailed = false;
-                await ClearSessionAsync();
+                if (saved != null) await StoreAsync(null, saved);
                 if (generation == _generation) ShowSessionError("Session expired; please log in again.");
             }
             catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex) || ex.StatusCode == HttpStatusCode.TooManyRequests)
@@ -93,40 +98,41 @@ namespace TaskFocusWeb.Authentication
             return _anonymous;
         }
 
+        internal int Generation => _generation;
         internal int BeginLogin() => ++_generation;
         internal bool IsCurrent(int generation) => generation == _generation;
+        internal bool OwnsBearer(string? token) => token != null && token == _login?.Token;
 
         public async Task NotifyUserAuthenticationAsync(string token, int generation)
         {
             if (!IsCurrent(generation)) return;
-            var authState = await LoadAuthenticatedStateAsync(token);
-            if (!IsCurrent(generation)) return;
-            try
-            {
-                if (_config["authTokenStorageKey"] is { } key)
-                {
-                    await _localStorage.SetItemAsync(key, token);
-                }
-            }
-            catch
-            {
-                if (IsCurrent(generation)) _apiHelper.LogOutUser();
-                throw;
-            }
+            var login = NewLogin(token);
+            var authState = ParseState(token);
+            if (!await _apiHelper.GetLoggedInUserInfoAsync(token, () => AcceptLoginAsync(generation, login))) return;
 
-            if (!IsCurrent(generation)) return;
+            _login = login;
             _appState.CanRefresh = true;
             _currentState = authState;
             _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
             NotifyAuthenticationStateChanged(Task.FromResult(authState));
         }
 
-        private async Task<AuthenticationState> LoadAuthenticatedStateAsync(string token)
+        private async Task<bool> AcceptLoginAsync(int generation, Login login, Login? expected = null, bool write = true)
         {
-            var identity = new ClaimsIdentity(JwtParser.ParseClaimsFromJwt(token), "jwtAuthType");
-            await _apiHelper.GetLoggedInUserInfoAsync(token);
-            return new AuthenticationState(new ClaimsPrincipal(identity));
+            if (!IsCurrent(generation) || !write) return IsCurrent(generation);
+            if (!await StoreAsync(login, expected)) return false;
+            if (IsCurrent(generation)) return true;
+            await StoreAsync(null, login);
+            return false;
         }
+
+        private static Login NewLogin(string token) => new(Guid.NewGuid().ToString(), token);
+
+        private static AuthenticationState ParseState(string token) =>
+            new(new ClaimsPrincipal(new ClaimsIdentity(JwtParser.ParseClaimsFromJwt(token), "jwtAuthType")));
+
+        private ValueTask<bool> StoreAsync(Login? login, Login? expected = null) =>
+            _browser.InvokeAsync<bool>("taskFocus.writeLogin", StorageKey, login, expected);
 
         internal static bool CredentialsRejected(HttpRequestException ex) =>
             ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
@@ -140,20 +146,14 @@ namespace TaskFocusWeb.Authentication
         public async Task NotifyUserLogoutAsync()
         {
             int generation = ++_generation;
+            var login = _login;
+            _login = null;
             _currentState = _anonymous;
-            await ClearSessionAsync();
-            if (IsCurrent(generation)) NotifyAuthenticationStateChanged(Task.FromResult(_anonymous));
-        }
-
-        private async Task ClearSessionAsync()
-        {
+            _restore = Task.FromResult(_anonymous);
             _apiHelper.LogOutUser();
             _httpClient.DefaultRequestHeaders.Authorization = null;
-            string? authTokenStorageKey = _config["authTokenStorageKey"];
-            if (authTokenStorageKey != null)
-            {
-                await _localStorage.RemoveItemAsync(authTokenStorageKey);
-            }
+            if (login != null) await StoreAsync(null, login);
+            if (IsCurrent(generation)) NotifyAuthenticationStateChanged(Task.FromResult(_anonymous));
         }
     }
 }

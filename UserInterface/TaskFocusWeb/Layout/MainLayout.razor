@@ -102,7 +102,18 @@
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</MudAlert>
             }
-            @if (AuthProvider.SessionRestoreFailed || _initialLoadError is not null)
+            @if (Logout.Notice is { } notice && !Logout.IsActive)
+            {
+                <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
+                    @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
+                    @if (Logout.OfferStay)
+                    {
+                        <MudButton OnClick="Logout.Stay">Stay</MudButton>
+                    }
+                    <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
+                </MudAlert>
+            }
+            @if (AuthProvider.SessionRestoreFailed || (_initialLoadError is not null && Logout.Notice is null))
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
                     @(AuthProvider.SessionRestoreFailed ? ApiRequest.ServiceUnavailableMessage : _initialLoadError)
@@ -148,18 +159,11 @@
                   role="dialog" aria-modal="true" aria-labelledby="save-choice-message">
             <MudFocusTrap>
                 <div class="mud-dialog-content pt-4">
-                    <MudText id="save-choice-message">@(DataSyncService.FinalCollectionLoss ?? (Logout.RequiresLogin ? "Your latest changes couldn't be saved." : "Your latest changes haven't been saved."))</MudText>
+                    <MudText id="save-choice-message">@(DataSyncService.FinalCollectionLoss ?? "Your latest changes haven't been saved.") Leaving discards unsent changes. Closing or reloading this tab loses them.</MudText>
                 </div>
                 <div class="mud-dialog-actions">
-                    @if (Logout.RequiresLogin)
-                    {
-                        <MudButton OnClick="@(() => Logout.Choose(true))">Continue</MudButton>
-                    }
-                    else
-                    {
-                        <MudButton OnClick="@(() => Logout.Choose(false))">Stay signed in</MudButton>
-                        <MudButton OnClick="@(() => Logout.Choose(true))" Color="Color.Primary">Sign out anyway</MudButton>
-                    }
+                    <MudButton OnClick="@(() => Logout.Choose(false))">Stay</MudButton>
+                    <MudButton OnClick="@(() => Logout.Choose(true))" Color="Color.Primary">Sign out anyway</MudButton>
                 </div>
             </MudFocusTrap>
         </MudPaper>
@@ -250,6 +254,7 @@
         {
             var success = await DataSyncService.TrySync(onFailure: error =>
             {
+                if (session.IsCancellationRequested) return;
                 _initialLoadError = error switch
                 {
                     HttpRequestException requestError when ApiRequest.IsServiceFailure(requestError) =>

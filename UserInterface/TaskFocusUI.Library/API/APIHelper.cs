@@ -15,9 +15,15 @@ namespace TaskFocusUI.Library.API
         private readonly ILoggedInUserModel _loggedInUser;
 
         public APIHelper(ILoggedInUserModel loggedInUser, IConfiguration config, ILogger<APIHelper> logger = null)
+            : this(loggedInUser, config, (HttpMessageHandler?)null) { }
+
+        public static APIHelper WithTransport(ILoggedInUserModel loggedInUser, IConfiguration config, HttpMessageHandler handler) =>
+            new(loggedInUser, config, handler);
+
+        private APIHelper(ILoggedInUserModel loggedInUser, IConfiguration config, HttpMessageHandler? handler)
         {
             _loggedInUser = loggedInUser;
-            InitializeClient(config);
+            InitializeClient(config, handler);
         }
 
         internal APIHelper(ILoggedInUserModel loggedInUser, HttpClient client)
@@ -31,12 +37,12 @@ namespace TaskFocusUI.Library.API
         private HttpClient _apiClient;
         public HttpClient APIClient => _apiClient;
 
-        private void InitializeClient(IConfiguration config)
+        private void InitializeClient(IConfiguration config, HttpMessageHandler? handler)
         {
             string? api = config.GetValue<string>("api");
             if (api != null)
             {
-                _apiClient = new HttpClient();
+                _apiClient = handler is null ? new HttpClient() : new HttpClient(handler);
                 _apiClient.BaseAddress = new Uri(api);
                 _apiClient.DefaultRequestHeaders.Accept.Clear();
                 _apiClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -71,7 +77,9 @@ namespace TaskFocusUI.Library.API
             return _loggedInUser.Id;
         }
 
-        public async Task GetLoggedInUserInfoAsync(string token)
+        public async Task GetLoggedInUserInfoAsync(string token) => await GetLoggedInUserInfoAsync(token, null);
+
+        public async Task<bool> GetLoggedInUserInfoAsync(string token, Func<Task<bool>>? accept)
         {
             int profileRequest;
             lock (_authGate) profileRequest = ++_profileRequest;
@@ -83,9 +91,10 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiClient.SendAsync(request)))
             {
                 var result = await response.Content.ReadAsAsync<LoggedInUserModel>();
+                if (accept is not null && !await accept()) return false;
                 lock (_authGate)
                 {
-                    if (profileRequest != _profileRequest) return;
+                    if (profileRequest != _profileRequest) return false;
                     _loggedInUser.Id = result.Id;
                     _loggedInUser.Email = result.Email;
                     _loggedInUser.FirstName = result.FirstName;
@@ -96,6 +105,7 @@ namespace TaskFocusUI.Library.API
                     _apiClient.DefaultRequestHeaders.Authorization = request.Headers.Authorization;
                     _apiClient.DefaultRequestHeaders.Accept.Clear();
                     _apiClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    return true;
                 }
             }
         }

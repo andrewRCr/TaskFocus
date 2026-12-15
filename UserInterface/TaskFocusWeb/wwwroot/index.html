@@ -3,6 +3,7 @@
 
 <head>
     <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TaskFocus</title>
     <base href="/" />
@@ -74,6 +75,25 @@
                 consumeLogout,
                 setLogoutInProgress(active) {
                     logoutInProgress = active;
+                },
+                readLogin(key) {
+                    const current = localStorage.getItem(key + ".v1");
+                    if (current !== null) return JSON.parse(current);
+                    const token = JSON.parse(localStorage.getItem(key));
+                    return token ? { token } : null;
+                },
+                writeLogin(key, login, expected) {
+                    const versionedKey = key + ".v1";
+                    return navigator.locks.request(versionedKey, () => {
+                        const current = localStorage.getItem(versionedKey);
+                        if (expected?.id) {
+                            if (JSON.parse(current)?.id !== expected.id) return false;
+                        } else if (expected && (current !== null || JSON.parse(localStorage.getItem(key)) !== expected.token)) {
+                            return false;
+                        }
+                        localStorage.setItem(versionedKey, JSON.stringify(login));
+                        return true;
+                    });
                 },
                 commitFocusedInput() {
                     document.activeElement?.blur();
