@@ -2,7 +2,6 @@
 
 @inherits _ComponentStateAwareBase
 @inject NavigationManager NavManager
-@inject IAuthenticationService AuthService
 @inject IDataService DataService
 @inject Blazored.LocalStorage.ILocalStorageService LocalStorage
 
@@ -12,6 +11,7 @@
 {
     <div class="alert alert-danger" role="alert">
         @_errorMessage
+        <MudButton OnClick="RetryAsync" Disabled="_loading">Retry</MudButton>
     </div>
 }
 
@@ -76,12 +76,13 @@
     private MudBlazor.Severity _alertSeverity = Severity.Normal;
     private string _alertMessage = string.Empty;
     private string? _errorMessage;
+    private bool _retryResend;
 
     protected override void OnInitialized()
     {
         var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
 
-        var queryStrings = QueryHelpers.ParseQuery(uri.Query);
+        var queryStrings = SignInRedirect.ConfirmationQuery(uri);
         if (queryStrings.TryGetValue("email", out var emailParam))
         {
             _confirmEmailModel.Email = emailParam;
@@ -92,53 +93,56 @@
         }
     }
 
-    protected override async Task OnInitializedAsync()
+    protected override Task OnInitializedAsync() => LoadConfirmationAsync();
+
+    private Task RetryAsync() => _retryResend ? ResendConfirmLink() : LoadConfirmationAsync();
+
+    private async Task LoadConfirmationAsync()
     {
-        dataRefreshTriggers = new List<string> { nameof(EDataRefreshType.User) };
-        await CheckConfirmedStatus();
-        LoadAlertMessage();
-
-        var (returnUrl, _) = SignInRedirect.GetLoginReturnUrl(NavManager);
-        if (returnUrl is null && !string.IsNullOrWhiteSpace(_confirmEmailModel.Email))
+        if (_loading) return;
+        _loading = true;
+        _errorMessage = null;
+        try
         {
-            var confirmationKey = SignInRedirect.ConfirmationStorageKey(_confirmEmailModel.Email);
-            var storedReturnUrl = await LocalStorage.GetItemAsStringAsync(confirmationKey);
-            returnUrl = SignInRedirect.ValidateReturnUrl(NavManager, storedReturnUrl);
-        }
-        var loginUrl = string.IsNullOrWhiteSpace(_confirmEmailModel.Email)
-            ? "/"
-            : SignInRedirect.LoginUrl(returnUrl, confirmationEmail: _confirmEmailModel.Email, prefillEmail: _confirmEmailModel.Email);
-
-        if (!_isConfirmed &&
-            !string.IsNullOrWhiteSpace(_confirmEmailModel.Token) && !string.IsNullOrWhiteSpace(_confirmEmailModel.Email))
-        {
-            try
+            await CheckConfirmedStatus();
+            LoadAlertMessage();
+            if (!_isConfirmed && !string.IsNullOrWhiteSpace(_confirmEmailModel.Token)
+                && !string.IsNullOrWhiteSpace(_confirmEmailModel.Email))
             {
                 await DataService.ConfirmEmail(_confirmEmailModel);
                 await CheckConfirmedStatus();
                 if (!_isConfirmed)
-                {
-                    _errorMessage = "There was an error when attempting to confirm your email. Please send a new link.";
-                }
+                    _errorMessage = "Could not confirm your email. Try again or send a new link.";
             }
-            catch (Exception ex)
-            {
-                _errorMessage = ex.Message;
-            }
-        }
 
-        if (_isConfirmed)
-        {
+            if (!_isConfirmed) return;
+            var (returnUrl, _) = SignInRedirect.GetLoginReturnUrl(NavManager);
+            if (returnUrl is null && !string.IsNullOrWhiteSpace(_confirmEmailModel.Email))
+            {
+                var confirmationKey = SignInRedirect.ConfirmationStorageKey(_confirmEmailModel.Email);
+                var storedReturnUrl = await LocalStorage.GetItemAsStringAsync(confirmationKey);
+                returnUrl = SignInRedirect.ValidateReturnUrl(NavManager, storedReturnUrl);
+            }
             AppState.AlertSeverity = Severity.Success;
             AppState.AlertMessage = "Email confirmed. Please log in to continue.";
-            NavManager.NavigateTo(loginUrl);
+            NavManager.NavigateTo(SignInRedirect.LoginUrl(returnUrl, _confirmEmailModel.Email, _confirmEmailModel.Email));
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
     private async Task ResendConfirmLink()
     {
+        if (_loading) return;
         UserModel userModel = new UserModel { Email = _confirmEmailModel.Email };
 
+        _retryResend = true;
         _errorMessage = null;
         AppState.ClearAlertMessage();
         _alertMessage = string.Empty;
@@ -163,9 +167,8 @@
 
     private async Task CheckConfirmedStatus()
     {
-        if (string.IsNullOrWhiteSpace(_confirmEmailModel.Email)) { _isConfirmed = false; }
-        UserModel checkConfirmModel = new UserModel { Email = _confirmEmailModel.Email };
-        _isConfirmed = await DataService.CheckUserEmailConfirmed(checkConfirmModel);
+        _isConfirmed = !string.IsNullOrWhiteSpace(_confirmEmailModel.Email) &&
+            await DataService.CheckUserEmailConfirmed(new UserModel { Email = _confirmEmailModel.Email });
     }
 
     private void LoadAlertMessage()
@@ -175,21 +178,6 @@
             _alertMessage = AppState.AlertMessage;
             _alertSeverity = AppState.AlertSeverity;
         }
-    }
-
-    protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
-    {
-        if (!dataRefreshTriggers.Contains(propertyName))
-        {
-            return false;
-        }
-
-        if (AppState.CanRefresh)
-        {
-            InvokeAsync(CheckConfirmedStatus);
-        }
-
-        return AppState.CanRefresh;
     }
 
     protected override bool HandleAppStateChanged(string propertyName, AppState appState)

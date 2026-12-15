@@ -41,8 +41,11 @@ namespace TaskFocusWeb
             builder.Services.AddScoped<SessionLogout>();
             builder.Services.AddBlazoredLocalStorage();
             builder.Services.AddAuthorizationCore();
-            builder.Services.AddScoped<AuthenticationStateProvider, AuthStateProvider>();
-            builder.Services.AddSingleton<IAPIHelper, APIHelper>();
+            builder.Services.AddScoped<AuthStateProvider>();
+            builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<AuthStateProvider>());
+            builder.Services.AddScoped(sp => APIHelper.WithTransport(sp.GetRequiredService<ILoggedInUserModel>(),
+                builder.Configuration, new WorkspaceSessionHandler(sp)));
+            builder.Services.AddScoped<IAPIHelper>(sp => sp.GetRequiredService<APIHelper>());
             builder.Services.AddSingleton<ILoggedInUserModel, LoggedInUserModel>();
             builder.Services.AddTransient<IUserEndpoint, UserEndpoint>();
             builder.Services.AddTransient<ITaskEndpoint, TaskEndpoint>();
@@ -51,8 +54,8 @@ namespace TaskFocusWeb
             builder.Services.AddSingleton(new AppState());
             builder.Services.AddSingleton<IDataState, DataState>();
             builder.Services.AddSingleton<IDataHelper, DataHelper>();
-            builder.Services.AddSingleton<IDataService, DataService>();
-            builder.Services.AddSingleton<IDataSyncService, DataSyncService>();
+            builder.Services.AddScoped<IDataService, DataService>();
+            builder.Services.AddScoped<IDataSyncService, DataSyncService>();
 
             IMapper ConfigureAutomapper()
             {

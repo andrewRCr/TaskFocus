@@ -1,6 +1,7 @@
 ﻿@inherits _ComponentStateAwareBase
 @using Microsoft.AspNetCore.Components.Sections
 @inject IAuthenticationService AuthService
+@inject AuthStateProvider AuthProvider
 @inject IDataService DataService
 @inject NavigationManager NavManager
 @inject Blazored.LocalStorage.ILocalStorageService LocalStorage
@@ -274,7 +275,9 @@
                 if (result != null)
                 {
                     var confirmationKey = SignInRedirect.ConfirmationStorageKey(result.UserName ?? email);
+                    int generation = AuthProvider.Generation;
                     await LocalStorage.RemoveItemAsync(confirmationKey);
+                    if (!AuthProvider.IsCurrent(generation) || !SessionIsCurrent) return;
                     AppState.ClearAlertMessage();
                     var destination = CanUseReturnUrl(result.UserName) ? returnUrl : null;
                     NavManager.NavigateTo(destination ?? "/inbox");

@@ -9,39 +9,33 @@ namespace TaskFocusWeb.Authentication;
 public sealed class SessionLogout(
     IDataService data,
     IDataSyncService sync,
-    IAuthenticationService authentication,
+    AuthStateProvider auth,
     AppState app,
     NavigationManager navigation,
     IJSRuntime js)
 {
     private Task? _transition;
     private TaskCompletionSource<bool>? _choice;
-    private bool _routeRequested;
+    private (int Generation, CancellationToken Session) _noticeOwner;
     private string? _notice;
 
     public event Action? Changed;
     public bool IsActive => _transition != null;
     public bool IsSaving => IsActive && !IsChoosing;
     public bool IsChoosing => _choice != null;
-    public bool RequiresLogin => _notice != null;
+    public string? Notice => IsCurrent(_noticeOwner.Generation, _noticeOwner.Session) ? _notice : null;
+    public bool OfferStay { get; private set; }
+
+    internal bool IsCurrent(int generation, CancellationToken session) =>
+        auth.IsCurrent(generation) && session == data.SessionToken && !session.IsCancellationRequested;
 
     private IJSInProcessRuntime Browser => (IJSInProcessRuntime)js;
     private bool IsLogoutPage => Browser.Invoke<bool>("taskFocus.isLogoutPage");
 
-    public Task RequestAsync()
-    {
-        if (_transition != null) return _transition;
-        if (!_routeRequested)
-        {
-            _routeRequested = true;
-            navigation.NavigateTo("/logout");
-        }
-        return Task.CompletedTask;
-    }
+    public Task RequestAsync() => StartAsync();
 
     public Task VisitAsync(bool authenticated)
     {
-        _routeRequested = false;
         if (!IsLogoutPage) return Task.CompletedTask;
         var freshEntry = Browser.Invoke<bool>("taskFocus.consumeLogout");
         if (IsActive) return Task.CompletedTask;
@@ -53,11 +47,38 @@ public sealed class SessionLogout(
         return StartAsync();
     }
 
-    public Task RequireLoginAsync(string notice)
+    internal void ObserveSignInRequired(int generation, CancellationToken session)
+    {
+        if (!IsActive && Notice is null && IsCurrent(generation, session))
+            SetNotice("Sign in again to resume syncing.", generation, session);
+    }
+
+    private void SetNotice(string notice, int generation, CancellationToken session)
     {
         _notice = notice;
+        _noticeOwner = (generation, session);
+        OfferStay = true;
         Changed?.Invoke();
+    }
+
+    public void Stay()
+    {
+        OfferStay = false;
+        Changed?.Invoke();
+    }
+
+    public Task RequireLoginAsync(string notice)
+    {
+        SetNotice(notice, auth.Generation, data.SessionToken);
         return StartAsync();
+    }
+
+    public async Task TrySaveWorkspaceAsync()
+    {
+        Browser.InvokeVoid("taskFocus.commitFocusedInput");
+        await Task.Yield();
+        try { await sync.TrySync().WaitAsync(TimeSpan.FromSeconds(3), data.SessionToken); }
+        catch (TimeoutException) { }
     }
 
     private Task StartAsync()
@@ -75,30 +96,37 @@ public sealed class SessionLogout(
         try
         {
             var session = data.SessionToken;
+            var generation = auth.Generation;
             Browser.InvokeVoid("taskFocus.setLogoutInProgress", true);
             Browser.InvokeVoid("taskFocus.commitFocusedInput");
             app.CanRefresh = true;
-            app.DialogProvider?.DismissAll();
             Changed?.Invoke();
 
             var leaving = await sync.SaveBeforeLeavingAsync(ChooseAsync);
-            if (!session.IsCancellationRequested && (leaving || RequiresLogin))
+            if (leaving && IsCurrent(generation, session))
             {
+                var notice = Notice;
+                app.DialogProvider?.DismissAll();
                 app.CanRefresh = true;
                 app.ShowProjectSubMenu = false;
                 app.ShowContextSubMenu = false;
                 app.FocusedProjectIdStr = null;
                 app.FocusedContextIdStr = null;
                 data.ResetDataStateOnLogout();
-                await authentication.LogoutAsync();
-                if (_notice is { } notice)
+                var signingOut = auth.NotifyUserLogoutAsync();
+                var signedOutGeneration = auth.Generation;
+                await signingOut;
+                if (auth.IsCurrent(signedOutGeneration))
                 {
-                    app.AlertSeverity = Severity.Success;
-                    app.AlertMessage = notice;
+                    if (notice != null)
+                    {
+                        app.AlertSeverity = Severity.Info;
+                        app.AlertMessage = notice;
+                    }
+                    navigation.NavigateTo("/", replace: IsLogoutPage);
                 }
-                navigation.NavigateTo("/", replace: IsLogoutPage);
             }
-            else if (IsLogoutPage && !session.IsCancellationRequested)
+            else if (IsLogoutPage && IsCurrent(generation, session))
             {
                 navigation.NavigateTo("/inbox", replace: true);
             }
@@ -112,7 +140,6 @@ public sealed class SessionLogout(
         {
             _transition = null;
             _choice = null;
-            _notice = null;
             Browser.InvokeVoid("taskFocus.setLogoutInProgress", false);
             Changed?.Invoke();
         }

@@ -4,7 +4,6 @@
 @inherits _ComponentStateAwareBase
 @inject IDataService DataService
 @inject IDataHelper DataHelper
-@inject SessionLogout Logout
 @inject ISnackbar Snackbar
 @inject NavigationManager NavManager
 @inject ILogger<SettingsViewPage> Logger
@@ -260,7 +259,6 @@
 
     <!-- updatePassword dialog -->
     <MudDialog @bind-IsVisible="_updatePasswordDialogVisible" 
-    @ref="_updatePasswordDialog" 
     Options="dialogOptions"
     Style="background-color: #27272f">
 
@@ -277,47 +275,13 @@
             Class="pa-2 ma-0 mb-1" 
             Elevation="3">
 
-                <MudForm @ref="_updatePasswordForm" 
-                @bind-IsValid="@_passwordFormIsValid" 
-                @bind-Errors="@_passwordErrors" 
-                Model="_authUserModel">
-
-                    <MudTextField T="string" 
-                    Class="pl-2 my-2"
-                    Label="New password" 
-                    ShrinkLabel="true"
-                    @bind-Value="_authUserModel.Password"
-                    @ref="_pwField1"
-                    Disabled="@_loading"
-                    Style="width: 350px;"
-                    Margin="Margin.Dense"
-                    InputType="@_passwordInput"
-                    Adornment="Adornment.End"
-                    AdornmentIcon="@_passwordInputIcon"
-                    OnAdornmentClick="ToggleShowPassword"
-                    AdornmentAriaLabel="Show Password"
-                    Validation="@(new Func<string, IEnumerable<string>>(PasswordStrength))" 
-                    Required="true"
-                    RequiredError="Password is required!" />
-
-                    <MudTextField T="string" 
-                    class="pl-2 mb-2"
-                    Label="Confirm new password" 
-                    ShrinkLabel="true"
-                    @bind-Value="_authUserModel.ConfirmPassword"
-                    Disabled="@_loading"
-                    InputType="@_passwordInput"
-                    Style="width: 350px;"
-                    Margin="Margin.Dense"
-                    Adornment="Adornment.End"
-                    AdornmentIcon="@_passwordInputIcon"
-                    OnAdornmentClick="ToggleShowPassword"
-                    AdornmentAriaLabel="Show Confirm Password"
-                    Validation="@(new Func<string, string?>(PasswordMatch))" />
-
+                <MudForm @ref="_updatePasswordForm" @bind-IsValid="_passwordFormIsValid">
+                    <MudTextField T="string" Label="Recovery email" @bind-Value="_recoveryEmail"
+                                  InputType="InputType.Email" Required="true" Disabled="_loading"
+                                  Validation="@(new EmailAddressAttribute { ErrorMessage = "Enter a valid email address." })" />
                 </MudForm>
             </MudPaper>
-            <MudText Typo="Typo.caption">You will need to re-authenticate after updating.</MudText>
+            <MudText Typo="Typo.caption">Enter your sign-in email to receive a password confirmation link.</MudText>
             @if (!string.IsNullOrWhiteSpace(errorMessage))
             {
                 <div class="alert alert-danger" role="alert">@errorMessage</div>
@@ -331,8 +295,8 @@
             <MudButton Color="Color.Primary"
             Disabled="@(_loading || !_passwordFormIsValid)"
             Class="px-0"
-            OnClick="SubmitUpdatedPassword">
-                Submit
+            OnClick="SendPasswordConfirmationAsync">
+                Send confirmation link
             </MudButton>
         </DialogActions>
 
@@ -350,23 +314,17 @@
 
     private DialogOptions dialogOptions = new() { FullWidth = true };
     private MudDialog _updateEmailDialog = default!;
-    private MudDialog _updatePasswordDialog = default!;
     private bool _updateEmailDialogVisible = false;
     private bool _updatePasswordDialogVisible = false;
     private bool _emailFormIsValid;
     private bool _passwordFormIsValid;
     private string[] _emailErrors = { };
-    private string[] _passwordErrors = { };
     string? errorMessage;
     private MudForm _updateEmailForm = default!;
     private MudForm _updatePasswordForm = default!;
-    private MudTextField<string> _pwField1 = default!;
 
     private UserModel _userModel = new();
-    private CreateUserModel _authUserModel = new();
-    private bool _isShowPassword = false;
-    private InputType _passwordInput = InputType.Password;
-    private string _passwordInputIcon = Icons.Material.Filled.VisibilityOff;
+    private string? _recoveryEmail;
 
     private bool _loading = false;
     private MudBlazor.Severity _alertSeverity = Severity.Normal;
@@ -535,13 +493,12 @@
         await VerifyAuthAndRedirectIfExpired();
 
         if (!CanUseSession || !_isAuthenticated) return;
-        _authUserModel.Password = string.Empty;
-        _authUserModel.ConfirmPassword = string.Empty;
+        _recoveryEmail = null;
         errorMessage = string.Empty;
         _updatePasswordDialogVisible = true;
     }
 
-    private async Task SubmitUpdatedPassword()
+    private async Task SendPasswordConfirmationAsync()
     {
         if (_loading || !CanUseSession)
         {
@@ -559,11 +516,10 @@
                 return;
             }
 
-            await DataService.UpdatePassword(_authUserModel);
-
-            if (!SessionIsCurrent) return;
+            await DataService.SendPasswordResetEmail(new UserModel { Email = _recoveryEmail!.Trim() });
+            if (!CanUseSession) return;
             _updatePasswordDialogVisible = false;
-            await Logout.RequireLoginAsync("Password successfully updated. Please log in again.");
+            Snackbar.Add("Check your inbox for a password confirmation link.", Severity.Success);
         }
         catch (Exception ex)
         {
@@ -574,42 +530,6 @@
         {
             _loading = false;
         }
-    }
-
-    private void ToggleShowPassword()
-    {
-        _isShowPassword = !_isShowPassword;
-        _passwordInputIcon = _isShowPassword ?
-            Icons.Material.Filled.Visibility : Icons.Material.Filled.VisibilityOff;
-        _passwordInput = _isShowPassword ? InputType.Text : InputType.Password;
-    }
-
-    private IEnumerable<string> PasswordStrength(string pw)
-    {
-        if (string.IsNullOrWhiteSpace(pw))
-        {
-            yield return "Password is required.";
-            yield break;
-        }
-        if (pw.Length < 6)
-            yield return "Password must be at least of length 6.";
-        if (!Regex.IsMatch(pw, @"[A-Z]"))
-            yield return "Password must contain at least one capital letter.";
-        if (!Regex.IsMatch(pw, @"[a-z]"))
-            yield return "Password must contain at least one lowercase letter.";
-        if (!Regex.IsMatch(pw, @"[0-9]"))
-            yield return "Password must contain at least one digit.";
-        if (!Regex.IsMatch(pw, @"[-+_!@#$%^&*.,?]"))
-            yield return "Password must contain at least one special character.";
-    }
-
-    private string? PasswordMatch(string arg)
-    {
-        if (string.IsNullOrWhiteSpace(arg))
-            return "Password confirmation is required.";
-        else if (_pwField1.Value != arg)
-            return "Passwords do not match.";
-        return null;
     }
 
     private void SetRadioTextColor()
@@ -655,9 +575,6 @@
             {
                 _userModel.Email = LocalCurrentUser.Email;
             }
-            _authUserModel.FirstName = LocalCurrentUser.FirstName;
-            _authUserModel.LastName = LocalCurrentUser.LastName;
-            _authUserModel.Email = LocalCurrentUser.Email;
         }
     }
 

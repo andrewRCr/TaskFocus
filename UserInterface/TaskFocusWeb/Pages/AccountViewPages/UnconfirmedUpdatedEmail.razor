@@ -4,6 +4,7 @@
 @inject NavigationManager NavManager
 @inject IDataService DataService
 @inject SessionLogout Logout
+@inject AuthStateProvider AuthProvider
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -11,6 +12,10 @@
 {
     <div class="alert alert-danger" role="alert">
         @_errorMessage
+        @if (_retryConfirmation)
+        {
+            <MudButton OnClick="ConfirmUpdateAsync" Disabled="_loading">Retry</MudButton>
+        }
     </div>
 }
 
@@ -38,12 +43,20 @@
                             Check your email for a confirmation link.
                         </MudText>
 
-                        <MudText Class="pb-2 px-4 text-center">
-                            <MudButton ButtonType="ButtonType.Button" 
-                            Variant="Variant.Text" 
-                            Color="Color.Primary" 
-                            OnClick="ResendConfirmLink">Resend</MudButton>
-                        </MudText>
+                        @if (!_isAuthenticated)
+                        {
+                            <MudText><MudLink Href="/">Sign in</MudLink> and open Settings to request a new link.</MudText>
+                        }
+                        else if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail))
+                        {
+                            @if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
+                            {
+                                <MudText>Open <MudLink Href="/settings">Settings</MudLink> to request a new link.</MudText>
+                            }
+                            <MudText Class="pb-2 px-4 text-center">
+                                <MudButton Color="Color.Primary" OnClick="ResendConfirmLink">Resend</MudButton>
+                            </MudText>
+                        }
 
                     </MudPaper>
 
@@ -52,15 +65,6 @@
                         <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
                     }
 
-                </MudContainer>
-            }
-            else
-            {
-                <MudContainer>
-                    @if (!string.IsNullOrEmpty(_alertMessage))
-                    {
-                        <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
-                    }
                 </MudContainer>
             }
         </MudContainer>
@@ -75,14 +79,15 @@
     private MudBlazor.Severity _alertSeverity = Severity.Normal;
     private string _alertMessage = string.Empty;
     private string? _errorMessage;
-    private bool _loading = false;
+    private bool _retryConfirmation;
+    private bool _loading;
 
     protected override void OnInitialized()
     {
         base.OnInitialized();
         var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
 
-        var queryStrings = QueryHelpers.ParseQuery(uri.Query);
+        var queryStrings = SignInRedirect.ConfirmationQuery(uri);
         if (queryStrings.TryGetValue("email", out var emailParam))
         {
             _confirmUpdatedEmailModel.NewEmail = emailParam;
@@ -93,46 +98,49 @@
         }
     }
 
-    protected override async Task OnInitializedAsync()
-    {
-        dataRefreshTriggers = new List<string> { nameof(EDataRefreshType.User) };
-        await VerifyAuth();
-        if (!CanUseSession) return;
-        LoadAlertMessage();
-        if (_isAuthenticated && !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token) &&
-            !string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail))
-        {
-            try
-            {
-                UserModel currentUserData = await DataService.GetRawCurrentUserData();
-                if (!CanUseSession) return;
-                if (string.Equals(currentUserData.Email, _confirmUpdatedEmailModel.NewEmail, StringComparison.OrdinalIgnoreCase))
-                {
-                    NavManager.NavigateTo("/");
-                    return;
-                }
+    protected override Task OnInitializedAsync() => ConfirmUpdateAsync();
 
-                _confirmUpdatedEmailModel.OldEmail = currentUserData.Email;
-                await DataService.ConfirmUpdatedEmail(_confirmUpdatedEmailModel);
-                if (!SessionIsCurrent) return;
-                await Logout.RequireLoginAsync("Updated email confirmed. Please log in again to continue.");
-            }
-            catch (Exception ex)
-            {
-                if (SessionIsCurrent) _errorMessage = ex.Message;
-            }
-        }
-        else if (_isAuthenticated)
+    private async Task ConfirmUpdateAsync()
+    {
+        if (_loading || _emailUpdateHasBeenProcessed) return;
+        _loading = true;
+        _errorMessage = null;
+        int generation = AuthProvider.Generation;
+        try
         {
-            await CheckEmailUpdatedStatus();
-            if (SessionIsCurrent && _emailUpdateHasBeenProcessed) NavManager.NavigateTo("/");
+            await VerifyAuth();
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
+            LoadAlertMessage();
+            if (!_isAuthenticated || string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail)) return;
+            var currentEmail = (await AuthState).User.Identity?.Name;
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation) || currentEmail is null) return;
+            if (string.Equals(currentEmail, _confirmUpdatedEmailModel.NewEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                NavManager.NavigateTo("/");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token)) return;
+            _confirmUpdatedEmailModel.OldEmail = currentEmail;
+            _retryConfirmation = true;
+            await DataService.ConfirmUpdatedEmail(_confirmUpdatedEmailModel);
+            _retryConfirmation = false;
+            if (!SessionIsCurrent || !AuthProvider.IsCurrent(generation)) return;
+            _emailUpdateHasBeenProcessed = true;
+            await Logout.RequireLoginAsync("Updated email confirmed. Please log in again to continue.");
+        }
+        catch (Exception ex)
+        {
+            if (SessionIsCurrent && AuthProvider.IsCurrent(generation)) _errorMessage = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
         }
     }
 
     private async Task ResendConfirmLink()
     {
-        if (!CanUseSession || _loading) return;
-        if (_isAuthenticated)
+        if (CanUseSession && !_loading && _isAuthenticated)
         {
             _errorMessage = null;
             AppState.ClearAlertMessage();
@@ -151,6 +159,8 @@
                     return;
                 }
 
+                _retryConfirmation = false;
+                _confirmUpdatedEmailModel.Token = string.Empty;
                 AppState.AlertSeverity = Severity.Success;
                 AppState.AlertMessage = "Email sent.";
                 LoadAlertMessage();
@@ -165,27 +175,6 @@
                 _loading = false;
             }
         }
-        else
-        {
-            AppState.AlertSeverity = Severity.Warning;
-            AppState.AlertMessage = "Unable to process, please log in and re-request through Settings.";
-            LoadAlertMessage();
-        }
-    }
-
-    private async Task CheckEmailUpdatedStatus()
-    {
-        if (_isAuthenticated && CanUseSession && string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
-        {
-            UserModel currentUserData = await DataService.GetRawCurrentUserData();
-            if (!CanUseSession) return;
-            _emailUpdateHasBeenProcessed = currentUserData.Email == _confirmUpdatedEmailModel.NewEmail;
-
-            if (!_emailUpdateHasBeenProcessed)
-            {
-                _confirmUpdatedEmailModel.OldEmail = currentUserData.Email;
-            }
-        }
     }
 
     private void LoadAlertMessage()
@@ -195,21 +184,6 @@
             _alertMessage = AppState.AlertMessage;
             _alertSeverity = AppState.AlertSeverity;
         }
-    }
-
-    protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
-    {
-        if (!dataRefreshTriggers.Contains(propertyName))
-        {
-            return false;
-        }
-
-        if (AppState.CanRefresh)
-        {
-            InvokeAsync(CheckEmailUpdatedStatus);
-        }
-
-        return AppState.CanRefresh;
     }
 
     protected override bool HandleAppStateChanged(string propertyName, AppState appState)

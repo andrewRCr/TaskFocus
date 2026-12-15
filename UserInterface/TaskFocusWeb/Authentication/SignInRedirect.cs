@@ -1,10 +1,19 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Primitives;
 
 namespace TaskFocusWeb.Authentication;
 
 internal static class SignInRedirect
 {
+    public static Dictionary<string, StringValues> ConfirmationQuery(Uri uri)
+    {
+        var query = QueryHelpers.ParseQuery(uri.Query);
+        if (query.ContainsKey("email") && !query.ContainsKey("token") && uri.Query.Contains('+'))
+            query["email"] = QueryHelpers.ParseQuery(uri.Query.Replace("+", "%2B"))["email"];
+        return query;
+    }
+
     public static string? GetReturnUrl(NavigationManager navigation)
     {
         var (returnUrl, confirmationEmail) = GetLoginReturnUrl(navigation);
@@ -14,7 +23,7 @@ internal static class SignInRedirect
     public static (string? ReturnUrl, string? ConfirmationEmail) GetLoginReturnUrl(NavigationManager navigation)
     {
         var uri = navigation.ToAbsoluteUri(navigation.Uri);
-        var query = QueryHelpers.ParseQuery(uri.Query);
+        var query = ConfirmationQuery(uri);
         if (!query.TryGetValue("returnUrl", out var values) || values.Count != 1)
         {
             return (null, null);
