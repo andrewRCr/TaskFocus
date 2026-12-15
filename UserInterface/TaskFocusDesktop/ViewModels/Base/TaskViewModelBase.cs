@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Dynamic;
 using System.Linq;
 using System.Threading;
@@ -51,7 +50,6 @@ namespace TaskFocusDesktop.ViewModels.Base
 
         public string? OrderingIndex { get; set; }
         public RelayCommand DeleteTaskCommand => new RelayCommand(execute => TryDeleteSelectedTask());
-        public RelayCommand ClearSelectedTaskProjectCommand => new RelayCommand(execute => ClearSelectedTaskProject());
 
         private int _appWindowHeight;
         public int AppWindowHeight
@@ -96,19 +94,6 @@ namespace TaskFocusDesktop.ViewModels.Base
                 NotifyOfPropertyChange(() => TaskCount);
             }
         }
-
-        private (INotifyPropertyChanged? Row, string? Property) _orderingChange;
-
-        internal void SetOrderingIndex(INotifyPropertyChanged row, string property, System.Action setIndex)
-        {
-            var previous = _orderingChange;
-            _orderingChange = (row, property);
-            try { setIndex(); }
-            finally { _orderingChange = previous; }
-        }
-
-        protected bool OwnsOrderingChange(object row, string? property) =>
-            ReferenceEquals(_orderingChange.Row, row) && _orderingChange.Property == property;
 
         private ObservableCollection<TaskDisplayModel>? _localTasks;
         public ObservableCollection<TaskDisplayModel>? LocalTasks
@@ -188,15 +173,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             }
         }
 
-        protected void ClearSelectedTaskProject()
-        {
-            if (SelectedTaskItem != null)
-            {
-                // will trigger an API remote data update call
-                SelectedTaskItem.ProjectName = null;
-            }
-        }
-
         protected override async void OnViewLoaded(object view)
         {
             try
@@ -234,7 +210,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             if (_dataService.IsDataStateLoaded())
             {
                 LocalTasks = new ObservableCollection<TaskDisplayModel>(_dataService.GetDataStateTasks()!);
-                SubscribeToTaskPropertyChangedEvents(LocalTasks);
                 TaskCount = LocalTasks.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
@@ -260,39 +235,28 @@ namespace TaskFocusDesktop.ViewModels.Base
             }
         }
 
-        protected void SubscribeToTaskPropertyChangedEvents(ObservableCollection<TaskDisplayModel>? tasks)
+        internal void CommitTaskField(TaskDisplayModel task, string field, object? value)
         {
-            if (tasks == null) return;
-            foreach (TaskDisplayModel task in tasks)
-            {
-                // ensure only one subscriber
-                task.PropertyChanged -= OnExistingTaskPropertyChanged!;
-                task.PropertyChanged += OnExistingTaskPropertyChanged!;
-            }
-        }
-
-        protected void UnsubscribeFromTaskPropertyChangedEvents(ObservableCollection<TaskDisplayModel>? tasks)
-        {
-            if (tasks == null) return;
-            foreach (TaskDisplayModel task in tasks) task.PropertyChanged -= OnExistingTaskPropertyChanged!;
-        }
-
-        // saves updated task data to local data state on property change
-        protected virtual async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
-        {
-            if (!CanUseSession || (e.PropertyName!.Contains("Index") && !OwnsOrderingChange(sender, e.PropertyName))) return;
-            using var edit = _dataService.CaptureEdit(sender, e);
-            await VerifyAuthAndRedirectIfExpired();
             if (!CanUseSession) return;
+            using var edit = _dataService.CaptureTaskField(task, field, value);
+            _dataService.AdmitEdit(edit);
+        }
 
-            TaskDisplayModel senderTask = (TaskDisplayModel)sender;
+        internal void CommitTaskAssignment(TaskDisplayModel task, bool project, ICollectionDisplayModel? parent)
+        {
+            if (!CanUseSession) return;
+            using var edit = parent is { Id: null }
+                ? _dataService.CaptureTaskField(task, project ? nameof(task.ProjectName) : nameof(task.ContextName), parent.Name)
+                : _dataService.CaptureTaskAssignment(task, project, parent?.Id);
+            _dataService.AdmitEdit(edit);
+        }
 
-            if (!_dataService.IsTaskCurrentlyBeingUpdated(senderTask))
-            {
-                //_logger.Info($"{this.ToString()}: workingTask property changed: {senderTask.TaskName}'s property {changedProperty} was changed.");
-                _dataService.AdmitEdit(edit);
-                _dataService.UpdateTaskData(senderTask);
-            }
+        internal void CommitTaskOrder(string rank, IEnumerable<(TaskDisplayModel Row, int Position)> changes)
+        {
+            if (!CanUseSession) return;
+            var batch = _dataService.CaptureTaskRanks(rank, changes);
+            try { _dataService.AdmitTaskRanks(batch); }
+            finally { foreach (var edit in batch) edit?.Dispose(); }
         }
 
         // to be defined in child components as needed; does nothing by default
@@ -341,20 +305,8 @@ namespace TaskFocusDesktop.ViewModels.Base
 
         internal virtual void StopWatchingTaskData()
         {
-            UnsubscribeFromTaskPropertyChangedEvents(LocalTasks);
             _dataState.DataStateChanged -= DataStateChanged;
             _events.Unsubscribe(this);
-        }
-
-        // ViewSwitchedEvent handler
-        public override async Task HandleAsync(ViewSwitchedEvent message, CancellationToken cancellationToken)
-        {
-            if (message.SwitchedContentPanel == ViewCatalog.ContentPanel.MainContent)
-            {
-                UnsubscribeFromTaskPropertyChangedEvents(LocalTasks);
-            }
-
-            await base.HandleAsync(message, cancellationToken);
         }
     }
 }

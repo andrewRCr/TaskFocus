@@ -7,7 +7,8 @@ namespace TaskFocusUI.Library.Data.Services.Access
     internal interface IDataServiceInternal
     {
         void ShiftCollectionOrderIndices<T>(T collectionDisplayModel, List<T> collectionSource) where T : ICollectionDisplayModel;
-        void UpdateAllWorkingDataAfterPull();
+        void UpdateAllWorkingDataAfterPull(bool force);
+        void PublishTaskCreate(TaskDisplayModel queued, TaskDisplayModel saved);
         void PerformCompletedTaskCleanup();
         System.Threading.Tasks.Task<TaskFocusUI.Library.Data.Utilities.DataSyncResult> DeleteExpiredTasks();
         void PerformTodayTaskCleanup();

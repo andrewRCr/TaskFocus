@@ -47,7 +47,10 @@ namespace TaskFocusUI.Library.Data.Services.Access
         void AddTask(TaskDisplayModel displayTask);
         void DeleteTask(TaskDisplayModel displayTask);
         void UpdateTaskData(TaskDisplayModel displayTask, bool forceUpdate = false);
-        bool IsTaskCurrentlyBeingUpdated(TaskDisplayModel task);
+        ScalarEdit? CaptureTaskField(TaskDisplayModel working, string field, object? value);
+        ScalarEdit? CaptureTaskAssignment(TaskDisplayModel working, bool project, int? id);
+        ScalarEdit?[] CaptureTaskRanks(string rank, IEnumerable<(TaskDisplayModel Row, int Position)> changes);
+        void AdmitTaskRanks(IEnumerable<ScalarEdit?> batch);
         List<TaskDisplayModel> GetTodayTasks();
 
         ProjectDisplayModel? AddProject(ProjectModel newProject);

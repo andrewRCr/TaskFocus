@@ -78,14 +78,6 @@
                 x => (x.ProjectId == null || x.ContextId == null) && !x.CleanedUp).ToList();
 
             _inboxTasks = unorderedInboxTasks.OrderBy(x => x.InboxIndex).ToList();
-            SubscribeToTaskPropertyChangedEvents(_inboxTasks);
         }
-    }
-
-    public override void Dispose()
-    {
-        // unsubscribe from event handlers
-        base.Dispose(); // for -= AppStateChanged; -= DataStateChanged;
-        UnsubscribeFromTaskPropertyChangedEvents(_inboxTasks);
     }
 }

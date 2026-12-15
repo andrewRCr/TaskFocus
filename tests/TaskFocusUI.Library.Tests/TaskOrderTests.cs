@@ -205,9 +205,9 @@ namespace TaskFocusUI.Library.Tests
             (cleaned.InboxIndex, cleaned.ProjectIndex, cleaned.ContextIndex, cleaned.TodayIndex) = (null, null, null, null);
             await SignInAsync();
 
-            Working(1).Completed = false;
-            _data.UpdateTaskData(Working(1));
-            AssertOrder(list, [2, 3, 4, 1], [1, 2, 3, 4]);
+            using var reopen = _data.CaptureTaskField(Working(1), nameof(TaskModel.Completed), false);
+            _data.AdmitEdit(reopen);
+            AssertOrder(list, [2, 3, 4, 1], [1, 2, 3, 4], newlyReopened: 1);
 
             await SyncAsync();
             AssertOrder(list, [2, 3, 4, 1], [1, 2, 3, 4]);
@@ -300,11 +300,12 @@ namespace TaskFocusUI.Library.Tests
 
         private List<string> Names(string list) => [.. Ordered(list).Select(x => x.TaskName!)];
 
-        private void AssertOrder(string list, int[] ids, int[] positions)
+        private void AssertOrder(string list, int[] ids, int[] positions, int? newlyReopened = null)
         {
             Assert.Equal(ids, Ordered(list).Select(x => x.Id!.Value));
             Assert.Equal(positions, Ordered(list).Select(x => Position(x, list)!.Value));
-            foreach (int id in ids) Assert.Equal(positions[Array.IndexOf(ids, id)], Position(_state.GetTasks()!.Single(x => x.Id == id), list));
+            foreach (int id in ids) Assert.Equal(id == newlyReopened ? (int?)null : positions[Array.IndexOf(ids, id)],
+                    Position(_state.GetTasks()!.Single(x => x.Id == id), list));
         }
 
         private static int? Position(TaskDisplayModel task, string list) => list switch

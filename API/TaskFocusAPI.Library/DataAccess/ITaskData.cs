@@ -10,7 +10,7 @@ namespace TaskFocusAPI.Library.DataAccess
         List<TaskModel> GetInboxTasksForUser(string userId);
         TaskModel AddTask(TaskModel newTask, string userId);
         bool DeleteTask(int? taskId, string userId);
-        ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId);
+        ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false);
         List<TaskModel> GetAllProjectTasksById(int projectId, string userId);
         List<TaskModel> GetAllContextTasksById(int contextId, string userId);
     }

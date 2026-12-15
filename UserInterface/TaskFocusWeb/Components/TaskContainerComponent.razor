@@ -1,4 +1,5 @@
 ﻿@inherits _ComponentStateAwareBase
+@inject IDataService DataService
 
 @if (ContainerTaskItemsParam.Count > 0)
 {
@@ -124,36 +125,26 @@ else
         _endDrag?.Invoke();
     }
 
-    private void OnItemDropped(MudItemDropInfo<TaskDisplayModel> dropItem)
+    private async Task OnItemDropped(MudItemDropInfo<TaskDisplayModel> dropItem)
     {
-        if (!CanUseSession) return;
-        UpdateLocalOrder(dropItem);
-    }
+        if (!CanUseSession || _endDrag == null) return;
+        int oldIndex = ContainerTaskItemsParam.IndexOf(dropItem.Item!);
+        int newIndex = dropItem.IndexInZone;
+        if (oldIndex < 0 || newIndex < 0 || newIndex >= ContainerTaskItemsParam.Count || newIndex == oldIndex) return;
 
-    private void UpdateLocalOrder(MudItemDropInfo<TaskDisplayModel> reorderedDropItem)
-    {
-        int oldIndex = ContainerTaskItemsParam.IndexOf(reorderedDropItem.Item!);
-        var newIndex = reorderedDropItem.IndexInZone;
-
-        if (oldIndex > -1)
+        var ordered = ContainerTaskItemsParam.ToList();
+        ordered.RemoveAt(oldIndex);
+        ordered.Insert(newIndex, dropItem.Item!);
+        var batch = DataService.CaptureTaskRanks(_orderingIndex, ordered.Select((row, index) => (row, index))
+            .Where(change => (int?)change.row[_orderingIndex] != change.index));
+        try
         {
-            var oldItem = ContainerTaskItemsParam[oldIndex];
-            if (newIndex > -1 && newIndex != oldIndex)
-            {
-                ContainerTaskItemsParam.RemoveAt(oldIndex);
-                ContainerTaskItemsParam.Insert(newIndex, oldItem);
-                UpdateDataStateOrder(reorderedDropItem);
-            }
+            await VerifyAuthAndRedirectIfExpired();
+            if (CanUseSession && _isAuthenticated) DataService.AdmitTaskRanks(batch);
         }
-    }
-
-    private void UpdateDataStateOrder(MudItemDropInfo<TaskDisplayModel> reorderedDropItem)
-    {
-        foreach (var item in ContainerTaskItemsParam)
+        finally
         {
-            // will trigger a PropertyChanged -> UpdateTaskData call
-            bool changed = (int?)item[_orderingIndex] != ContainerTaskItemsParam.IndexOf(item);
-            if (changed) item[_orderingIndex] = ContainerTaskItemsParam.IndexOf(item);
+            foreach (var edit in batch) edit?.Dispose();
         }
     }
 

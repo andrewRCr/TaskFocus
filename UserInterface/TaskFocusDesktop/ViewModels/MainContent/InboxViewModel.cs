@@ -64,7 +64,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 List<TaskDisplayModel> unorderedInboxTasks = _dataService.GetDataStateTasks()!.Where(
                     x => (x.ProjectId == null || x.ContextId == null) && !x.CleanedUp).ToList();
                 InboxTasks = new ObservableCollection<TaskDisplayModel>(unorderedInboxTasks.OrderBy(x => x.InboxIndex).ToList());
-                SubscribeToTaskPropertyChangedEvents(InboxTasks);
                 LocalTasks = InboxTasks;
 
                 ShowEmptyTaskListTutorialText = InboxTasks.Count == 0;
@@ -83,18 +82,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             LoadAllLocalData();
             //_logger.Info($"InboxViewModel: returned true on HandleDataStateChanged! due to property: {propertyName}");
             return true;
-        }
-
-        // ViewSwitchedEvent handler
-        public override async Task HandleAsync(ViewSwitchedEvent message, CancellationToken cancellationToken)
-        {
-            if (message.SwitchedContentPanel == ViewCatalog.ContentPanel.MainContent &&
-                ActiveMainContentView == ViewCatalog.MainContentView.Inbox)
-            {
-                UnsubscribeFromTaskPropertyChangedEvents(InboxTasks);
-            }
-
-            await base.HandleAsync(message, cancellationToken);
         }
     }
 }

@@ -45,30 +45,6 @@
         return true;
     }
 
-    protected void SubscribeToTaskPropertyChangedEvents(List<TaskDisplayModel>? tasks)
-    {
-        if (tasks == null) return;
-        foreach (TaskDisplayModel task in tasks)
-        {
-            // ensure only one subscriber
-            task.PropertyChanged -= OnExistingTaskPropertyChanged!;
-            task.PropertyChanged += OnExistingTaskPropertyChanged!;
-        }
-    }
-
-    protected void UnsubscribeFromTaskPropertyChangedEvents(List<TaskDisplayModel>? tasks)
-    {
-        if (tasks == null) return;
-        foreach (TaskDisplayModel task in tasks) { task.PropertyChanged -= OnExistingTaskPropertyChanged!; }
-    }
-
-    public override void Dispose()
-    {
-        // unsubscribe from event handlers
-        base.Dispose(); // for -= AppStateChanged; -= DataStateChanged;
-        UnsubscribeFromTaskPropertyChangedEvents(LocalTasks);
-    }
-
     protected void LoadAllLocalData()
     {
         LoadLocalTaskData();
@@ -82,23 +58,6 @@
         if (DataService.IsDataStateLoaded())
         {
             LocalTasks = DataService.GetDataStateTasks();
-            SubscribeToTaskPropertyChangedEvents(LocalTasks);
-        }
-    }
-
-    protected async void OnExistingTaskPropertyChanged(object sender, PropertyChangedEventArgs e)
-    {
-        using var edit = DataService.CaptureEdit(sender, e);
-        await VerifyAuthAndRedirectIfExpired();
-
-        string? changedProperty = e.PropertyName;
-        TaskDisplayModel senderTask = (TaskDisplayModel)sender;
-
-        if (CanUseSession && !DataService.IsTaskCurrentlyBeingUpdated(senderTask))
-        {
-            //Console.WriteLine($"workingTask property changed: {senderTask.TaskName}'s property {changedProperty}");
-            DataService.AdmitEdit(edit);
-            DataService.UpdateTaskData(senderTask);
         }
     }
 

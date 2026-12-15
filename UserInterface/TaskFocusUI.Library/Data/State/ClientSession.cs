@@ -27,10 +27,23 @@ namespace TaskFocusUI.Library.Data.State
         internal ISyncableData? Creating { get; set; }
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
+        internal TaskDisplayModel? FailedCompletion { get; set; }
         internal bool PushedUser { get; set; }
         internal bool PushedSettings { get; set; }
-        internal List<TaskModel> PushedTasks { get; } = [];
         internal HashSet<int> CreatedContextIds { get; } = [];
+        internal Dictionary<(Type, int), RenameStamp> RenameStamps { get; } = new();
+        internal long PushPass { get; set; }
+
+        internal void ForgetRenameChild(int id, TaskModel? posted = null)
+        {
+            foreach (var rename in RenameStamps.Values)
+                if (posted != null && rename.Includes(posted.ProjectId, posted.ContextId))
+                {
+                    rename.FirstPushPass ??= PushPass;
+                    rename.Children[id] = null;
+                }
+                else rename.Children.Remove(id);
+        }
 
         internal object Gate { get; } = new();
         private readonly Dictionary<(Type, object), EditedRow> _rows = new();
@@ -67,6 +80,8 @@ namespace TaskFocusUI.Library.Data.State
             }
         }
 
+        internal bool HasCapture(ScalarChange change) => _captures.TryGetValue(change, out _);
+
         internal ScalarEdit Capture(Type kind, object identity, ScalarChange change)
         {
             if (!_captures.TryGetValue(change, out var captured))
@@ -96,12 +111,18 @@ namespace TaskFocusUI.Library.Data.State
             bool saved = edit.Row.SavedWhileWaiting.Remove(edit.Order);
             if (!valid) return;
 
-            var field = edit.Change.PropertyName!;
+            Record(edit, edit.Change.PropertyName!, edit.Change.Value, saved);
+        }
+
+        internal void Record(ScalarEdit edit, string field, object? value, bool saved = false,
+            Func<TaskDisplayModel, bool>? taskGuard = null)
+        {
             if (edit.Row.AcceptedOrders.GetValueOrDefault(field) >= edit.Order) return;
             edit.Row.AcceptedOrders[field] = edit.Order;
             var revision = ++AcceptedRevision;
             if (saved) edit.Row.Fields.Remove(field);
-            else edit.Row.Fields[field] = new PendingField(edit.Row, field, edit.Change.Value, revision, edit.Order);
+            else edit.Row.Fields[field] = new PendingField(edit.Row, field, value, revision, edit.Order, edit.Change.MadeAt,
+                taskGuard ?? edit.TaskGuard, taskGuard == null ? null : edit.Row.Fields.GetValueOrDefault(field));
         }
 
         internal PendingField[] ApplyCollectionFields(Type kind, object identity, object target)
@@ -109,6 +130,32 @@ namespace TaskFocusUI.Library.Data.State
             var fields = _rows.TryGetValue((kind, identity), out var row) ? row.Fields.Values.ToArray() : [];
             foreach (var field in fields) target.GetType().GetProperty(field.Field)!.SetValue(target, field.Value);
             return fields;
+        }
+
+        internal EditedRow? TaskRow(object identity) => _rows.GetValueOrDefault((typeof(TaskDisplayModel), identity));
+
+        internal void ProjectTask(object identity, TaskDisplayModel basis, TaskDisplayModel target)
+        {
+            if (TaskRow(identity) is not { } row) return;
+            foreach (var field in row.Fields.Values)
+                if (field.EligibleFor(basis) is { } eligible) target[field.Field] = eligible.Value!;
+        }
+
+        internal ClientWrite SnapshotTask(TaskDisplayModel queued, TaskModel body, TaskDisplayModel basis)
+        {
+            var row = TaskRow((object?)queued.Id ?? queued);
+            var reopen = row?.Fields.GetValueOrDefault(nameof(TaskModel.Completed))?.Value is true ? row.Reopen : null;
+            if (row != null && reopen == null)
+                foreach (var field in row.Fields.Values.ToArray())
+                    if (field.EligibleFor(basis) is { } eligible)
+                        row.Fields[field.Field] = eligible.Row == row ? eligible : eligible with { Row = row };
+                    else row.Fields.Remove(field.Field);
+            var fields = reopen ?? row?.Fields.Values.ToArray() ?? [];
+            foreach (var field in fields) typeof(TaskModel).GetProperty(field.Field)!.SetValue(body, field.Value);
+            if (body.Completed && row != null) row.DoneMayBeStored = true;
+            body.ClientLastUpdated = fields.MaxBy(field => field.Mutation)?.MadeAt ?? queued.ClientLastUpdated;
+            body.ServerLastUpdated = DateTimeOffset.Now;
+            return new ClientWrite(RevisionOf(queued), queued.ClientLastUpdated, queued.Deleted, [], fields);
         }
 
         internal bool HasCollectionFields(Type kind, int id) =>
@@ -162,6 +209,21 @@ namespace TaskFocusUI.Library.Data.State
         {
             if (serverId is not int id || !_rows.Remove((queued.GetType(), queued), out var row)) return;
             row.Identity = id;
+            if (queued is TaskDisplayModel && _rows.Remove((row.Kind, id), out var existing))
+            {
+                foreach (var (field, order) in existing.AcceptedOrders)
+                    if (order > row.AcceptedOrders.GetValueOrDefault(field))
+                    {
+                        row.AcceptedOrders[field] = order;
+                        if (existing.Fields.TryGetValue(field, out var pending)) row.Fields[field] = pending with { Row = row };
+                        else row.Fields.Remove(field);
+                    }
+                row.Reopen = new[] { row.Reopen, existing.Reopen }.OfType<PendingField[]>()
+                    .MaxBy(fields => fields[0].Mutation)?.Select(field => field with { Row = row }).ToArray();
+                row.DoneMayBeStored |= existing.DoneMayBeStored;
+                row.ConfirmedReopen |= existing.ConfirmedReopen;
+                existing.Replacement = row;
+            }
             _rows.Add((row.Kind, id), row);
         }
 
@@ -184,6 +246,7 @@ namespace TaskFocusUI.Library.Data.State
 
         internal void EndRow(Type kind, object identity)
         {
+            if (identity is int id) RenameStamps.Remove((kind, id));
             if (!_rows.Remove((kind, identity), out var row)) return;
             EndRow(row);
         }
@@ -202,6 +265,7 @@ namespace TaskFocusUI.Library.Data.State
                 _leaving = _ended = true;
                 foreach (var row in _rows.Values) EndRow(row);
                 _rows.Clear();
+                RenameStamps.Clear();
                 _captures = new();
             }
             _lifetime.Cancel();

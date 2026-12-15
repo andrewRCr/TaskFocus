@@ -17,7 +17,7 @@
 
                 <!-- starred/today input -->
                 <MudCheckBox Class="@_starredClassStr" 
-                @bind-Value="TaskParam.Starred" 
+                Value="TaskParam.Starred" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Starred), value))"
                 Size="Size.Medium" 
                 Color="Color.Default"
                 Disabled="TaskParam.Completed"
@@ -27,7 +27,7 @@
             <div class="ml-n3">
 
                 <!-- completed input -->
-                <MudCheckBox @bind-Value="TaskParam.Completed" 
+                <MudCheckBox Value="TaskParam.Completed" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Completed), value))"
                 Size="Size.Small" />
             </div>
         </div>
@@ -39,7 +39,8 @@
             @onmouseenter="()=> SetIsTaskNameClearable(true)"
             @onmouseleave="()=> SetIsTaskNameClearable(false)">
 
-                <MudTextField @bind-Value="TaskParam.TaskName" 
+                <MudTextField @ref="_nameInput" @bind-Value="_name" Immediate="true"
+                OnBlur="CommitName" OnKeyDown="OnNameKeyDown"
                 Placeholder="Task" 
                 Variant="Variant.Text" 
                 Margin="Margin.Dense"
@@ -57,7 +58,7 @@
             @onfocusout="()=> CloseSelectInputMenu(_projectSelectInput)">
 
                 <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
-                @bind-Value="TaskParam.ProjectName"
+                Value="TaskParam.ProjectName" ValueChanged="@(value => value == null ? Task.CompletedTask : SelectAssignment(true, value))"
                 SearchFunc="@((x)=> ItemCollectionSearch(_projectNames, x))"
                 Margin="Margin.Dense"
                 Dense="true"
@@ -70,7 +71,7 @@
                 SelectValueOnTab="true"            
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
-                OnClearButtonClick="()=>FocusSelectInputAfterClear(_projectSelectInput)">
+                OnClearButtonClick="() => SelectAssignment(true, null)">
 
                     <ItemTemplate Context="e">
                         <!-- capturing _itemClicked in dropdown list content -->
@@ -90,7 +91,7 @@
             @onfocusout="()=> CloseSelectInputMenu(_contextSelectInput)">
 
                 <CollectionAutocomplete @ref="_contextSelectInput"
-                @bind-Value="TaskParam.ContextName"
+                Value="TaskParam.ContextName" ValueChanged="@(value => value == null ? Task.CompletedTask : SelectAssignment(false, value))"
                 SearchFunc="@((x) => ItemCollectionSearch(_contextNames, x))"
                 Margin="Margin.Dense"
                 Dense="true"
@@ -103,7 +104,7 @@
                 SelectValueOnTab="true"
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
-                OnClearButtonClick="()=>FocusSelectInputAfterClear(_contextSelectInput!)">
+                OnClearButtonClick="() => SelectAssignment(false, null)">
 
                     <ItemTemplate Context="e">
                         <!-- capturing _itemClicked in dropdown list content -->
@@ -125,8 +126,8 @@
 
                 <div style="position: relative;" >
 
-                    <MudDatePicker @ref="_datePicker"                  
-                    @bind-Date="TaskParam.DueDate"
+                    <TaskDueDatePicker @ref="_datePicker"
+                    Date="TaskParam.DueDate" DateCommitted="@(value => CommitField(nameof(TaskDisplayModel.DueDate), value))"
                     OnClick="()=> _datePicker.SelectAsync()" 
                     Placeholder="Due"
                     Margin="Margin.Dense" 
@@ -139,12 +140,12 @@
                     @onfocusout="DatePickerClose">
 
                         <PickerActions>
-                            <MudButton Class="mr-auto align-self-start" OnClick="@(() => _datePicker.Clear())">Clear</MudButton>
+                            <MudButton Class="mr-auto align-self-start" OnClick="@(() => { _datePicker.Clear(); return CommitField(nameof(TaskDisplayModel.DueDate), null); })">Clear</MudButton>
                             <MudButton OnClick="@(() => _datePicker.Close(false))">Cancel</MudButton>
-                            <MudButton Color="Color.Primary" OnClick="@(() => _datePicker.Close())">Ok</MudButton>
+                            <MudButton Color="Color.Primary" OnClick="_datePicker.Confirm">Ok</MudButton>
                         </PickerActions>
 
-                    </MudDatePicker>
+                    </TaskDueDatePicker>
 
                     <span style="position: absolute; bottom: 0px; left: 0px;">
 
@@ -226,9 +227,13 @@ Style="background-color: #27272f">
     private int _gridSpacing = 3;
     private bool _itemClicked = false;
 
+    private MudTextField<string> _nameInput = default!;
+    private string _name = string.Empty;
+    private string _committedName = string.Empty;
+    private string? _projectedName;
     private MudAutocomplete<string> _projectSelectInput = default!;
     private MudAutocomplete<string> _contextSelectInput = default!;
-    private MudDatePicker _datePicker = default!;
+    private TaskDueDatePicker _datePicker = default!;
     private string _dateTextStr = string.Empty;
     private string _dateTextStyleStr = string.Empty;
     private bool _dateTextHidden = true;
@@ -300,6 +305,8 @@ Style="background-color: #27272f">
 
     protected override void OnParametersSet()
     {
+        if (_projectedName != TaskParam.TaskName)
+            _name = _committedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
         UpdateProjectContextSelectionLists();
         if (TaskParam.Starred) { _starredClassStr = string.Empty; }
         if (TaskParam.Completed) { _dateStyleStr = "font-style: italic"; }
@@ -388,9 +395,43 @@ Style="background-color: #27272f">
         _itemClicked = false;
     }
 
-    private void FocusSelectInputAfterClear(MudAutocomplete<string> selectInput)
+    private Task CommitName()
     {
-        selectInput.FocusAsync();
+        _name ??= string.Empty;
+        if (_name == _committedName) return Task.CompletedTask;
+        return CommitField(nameof(TaskDisplayModel.TaskName), _committedName = _name);
+    }
+
+    private async Task OnNameKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key != "Enter") return;
+        await CommitName();
+        if (CanUseSession) await _nameInput.BlurAsync();
+    }
+
+    private Task CommitField(string field, object? value) => Commit(CanUseSession
+        ? DataService.CaptureTaskField(TaskParam, field, value) : null);
+
+    private Task SelectAssignment(bool project, string? name)
+    {
+        if (!CanUseSession) return Task.CompletedTask;
+        if (name == null) return Commit(DataService.CaptureTaskAssignment(TaskParam, project, null));
+        ICollectionDisplayModel? selected = project
+            ? ProjectsParam.Find(row => row.ProjectName == name)
+            : ContextsParam.Find(row => row.ContextName == name);
+        return selected == null ? Task.CompletedTask : Commit(selected.Id is int id
+            ? DataService.CaptureTaskAssignment(TaskParam, project, id)
+            : DataService.CaptureTaskField(TaskParam, project ? nameof(TaskParam.ProjectName) : nameof(TaskParam.ContextName), name));
+    }
+
+    private async Task Commit(ScalarEdit? edit)
+    {
+        using (edit)
+        {
+            if (edit == null) return;
+            await VerifyAuthAndRedirectIfExpired();
+            if (CanUseSession && _isAuthenticated) DataService.AdmitEdit(edit);
+        }
     }
 
     private void OnItemMouseDown()
@@ -400,7 +441,7 @@ Style="background-color: #27272f">
 
     private void DatePickerClose()
     {
-        if (!_itemClicked) { _datePicker.Close(); }
+        if (!_itemClicked) { _datePicker.Close(false); }
         _itemClicked = false;
     }
 

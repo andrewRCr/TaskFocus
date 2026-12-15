@@ -77,13 +77,11 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 ? _dataService.GetDataStateProjects()?.Find(x => x.Id == selectedId)
                 : null;
 
-            UnsubscribeFromTaskPropertyChangedEvents(FocusedProjectTasks);
             if (project?.Id is int id)
             {
                 var tasks = _dataService.GetDataStateTasks();
                 FocusedProjectName = project.ProjectName.ToUpper();
                 FocusedProjectTasks = new ObservableCollection<TaskDisplayModel>(tasks?.GetProjectTasks(id) ?? []);
-                SubscribeToTaskPropertyChangedEvents(FocusedProjectTasks);
             }
             else
             {

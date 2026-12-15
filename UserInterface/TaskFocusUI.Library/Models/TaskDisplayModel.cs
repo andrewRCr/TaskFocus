@@ -49,8 +49,7 @@ namespace TaskFocusUI.Library.Models
             get { return _cleanedUp; }
             set
             {
-                _cleanedUp = value;
-                CallPropertyChanged(nameof(CleanedUp));
+                ScalarChange.Set(this, ref _cleanedUp, value, nameof(CleanedUp), PropertyChanged);
             }
         }
 
@@ -70,8 +69,7 @@ namespace TaskFocusUI.Library.Models
             get { return _projectName; }
             set
             {
-                _projectName = value;
-                CallPropertyChanged(nameof(ProjectName));
+                ScalarChange.Set(this, ref _projectName, value, nameof(ProjectName), PropertyChanged);
             }
         }
 
@@ -81,8 +79,7 @@ namespace TaskFocusUI.Library.Models
             get { return _contextName; }
             set
             {
-                _contextName = value;
-                CallPropertyChanged(nameof(ContextName));
+                ScalarChange.Set(this, ref _contextName, value, nameof(ContextName), PropertyChanged);
             }
         }
 
@@ -102,8 +99,7 @@ namespace TaskFocusUI.Library.Models
             get { return _inboxIndex; }
             set
             {
-                _inboxIndex = value;
-                CallPropertyChanged(nameof(InboxIndex));
+                ScalarChange.Set(this, ref _inboxIndex, value, nameof(InboxIndex), PropertyChanged);
             }
         }
 
@@ -113,8 +109,7 @@ namespace TaskFocusUI.Library.Models
             get { return _projectIndex; }
             set
             {
-                _projectIndex = value;
-                CallPropertyChanged(nameof(ProjectIndex));
+                ScalarChange.Set(this, ref _projectIndex, value, nameof(ProjectIndex), PropertyChanged);
             }
         }
 
@@ -124,8 +119,7 @@ namespace TaskFocusUI.Library.Models
             get { return _contextIndex; }
             set
             {
-                _contextIndex = value;
-                CallPropertyChanged(nameof(ContextIndex));
+                ScalarChange.Set(this, ref _contextIndex, value, nameof(ContextIndex), PropertyChanged);
             }
         }
 
@@ -135,8 +129,7 @@ namespace TaskFocusUI.Library.Models
             get { return _todayIndex; }
             set
             {
-                _todayIndex = value;
-                CallPropertyChanged(nameof(TodayIndex));
+                ScalarChange.Set(this, ref _todayIndex, value, nameof(TodayIndex), PropertyChanged);
             }
         }
 
@@ -178,24 +171,30 @@ namespace TaskFocusUI.Library.Models
         }
 
         // for updating while maintaining references
+        internal void Relabel(bool project, string name)
+        {
+            if (project) ScalarChange.Copy(this, ref _projectName, name, nameof(ProjectName), PropertyChanged);
+            else ScalarChange.Copy(this, ref _contextName, name, nameof(ContextName), PropertyChanged);
+        }
+
         public void ValueAssign(TaskDisplayModel source)
         {
             Id = source.Id;
             UserId = source.UserId;
             ScalarChange.Copy(this, ref _taskName, source.TaskName, nameof(TaskName), PropertyChanged);
             ProjectId = source.ProjectId;
-            ProjectName = source.ProjectName;
+            ScalarChange.Copy(this, ref _projectName, source.ProjectName, nameof(ProjectName), PropertyChanged);
             ContextId = source.ContextId;
-            ContextName = source.ContextName;
+            ScalarChange.Copy(this, ref _contextName, source.ContextName, nameof(ContextName), PropertyChanged);
             ScalarChange.Copy(this, ref _dueDate, source.DueDate, nameof(DueDate), PropertyChanged);
             ScalarChange.Copy(this, ref _starred, source.Starred, nameof(Starred), PropertyChanged);
             ScalarChange.Copy(this, ref _completed, source.Completed, nameof(Completed), PropertyChanged);
             DateCompleted = source.DateCompleted;
-            CleanedUp = source.CleanedUp;
-            InboxIndex = source.InboxIndex;
-            TodayIndex = source.TodayIndex;
-            ProjectIndex = source.ProjectIndex;
-            ContextIndex = source.ContextIndex;
+            ScalarChange.Copy(this, ref _cleanedUp, source.CleanedUp, nameof(CleanedUp), PropertyChanged);
+            ScalarChange.Copy(this, ref _inboxIndex, source.InboxIndex, nameof(InboxIndex), PropertyChanged);
+            ScalarChange.Copy(this, ref _todayIndex, source.TodayIndex, nameof(TodayIndex), PropertyChanged);
+            ScalarChange.Copy(this, ref _projectIndex, source.ProjectIndex, nameof(ProjectIndex), PropertyChanged);
+            ScalarChange.Copy(this, ref _contextIndex, source.ContextIndex, nameof(ContextIndex), PropertyChanged);
             ServerLastUpdated = source.ServerLastUpdated;
             ClientLastUpdated = source.ClientLastUpdated;
             Deleted = source.Deleted;

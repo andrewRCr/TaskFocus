@@ -43,6 +43,38 @@ namespace TaskFocusAPI.IntegrationTests
         }
 
         [Fact]
+        public async Task TaskPutPreservesOnlyAnUnchangedNameWhenRequestedByTheOwner()
+        {
+            const string padded = "  Remember  ";
+            const string optIn = "/api/Task/Put?preserveUnchangedName=true";
+            using var owner = await fixture.CreateAuthenticatedClientAsync();
+            using var other = await fixture.CreateAuthenticatedClientAsync();
+            var task = await CreateTaskAsync(owner, padded);
+            var route = $"/api/Task/GetTaskById/{task.Id}";
+            Assert.Equal(padded, (await GetAsync<TaskModel>(owner, route)).TaskName);
+
+            task.Starred = true;
+            using var stamp = await HttpClientJsonExtensions.PutAsJsonAsync(owner, optIn, task, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, stamp.StatusCode);
+            var saved = await GetAsync<TaskModel>(owner, route);
+            Assert.Equal(padded, saved.TaskName);
+            Assert.True(saved.Starred);
+
+            await UpdateAsync(owner, "Task", task);
+            Assert.Equal("Remember", (await GetAsync<TaskModel>(owner, route)).TaskName);
+
+            task.TaskName = "  Changed  ";
+            using var rename = await HttpClientJsonExtensions.PutAsJsonAsync(owner, optIn, task, CancellationToken);
+            Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
+            Assert.Equal("Changed", (await GetAsync<TaskModel>(owner, route)).TaskName);
+
+            task.TaskName = "Foreign edit";
+            using var foreign = await HttpClientJsonExtensions.PutAsJsonAsync(other, optIn, task, CancellationToken);
+            Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+            Assert.Equal("Changed", (await GetAsync<TaskModel>(owner, route)).TaskName);
+        }
+
+        [Fact]
         public async Task ProjectRoundTripsThroughCreateReadUpdateAndDelete()
         {
             using var client = await fixture.CreateAuthenticatedClientAsync();

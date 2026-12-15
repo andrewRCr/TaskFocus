@@ -57,7 +57,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             {
                 var combinedTodayTasks = _dataService.GetTodayTasks();
                 TodayTasks = new ObservableCollection<TaskDisplayModel>(combinedTodayTasks.OrderBy(x => x.TodayIndex).ToList());
-                SubscribeToTaskPropertyChangedEvents(TodayTasks);
                 LocalTasks = TodayTasks;
 
                 ShowEmptyTaskListTutorialText = TodayTasks.Count == 0;
@@ -76,18 +75,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             LoadAllLocalData();
             //_logger.Info("TodayViewModel: returned true on HandleDataStateChanged!");
             return true;
-        }
-
-        // ViewSwitchedEvent handler
-        public override async Task HandleAsync(ViewSwitchedEvent message, CancellationToken cancellationToken)
-        {
-            if (message.SwitchedContentPanel == ViewCatalog.ContentPanel.MainContent && 
-                ActiveMainContentView == ViewCatalog.MainContentView.Today)
-            {
-                UnsubscribeFromTaskPropertyChangedEvents(TodayTasks);
-            }
-
-            await base.HandleAsync(message, cancellationToken);
         }
     }
 }

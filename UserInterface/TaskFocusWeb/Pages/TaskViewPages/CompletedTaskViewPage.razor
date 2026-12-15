@@ -86,16 +86,9 @@
         {
             List<TaskDisplayModel> unorderedCompletedTasks = DataService.GetDataStateTasks()!.Where(x => x.Completed).ToList();      
             _completedTasks = unorderedCompletedTasks.OrderBy(x => x.DateCompleted).ToList();
-            SubscribeToTaskPropertyChangedEvents(_completedTasks);
         }
     }
 
-    public override void Dispose()
-    {
-        // unsubscribe from event handlers
-        base.Dispose(); // for -= AppStateChanged; -= DataStateChanged;
-        UnsubscribeFromTaskPropertyChangedEvents(_completedTasks);
-    }
 
     private void LoadCurrentSettingsStrings()
     {

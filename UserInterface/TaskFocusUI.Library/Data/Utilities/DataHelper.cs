@@ -8,14 +8,6 @@ using TaskFocusUI.Library.Models;
 
 namespace TaskFocusUI.Library.Data.Utilities
 {
-    public struct TaskDataCompareResult
-    {
-        public bool HasChanged;
-        public bool ProjectNameChanged;
-        public bool ContextNameChanged;
-        public bool IndicesOnly;
-    }
-
     public struct DataSyncResult
     {
         public int NumRowsInserted = 0;
@@ -45,59 +37,6 @@ namespace TaskFocusUI.Library.Data.Utilities
 
         // task helpers
         // ====================
-
-        public TaskDataCompareResult HasTaskDataChanged(TaskDisplayModel displayTask)
-        {
-            TaskModel compareAgainstTask;
-
-            if (displayTask.Id == null && displayTask.TempLocalId != null)
-            {
-                TaskDisplayModel unpushedTask = _dataState.GetChangedTaskData().Find(
-                    x => x.TempLocalId == displayTask.TempLocalId)!;
-                compareAgainstTask = _mapper.Map<TaskModel>(unpushedTask);
-            }
-            else
-            {
-                TaskDisplayModel dataStateTask = _dataState.GetTasks()!.Find(
-                    x => x.Id == displayTask.Id)!;
-                compareAgainstTask = _mapper.Map<TaskModel>(dataStateTask);
-            }
-
-            static bool AreUserEditablePropertiesEqual(TaskModel taskA, TaskModel taskB)
-            {
-                return AreNonIndexPropertiesEqual(taskA, taskB) && AreIndexPropertiesEqual(taskA, taskB);
-            }
-
-            static bool AreNonIndexPropertiesEqual(TaskModel taskA, TaskModel taskB)
-            {
-                return taskA.TaskName == taskB.TaskName &&
-                       taskA.Completed == taskB.Completed &&
-                       taskA.ProjectName == taskB.ProjectName &&
-                       taskA.ContextName == taskB.ContextName &&
-                       taskA.DueDate == taskB.DueDate &&
-                       taskA.Starred == taskB.Starred &&
-                       taskA.CleanedUp == taskB.CleanedUp;
-            }
-
-            static bool AreIndexPropertiesEqual(TaskModel taskA, TaskModel taskB)
-            {
-                return taskA.InboxIndex == taskB.InboxIndex &&
-                       taskA.ProjectIndex == taskB.ProjectIndex &&
-                       taskA.ContextIndex == taskB.ContextIndex &&
-                       taskA.TodayIndex == taskB.TodayIndex;
-            }
-
-            TaskModel task = _mapper.Map<TaskModel>(displayTask);
-            bool hasChanged = !AreUserEditablePropertiesEqual(task, compareAgainstTask);
-
-            return new()
-            {
-                HasChanged = hasChanged,
-                ProjectNameChanged = displayTask.ProjectName != compareAgainstTask.ProjectName,
-                ContextNameChanged = displayTask.ContextName != compareAgainstTask.ContextName,
-                IndicesOnly = AreNonIndexPropertiesEqual(task, compareAgainstTask) && hasChanged
-            };
-        }
 
         public bool IsTaskDueOrOverDue(TaskDisplayModel frontEndTask)
         {

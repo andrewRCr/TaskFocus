@@ -94,11 +94,18 @@ namespace TaskFocusUI.Library.Tests
             await SignInAsync();
 
             var task = Working(1);
-            task.Starred = false;
-            _data.UpdateTaskData(task);
-            foreach (var copy in Copies(1)) Assert.Equal(completed, copy.DateCompleted);
+            using var star = _data.CaptureTaskField(task, nameof(task.Starred), false);
+            _data.AdmitEdit(star);
+            Assert.Equal(completed, task.DateCompleted);
+            Assert.Equal(completed, _state.GetTasks()!.Single().DateCompleted);
             await SyncAsync();
 
+            if (daysAgo == null)
+            {
+                Assert.Equal(["PUT 1"], _api.Writes);
+                Assert.False(_api.LastPutStarred);
+            }
+            Assert.Equal(completed, _api.LastPutCompletionDate);
             Assert.Equal(completed, _api.Task(1).DateCompleted);
             Assert.Equal(daysAgo != null, _api.Task(1).CleanedUp);
         }
@@ -119,18 +126,24 @@ namespace TaskFocusUI.Library.Tests
         [Fact]
         public async Task ReopeningATaskForgetsWhenItWasCompleted()
         {
-            _api.Add(1, completed: true, dateCompleted: DateTime.Now.AddDays(-5));
+            var completed = DateTime.Now.AddDays(-5);
+            _api.Add(1, completed: true, dateCompleted: completed);
             await SignInAsync();
 
-            SetCompleted(1, false);
-            foreach (var copy in Copies(1)) Assert.Null(copy.DateCompleted);
+            using var reopen = _data.CaptureTaskField(Working(1), nameof(TaskModel.Completed), false);
+            _data.AdmitEdit(reopen);
+            Assert.Null(Working(1).DateCompleted);
+            Assert.Equal(completed, Assert.Single(_state.GetTasks()!).DateCompleted);
             await SyncAsync();
             Assert.Equal((false, null), (_api.Task(1).Completed, _api.Task(1).DateCompleted));
 
-            SetCompleted(1, true);
-            foreach (var copy in Copies(1)) Assert.True(IsRecent(copy.DateCompleted));
+            using var done = _data.CaptureTaskField(Working(1), nameof(TaskModel.Completed), true);
+            _data.AdmitEdit(done);
+            Assert.True(IsRecent(Working(1).DateCompleted));
+            Assert.Null(Assert.Single(_state.GetTasks()!).DateCompleted);
             await SyncAsync();
             Assert.True(_api.Task(1).Completed && IsRecent(_api.Task(1).DateCompleted));
+            Assert.Equal(_api.Task(1).DateCompleted, Working(1).DateCompleted);
         }
 
         [Theory]
@@ -196,9 +209,6 @@ namespace TaskFocusUI.Library.Tests
 
         private TaskDisplayModel Working(int id) => _data.GetDataStateTasks()!.Single(x => x.Id == id);
 
-        private IEnumerable<TaskDisplayModel> Copies(int id) =>
-            [Working(id), _state.GetTasks()!.Single(x => x.Id == id), _state.GetChangedTaskData().Single(x => x.Id == id)];
-
         private List<(int, int?)> TodayPlaces() => [.. _helper.GetTodayWorkingTasks().OrderBy(x => x.TodayIndex).Select(x => (x.Id ?? 0, x.TodayIndex))];
 
         private void SetCompleted(int id, bool completed)
@@ -223,6 +233,8 @@ namespace TaskFocusUI.Library.Tests
             public HttpClient APIClient { get; }
             public List<TaskModel> Tasks { get; } = [];
             public List<string> Writes { get; } = [];
+            public DateTime? LastPutCompletionDate { get; private set; }
+            public bool LastPutStarred { get; private set; }
             public UserSettingsModel Settings { get; } = new() { CleanUpDelayDays = 7, DeleteDelayDays = 30 };
 
             public TaskModel Task(int id) => Tasks.Single(x => x.Id == id);
@@ -258,6 +270,8 @@ namespace TaskFocusUI.Library.Tests
 
                     case ("PUT", "/api/task/put"):
                         var sent = (await request.Content!.ReadFromJsonAsync<TaskModel>(cancellationToken))!;
+                        LastPutCompletionDate = sent.DateCompleted;
+                        LastPutStarred = sent.Starred;
                         var stored = Task(sent.Id!.Value);
                         sent.DateCompleted = !sent.Completed ? null : stored.Completed ? stored.DateCompleted : DateTime.UtcNow;
                         if (stored.Completed && !sent.Completed) sent.CleanedUp = false;

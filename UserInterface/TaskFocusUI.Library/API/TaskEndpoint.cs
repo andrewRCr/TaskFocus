@@ -21,12 +21,13 @@ namespace TaskFocusUI.Library.API
             _logger = logger;
         }
 
-        public async Task<TaskModel> GetTaskById(int taskId)
+        public async Task<TaskModel?> GetTaskById(int taskId)
         {
             string taskIdStr = taskId.ToString();
             string requestUri = "/api/task/GetTaskById/" + taskIdStr;
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync(requestUri)))
             {
+                if (response.StatusCode == System.Net.HttpStatusCode.NoContent) return null;
                 var result = await response.Content.ReadAsAsync<TaskModel>();
                 return result;
             }
@@ -84,9 +85,10 @@ namespace TaskFocusUI.Library.API
             }
         }
 
-        public async Task UpdateTask(TaskModel task)
+        public async Task UpdateTask(TaskModel task, bool preserveUnchangedName = false)
         {
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PutAsJsonAsync("/api/task/put", task)))
+            var route = preserveUnchangedName ? "/api/task/put?preserveUnchangedName=true" : "/api/task/put";
+            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PutAsJsonAsync(route, task)))
             {
                 _logger?.LogInformation("API: UpdateTask request processed successfully.");
             }

@@ -80,6 +80,7 @@ namespace TaskFocusUI.Library.Data.State
             }
         }
 
+        Action<System.Threading.CancellationToken, string>? IDataStateInternal.TaskEditLost { get; set; }
         ClientSession IDataStateInternal.Session { get; set; } = new();
 
         private void SetWorkingRows<T>(ref List<T>? working, List<T>? value, List<T>? saved, EDataRefreshType type)
