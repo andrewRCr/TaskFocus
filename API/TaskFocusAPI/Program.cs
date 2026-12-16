@@ -35,6 +35,14 @@ namespace TaskFocusAPI
 
             builder.Services.AddControllersWithViews();
             builder.Services.AddHealthChecks();
+            bool enforceSessions = builder.Configuration.GetValue<bool>("SessionValidation:Enabled");
+            if (enforceSessions)
+            {
+                builder.Services.AddSingleton(TimeProvider.System);
+                builder.Services.AddSingleton<VersionedJwtKeys>();
+                builder.Services.AddScoped<AccountSessions>();
+                builder.Services.AddScoped<SessionBearerEvents>();
+            }
 
             builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
             {
@@ -94,6 +102,18 @@ namespace TaskFocusAPI
                     };
                 });
 
+            if (enforceSessions)
+            {
+                builder.Services.AddOptions<JwtBearerOptions>("JwtBearer")
+                    .Configure<VersionedJwtKeys>((options, keys) =>
+                    {
+                        options.TokenValidationParameters.IssuerSigningKeyResolver = (_, _, id, _) => keys.Resolve(id);
+                        options.TokenValidationParameters.TryAllIssuerSigningKeys = false;
+                        options.TokenValidationParameters.ValidAlgorithms = [VersionedJwtKeys.Algorithm];
+                        options.EventsType = typeof(SessionBearerEvents);
+                    });
+            }
+
             builder.Services.AddSwaggerGen(setup =>
             {
                 setup.SwaggerDoc(
@@ -123,6 +143,12 @@ namespace TaskFocusAPI
             }
 
             app.UseHealthChecks("/health");
+            if (enforceSessions)
+            {
+                var keys = app.Services.GetRequiredService<VersionedJwtKeys>();
+                _ = keys.IsAvailable;
+                app.MapGet("/ready", () => keys.IsAvailable ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)).ShortCircuit();
+            }
             app.UseHttpsRedirection();
             app.UseCors("OpenCorsPolicy");
             app.UseStaticFiles();

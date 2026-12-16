@@ -26,6 +26,24 @@ namespace TaskFocusAPI.Controllers
         [HttpPost]
         public async Task<IActionResult> Create(string username, string password, string grant_type)
         {
+            var sessions = HttpContext.RequestServices.GetService<AccountSessions>();
+            if (sessions is null) return await CreateTokenAsync(username, password, null);
+
+            try
+            {
+                if (sessions.KeysAvailable) return await CreateTokenAsync(username, password, sessions);
+            }
+            catch (Exception error) when (AccountSessions.IsStoreFailure(error))
+            {
+                sessions.ReportStoreFailure(error);
+            }
+
+            AccountSessions.RetryLater(Response);
+            return new EmptyResult();
+        }
+
+        private async Task<IActionResult> CreateTokenAsync(string username, string password, AccountSessions? sessions)
+        {
             var user = await _userManager.FindByEmailAsync(username);
             if (user == null) { return BadRequest(); }
 
@@ -41,7 +59,10 @@ namespace TaskFocusAPI.Controllers
                 return BadRequest();
             }
 
-            return new ObjectResult(await GenerateToken(user, username));
+            if (sessions is null) return new ObjectResult(await GenerateToken(user, username));
+
+            var token = await sessions.IssueAsync(user, username, HttpContext.RequestAborted);
+            return token is null ? BadRequest() : new ObjectResult(new TokenResponse(token, username));
         }
 
         private async Task<TokenResponse> GenerateToken(IdentityUser user, string username)
