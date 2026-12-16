@@ -177,7 +177,7 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     {
         var user = await fixture.CreateUserAsync();
         var settings = Ring("old");
-        settings["SessionValidation:Enabled"] = "false";
+        settings["SignIn:Enabled"] = "false";
         settings["JwtSecurityKey"] = OldSecret;
         await using var oldHost = fixture.CreateFactory(settings: settings);
         using var before = Open(oldHost);
@@ -327,7 +327,7 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     {
         var user = await fixture.CreateUserAsync();
         var settings = Ring("old");
-        if (!enforcing) settings.Remove("SessionValidation:Enabled");
+        if (!enforcing) settings.Remove("SignIn:Enabled");
         await using var host = fixture.CreateFactory(settings: settings);
         using var client = Open(host);
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -401,7 +401,8 @@ public sealed class SessionValidationTests(ApiFixture fixture)
 
     private static Dictionary<string, string?> Ring(string signer) => new()
     {
-        ["SessionValidation:Enabled"] = "true",
+        ["SignIn:Enabled"] = "true",
+        ["SessionValidation:ReadinessKey"] = "fixture-readiness",
         ["SessionValidation:ActiveKeyId"] = signer,
         ["SessionValidation:Keys:old:Version"] = "old-version",
         ["SessionValidation:Keys:new:Version"] = "new-version",
@@ -432,7 +433,9 @@ public sealed class SessionValidationTests(ApiFixture fixture)
 
     private static async Task ExpectGet(HttpClient client, string path, HttpStatusCode status)
     {
-        using var response = await client.GetAsync(path, Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (path == "/ready") request.Headers.Add("X-Readiness-Key", "fixture-readiness");
+        using var response = await client.SendAsync(request, Ct);
         Assert.Equal(status, response.StatusCode);
     }
 

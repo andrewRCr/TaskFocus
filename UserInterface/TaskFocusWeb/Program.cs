@@ -47,7 +47,8 @@ namespace TaskFocusWeb
                 builder.Configuration, new WorkspaceSessionHandler(sp)));
             builder.Services.AddScoped<IAPIHelper>(sp => sp.GetRequiredService<APIHelper>());
             builder.Services.AddSingleton<ILoggedInUserModel, LoggedInUserModel>();
-            builder.Services.AddTransient<IUserEndpoint, UserEndpoint>();
+            builder.Services.AddTransient<UserEndpoint>();
+            builder.Services.AddTransient<IUserEndpoint>(sp => sp.GetRequiredService<UserEndpoint>());
             builder.Services.AddTransient<ITaskEndpoint, TaskEndpoint>();
             builder.Services.AddTransient<IProjectEndpoint, ProjectEndpoint>();
             builder.Services.AddTransient<IContextEndpoint, ContextEndpoint>();

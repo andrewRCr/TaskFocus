@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
@@ -28,7 +27,11 @@ public sealed class EmailProjection(ApplicationDbContext db, IUserData data, ILo
         }
 
         try { await DeliverAsync(work, ct); }
-        catch (SqlException ex) { logger.LogWarning("Could not finish profile email delivery (SQL {Number}).", ex.Number); }
+        catch (Exception ex)
+        {
+            // delivery and acknowledgment can be retried after the address has committed
+            logger.LogWarning("Could not finish profile email delivery ({FailureType}).", ex.GetType().Name);
+        }
         return true;
     }
 
@@ -43,21 +46,19 @@ public sealed class EmailProjection(ApplicationDbContext db, IUserData data, ILo
 
     public async Task DeliverAsync(PendingProfileEmail work, CancellationToken ct)
     {
-        bool applied = false;
-        try { applied = await data.ProjectEmailAsync(work.UserId, work.Email, work.Revision, ct); }
-        catch (SqlException ex) { logger.LogWarning("Could not project profile email (SQL {Number}).", ex.Number); }
-        catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        try
         {
-            logger.LogWarning("Could not project profile email ({FailureType}).", ex.GetType().Name);
+            if (await data.ProjectEmailAsync(work.UserId, work.Email, work.Revision, ct))
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    DELETE dbo.ProfileEmailQueue WHERE UserId = {work.UserId} AND Revision = {work.Revision}
+                    """, ct);
+                return;
+            }
         }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { ReportFailure(work, ex); }
 
-        if (applied)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync($"""
-                DELETE dbo.ProfileEmailQueue WHERE UserId = {work.UserId} AND Revision = {work.Revision}
-                """, ct);
-        }
-        else
+        try
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE dbo.ProfileEmailQueue
@@ -66,7 +67,12 @@ public sealed class EmailProjection(ApplicationDbContext db, IUserData data, ILo
                 WHERE UserId = {work.UserId} AND Revision = {work.Revision}
                 """, ct);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested) { ReportFailure(work, ex); }
     }
+
+    private void ReportFailure(PendingProfileEmail work, Exception error) => logger.LogWarning(new EventId(1, "ProfileEmailDeliveryFailed"),
+        "Could not project profile email for account {AccountId} revision {Revision} ({FailureType}).",
+        work.UserId, work.Revision, error.GetType().Name);
 }
 
 internal sealed class EmailProjectionWorker(IServiceScopeFactory scopes, ILogger<EmailProjectionWorker> logger) : BackgroundService
@@ -81,12 +87,7 @@ internal sealed class EmailProjectionWorker(IServiceScopeFactory scopes, ILogger
                 await using var scope = scopes.CreateAsyncScope();
                 await scope.ServiceProvider.GetRequiredService<EmailProjection>().TickAsync(stoppingToken);
             }
-            catch (SqlException ex)
-            {
-                logger.LogWarning("Could not check pending profile email updates (SQL {Number}).", ex.Number);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or TimeoutException
-                || (ex is OperationCanceledException && !stoppingToken.IsCancellationRequested))
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning("Could not check pending profile email updates ({FailureType}).", ex.GetType().Name);
             }

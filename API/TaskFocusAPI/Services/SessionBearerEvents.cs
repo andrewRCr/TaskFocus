@@ -36,7 +36,7 @@ internal sealed class SessionBearerEvents(AccountSessions sessions, VersionedJwt
         }
         catch (Exception error) when (AccountSessions.IsStoreFailure(error))
         {
-            sessions.ReportStoreFailure(error);
+            sessions.ReportStoreFailure(error, context.Principal!.FindFirstValue(ClaimTypes.NameIdentifier));
             context.HttpContext.Items[Unavailable] = true;
             context.Fail("The account store is unavailable.");
         }

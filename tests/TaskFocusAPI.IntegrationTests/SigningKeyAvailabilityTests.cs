@@ -69,7 +69,8 @@ public sealed class SigningKeyAvailabilityTests
     private static TaskFocusApiFactory CreateFactory() => new(string.Empty, string.Empty,
         settings: new Dictionary<string, string?>
         {
-            ["SessionValidation:Enabled"] = "true",
+            ["SignIn:Enabled"] = "true",
+            ["SessionValidation:ReadinessKey"] = "fixture-readiness",
             ["SessionValidation:ActiveKeyId"] = "fixture",
             ["SessionValidation:Keys:fixture:Version"] = "fixture-version",
             ["AzureKeyVaultUrl"] = "https://vault.example.invalid"
@@ -80,7 +81,9 @@ public sealed class SigningKeyAvailabilityTests
 
     private static async Task Expect(HttpClient client, string path, HttpStatusCode status)
     {
-        using var response = await client.GetAsync(path, Ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (path == "/ready") request.Headers.Add("X-Readiness-Key", "fixture-readiness");
+        using var response = await client.SendAsync(request, Ct);
         Assert.Equal(status, response.StatusCode);
     }
 

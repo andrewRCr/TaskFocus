@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using System.Net;
 using TaskFocusUI.Library.Data.Services.Access;
 
@@ -13,6 +14,8 @@ internal sealed class WorkspaceSessionHandler(IServiceProvider services) : Deleg
         var generation = auth.Generation;
         var session = data.SessionToken;
         var path = request.RequestUri!.AbsolutePath;
+        if (request.Method == HttpMethod.Get && path.Equals("/api/User/EmailChangeFlow", StringComparison.OrdinalIgnoreCase))
+            request.SetBrowserRequestOption("redirect", "manual");
         var observe = !logout.IsActive && auth.OwnsBearer(request.Headers.Authorization?.Parameter)
             && path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
             && !(request.Method == HttpMethod.Post && path.StartsWith("/api/user/", StringComparison.OrdinalIgnoreCase));

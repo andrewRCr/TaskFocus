@@ -2,18 +2,25 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
 using TaskFocusAPI.Models;
 
 namespace TaskFocusAPI.Services;
 
-public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUser> users, IUserData data, IConfiguration configuration)
+public sealed class RegistrationOptions
+{
+    public bool Enabled { get; set; }
+}
+
+public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUser> users, IUserData data,
+    IOptions<RegistrationOptions> options, ILogger<Registration> logger)
 {
     private const string Provider = "TaskFocus.Registration";
     private const string Pending = "Profile";
 
-    public bool Enabled => configuration.GetValue<bool>("ResumableRegistration:Enabled");
+    public bool Enabled => options.Value.Enabled;
 
     public async Task<IdentityUser?> CreateAsync(UserRegistrationModel form)
     {
@@ -46,6 +53,7 @@ public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUs
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
         {
+            logger.LogWarning("Could not register user {UserId} (duplicate key).", user.Id);
             return null;
         }
     }

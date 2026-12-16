@@ -7,6 +7,8 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager NavManager
 @inject ILogger<SettingsViewPage> Logger
+@inject UserEndpoint Account
+@inject AuthStateProvider AuthProvider
 
 @if (LocalCurrentUser != null)
 {
@@ -270,18 +272,21 @@
         </TitleContent>
 
         <DialogContent>
-            <MudPaper Outlined 
-            Style="background-color: #373740;" 
-            Class="pa-2 ma-0 mb-1" 
-            Elevation="3">
-
-                <MudForm @ref="_updatePasswordForm" @bind-IsValid="_passwordFormIsValid">
-                    <MudTextField T="string" Label="Recovery email" @bind-Value="_recoveryEmail"
-                                  InputType="InputType.Email" Required="true" Disabled="_loading"
-                                  Validation="@(new EmailAddressAttribute { ErrorMessage = "Enter a valid email address." })" />
-                </MudForm>
-            </MudPaper>
-            <MudText Typo="Typo.caption">Enter your sign-in email to receive a password confirmation link.</MudText>
+            @if (_useCurrentRecoveryEmail)
+            {
+                <MudText>Send a password confirmation link to your current email address.</MudText>
+            }
+            else if (_passwordFlowKnown)
+            {
+                <MudPaper Outlined Style="background-color: #373740;" Class="pa-2 ma-0 mb-1" Elevation="3">
+                    <MudForm @ref="_updatePasswordForm" @bind-IsValid="_passwordFormIsValid">
+                        <MudTextField T="string" Label="Recovery email" @bind-Value="_recoveryEmail"
+                                      InputType="InputType.Email" Required="true" Disabled="_loading"
+                                      Validation="@(new EmailAddressAttribute { ErrorMessage = "Enter a valid email address." })" />
+                    </MudForm>
+                </MudPaper>
+                <MudText Typo="Typo.caption">Enter your sign-in email to receive a password confirmation link.</MudText>
+            }
             @if (!string.IsNullOrWhiteSpace(errorMessage))
             {
                 <div class="alert alert-danger" role="alert">@errorMessage</div>
@@ -293,10 +298,10 @@
             Class="px-0">Cancel</MudButton>
 
             <MudButton Color="Color.Primary"
-            Disabled="@(_loading || !_passwordFormIsValid)"
+            Disabled="@(_loading || (_passwordFlowKnown && !_useCurrentRecoveryEmail && !_passwordFormIsValid))"
             Class="px-0"
             OnClick="SendPasswordConfirmationAsync">
-                Send confirmation link
+                @(_passwordFlowKnown ? "Send confirmation link" : "Retry")
             </MudButton>
         </DialogActions>
 
@@ -325,6 +330,7 @@
 
     private UserModel _userModel = new();
     private string? _recoveryEmail;
+    private bool _passwordFlowKnown, _useCurrentRecoveryEmail;
 
     private bool _loading = false;
     private MudBlazor.Severity _alertSeverity = Severity.Normal;
@@ -488,14 +494,38 @@
         }
     }
 
-    private async void OpenUpdatePasswordDialog()
+    private async Task OpenUpdatePasswordDialog()
     {
         await VerifyAuthAndRedirectIfExpired();
 
         if (!CanUseSession || !_isAuthenticated) return;
         _recoveryEmail = null;
+        _passwordFlowKnown = _useCurrentRecoveryEmail = false;
         errorMessage = string.Empty;
         _updatePasswordDialogVisible = true;
+        await LoadRecoveryFlowAsync();
+    }
+
+    private async Task LoadRecoveryFlowAsync()
+    {
+        var generation = AuthProvider.Generation;
+        _loading = true;
+        errorMessage = string.Empty;
+        try
+        {
+            var twoInbox = await Account.UsesTwoInboxEmailChangeAsync();
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
+            _useCurrentRecoveryEmail = twoInbox;
+            _passwordFlowKnown = true;
+        }
+        catch (HttpRequestException ex)
+        {
+            if (CanUseSession && AuthProvider.IsCurrent(generation)) errorMessage = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private async Task SendPasswordConfirmationAsync()
@@ -505,19 +535,29 @@
             return;
         }
 
+        if (!_passwordFlowKnown)
+        {
+            await LoadRecoveryFlowAsync();
+            return;
+        }
+
+        var generation = AuthProvider.Generation;
         errorMessage = string.Empty;
         _loading = true;
         try
         {
             await VerifyAuthAndRedirectIfExpired();
-            await _updatePasswordForm.Validate();
-            if (!CanUseSession || !_isAuthenticated || !_updatePasswordForm.IsValid)
+            if (!CanUseSession || !_isAuthenticated || !AuthProvider.IsCurrent(generation)) return;
+            if (!_useCurrentRecoveryEmail)
             {
-                return;
+                await _updatePasswordForm.Validate();
+                if (!_updatePasswordForm.IsValid) return;
             }
 
-            await DataService.SendPasswordResetEmail(new UserModel { Email = _recoveryEmail!.Trim() });
-            if (!CanUseSession) return;
+            var email = _useCurrentRecoveryEmail ? (await DataService.GetRawCurrentUserData()).Email : _recoveryEmail!.Trim();
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation) || string.IsNullOrWhiteSpace(email)) return;
+            await DataService.SendPasswordResetEmail(new UserModel { Email = email });
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
             _updatePasswordDialogVisible = false;
             Snackbar.Add("Check your inbox for a password confirmation link.", Severity.Success);
         }

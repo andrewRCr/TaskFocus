@@ -9,7 +9,11 @@ using TaskFocusAPI.Data;
 
 namespace TaskFocusAPI.Services;
 
-internal sealed record ValidatedAccount(string Id, string? Email, IReadOnlyList<string> Roles);
+internal sealed record ValidatedAccount(string Id, string? Email, IReadOnlyList<string> Roles, string Version)
+{
+    internal bool Matches(IdentityUser user) => Id == user.Id && Email == user.Email &&
+        user.SecurityStamp is { Length: > 0 } stamp && Version == AccountSessions.CredentialVersion(stamp);
+}
 
 internal sealed class AccountSessions(ApplicationDbContext db, UserManager<IdentityUser> users,
     VersionedJwtKeys keys, TimeProvider clock, ILogger<AccountSessions> logger)
@@ -64,7 +68,7 @@ internal sealed class AccountSessions(ApplicationDbContext db, UserManager<Ident
             !account.Roles.ToHashSet(StringComparer.Ordinal).SetEquals(principal.FindAll(principal.RoleClaimType).Select(role => role.Value)))
             return null;
 
-        return new ValidatedAccount(account.Id, account.Email, account.Roles);
+        return new ValidatedAccount(account.Id, account.Email, account.Roles, versions[0].Value);
     }
 
     internal static string CredentialVersion(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
@@ -72,7 +76,9 @@ internal sealed class AccountSessions(ApplicationDbContext db, UserManager<Ident
     internal static bool IsStoreFailure(Exception error) => error is SqlException
         or DbUpdateException { InnerException: SqlException } or InvalidOperationException { Source: "Microsoft.Data.SqlClient" };
 
-    internal void ReportStoreFailure(Exception error) => logger.LogError(error, "Could not read or update the account session.");
+    internal void ReportStoreFailure(Exception error, string? accountId = null) =>
+        logger.LogError("Could not read or update the account session for account {AccountId} ({FailureType}).",
+            accountId, error.GetBaseException().GetType().Name);
 
     internal static void RetryLater(HttpResponse response)
     {

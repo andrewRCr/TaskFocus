@@ -127,6 +127,10 @@ namespace TaskFocusAPI.Data.Migrations
                     b.HasIndex("NormalizedEmail")
                         .HasName("EmailIndex");
 
+                    b.HasIndex(new[] { "NormalizedEmail" }, "UniqueNormalizedEmail")
+                        .IsUnique()
+                        .HasFilter("[NormalizedEmail] IS NOT NULL");
+
                     b.HasIndex("NormalizedUserName")
                         .IsUnique()
                         .HasName("UserNameIndex")

@@ -1,5 +1,6 @@
 using Dapper;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -185,6 +186,54 @@ public sealed class EmailProjectionTests(ApiFixture fixture)
         finally
         {
             await ClearPending(db, account.Id);
+        }
+    }
+
+    [Fact]
+    public async Task CommittedAddressIsReportedWhenAcknowledgmentMustRetry()
+    {
+        var account = await fixture.CreateUserAsync();
+        var next = ApiFixture.NewEmail();
+        await using var observer = fixture.Factory.Services.CreateAsyncScope();
+        var db = observer.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var auth = new SqlConnectionStringBuilder(db.Database.GetConnectionString())
+        {
+            ApplicationName = $"Profile email acknowledgment {Guid.NewGuid():N}", MaxPoolSize = 1,
+            ConnectTimeout = 5, ConnectRetryCount = 0
+        };
+        await using var data = fixture.CreateDataConnection();
+        await using var held = new SqlConnection(auth.ConnectionString);
+        await using var factory = new TaskFocusApiFactory(auth.ConnectionString, data.ConnectionString);
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton(held);
+            services.AddTransient<IUserData, HoldAuthDuringDelivery>();
+        }));
+        await using var request = host.Services.CreateAsyncScope();
+        try
+        {
+            var result = await Record.ExceptionAsync(() => Commit(request.ServiceProvider, account.Id, next));
+            Assert.Equal(next, (await fixture.FindIdentityUserAsync(account.Id))!.Email);
+            Assert.Equal(next, (await Profile(account.Id)).Email);
+            Assert.Equal(next, (await Pending(observer.ServiceProvider, account.Id))!.Email);
+
+            await held.CloseAsync();
+            await observer.ServiceProvider.GetRequiredService<EmailProjection>().TickAsync(Ct);
+            Assert.Null(await Pending(observer.ServiceProvider, account.Id));
+            Assert.Null(result);
+        }
+        finally
+        {
+            await ClearPending(db, account.Id);
+        }
+    }
+
+    private sealed class HoldAuthDuringDelivery(ISqlDataAccess sql, SqlConnection held) : UserData(sql), IUserData
+    {
+        async Task<bool> IUserData.ProjectEmailAsync(string id, string email, long revision, CancellationToken ct)
+        {
+            await held.OpenAsync(ct);
+            return await base.ProjectEmailAsync(id, email, revision, ct);
         }
     }
 
