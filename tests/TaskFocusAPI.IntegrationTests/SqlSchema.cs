@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Microsoft.Data.SqlClient;
 
 namespace TaskFocusAPI.IntegrationTests
@@ -35,7 +36,18 @@ namespace TaskFocusAPI.IntegrationTests
 
             var procedures = Directory.EnumerateFiles(Path.Combine(scripts, "Stored Procedures"), "*.sql")
                 .Order(StringComparer.Ordinal);
-            var files = tableOrder.Select(table => Path.Combine(tablesDirectory, table)).Concat(procedures);
+            var files = tableOrder.Select(table => Path.Combine(tablesDirectory, table)).Concat(procedures).ToArray();
+
+            // the fixture must apply the same SQL objects as the Data DACPAC
+            string projectDirectory = Directory.GetParent(scripts)!.FullName;
+            var project = XDocument.Load(Path.Combine(projectDirectory, "TaskFocusData.sqlproj"));
+            var buildItems = project.Descendants(project.Root!.Name.Namespace + "Build")
+                .Select(item => item.Attribute("Include")!.Value.Replace('\\', '/'))
+                .ToHashSet(StringComparer.Ordinal);
+            if (!buildItems.SetEquals(files.Select(file => Path.GetRelativePath(projectDirectory, file).Replace('\\', '/'))))
+            {
+                throw new InvalidOperationException("The SQL fixture and Data project must include the same SQL objects.");
+            }
 
             await using var connection = new SqlConnection(connectionString);
             await connection.OpenAsync(cancellationToken);

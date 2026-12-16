@@ -63,6 +63,10 @@ namespace TaskFocusAPI
                 return configuredUrl?.TrimEnd('/') ?? string.Empty;
             });
             builder.Services.AddSingleton<IJwtKeyProvider, JwtKeyProvider>();
+            builder.Services.AddScoped<Registration>();
+            builder.Services.AddScoped<EmailProjection>();
+            if (builder.Configuration.GetValue<bool>("EmailProjection:Enabled"))
+                builder.Services.AddHostedService<EmailProjectionWorker>();
             builder.Services.AddTransient<IEmailSender, EmailSender>();
             builder.Services.AddTransient<IUserData, UserData>();
             builder.Services.AddTransient<ITaskData, TaskData>();
