@@ -11,7 +11,8 @@ using TaskFocusAPI.Library.Utilities;
 
 namespace TaskFocusAPI.IntegrationTests
 {
-    internal sealed class TaskFocusApiFactory(string authConnection, string dataConnection, bool projectionEnabled = false)
+    internal sealed class TaskFocusApiFactory(string authConnection, string dataConnection, bool projectionEnabled = false,
+                                              IReadOnlyDictionary<string, string?>? settings = null)
         : WebApplicationFactory<Program>
     {
         internal const string AppUrl = "https://taskfocus.example.invalid";
@@ -32,7 +33,7 @@ namespace TaskFocusAPI.IntegrationTests
                     ["ConnectionStrings:TaskFocusData"] = dataConnection,
                     ["JwtSecurityKey"] = "taskfocus-integration-test-signing-key-only",
                     ["AzureKeyVaultUrl"] = "https://taskfocus-vault.example.invalid"
-                }));
+                }).AddInMemoryCollection(settings));
 
             return base.CreateHost(builder);
         }

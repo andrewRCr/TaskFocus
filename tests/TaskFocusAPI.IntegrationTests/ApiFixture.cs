@@ -105,9 +105,10 @@ namespace TaskFocusAPI.IntegrationTests
             });
         }
 
-        internal TaskFocusApiFactory CreateFactory(bool projectionEnabled = false, string? dataConnection = null) => new(
+        internal TaskFocusApiFactory CreateFactory(bool projectionEnabled = false, string? dataConnection = null,
+                                                  IReadOnlyDictionary<string, string?>? settings = null) => new(
             DatabaseConnection(_sql!.GetConnectionString(), "TaskFocusApiAuthDb"),
-            dataConnection ?? DatabaseConnection(_sql.GetConnectionString(), "TaskFocusData"), projectionEnabled);
+            dataConnection ?? DatabaseConnection(_sql.GetConnectionString(), "TaskFocusData"), projectionEnabled, settings);
 
         internal SqlConnection CreateDataConnection()
         {
