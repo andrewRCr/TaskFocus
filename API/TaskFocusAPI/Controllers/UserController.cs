@@ -2,6 +2,8 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
 using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
@@ -45,11 +47,16 @@ namespace TaskFocusAPI.Controllers
             _appUrl = appUrl;
         }
 
+        private EmailChangeService? EmailChanges => HttpContext.RequestServices.GetService<EmailChangeService>();
+        private ValidatedAccount? Account => HttpContext.Features.Get<ValidatedAccount>();
+
         [HttpGet]
         public async Task SendTestEmailToUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            UserModel currentUser = _userData.GetUserById(userId).First();
+            var currentUser = Account is { Email: string email } account
+                ? GetRecoveryRecipient(account.Id, email)
+                : _userData.GetUserById(userId).First();
 
             await _emailSender.SendEmailAsync(currentUser, "test", "Hey, this is a test!");
         }
@@ -68,6 +75,9 @@ namespace TaskFocusAPI.Controllers
         [AllowAnonymous]
         public async Task<bool> CheckUserExists(UserModel userModel)
         {
+            if (Account is not null && EmailChanges is { } changes && userModel.Email is { Length: > 0 } address)
+                return await changes.IsTakenAsync(_userManager.NormalizeEmail(address)!, HttpContext.RequestAborted);
+
             IdentityUser? user = await _userManager.FindByEmailAsync(userModel.Email);
             if (user != null) { return true; }
 
@@ -164,6 +174,9 @@ namespace TaskFocusAPI.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> SendPasswordChangeSuccessEmail(UserModel userModel)
         {
+            if (EmailChanges is not null)
+                return Ok(new Response { Status = "Success", Message = "Password change notice acknowledged." });
+
             IdentityUser? identityUser = string.IsNullOrWhiteSpace(userModel.Email)
                 ? null
                 : await _userManager.FindByEmailAsync(userModel.Email);
@@ -176,7 +189,9 @@ namespace TaskFocusAPI.Controllers
         public UserModel GetCurrentUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _userData.GetUserById(userId).First();
+            var profile = _userData.GetUserById(userId).First();
+            if (Account is { } account) profile.Email = account.Email;
+            return profile;
         }
 
         [HttpGet]
@@ -273,7 +288,7 @@ namespace TaskFocusAPI.Controllers
                         UserName = user.Email,
                     };
 
-                    IdentityResult result = await _userManager.CreateAsync(newIdentityUser, user.Password);
+                    IdentityResult result = await SaveAddressAsync(newIdentityUser.Id, _userManager.CreateAsync(newIdentityUser, user.Password));
                     if (result.Succeeded)
                     {
                         UserModel newUserModel = new UserModel() { Email = user.Email };
@@ -331,8 +346,13 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpPut]
-        public async Task<IActionResult> RequestUpdateEmail(ApplicationUserModel updatedUser)
+        public async Task<IActionResult> RequestUpdateEmail(ApplicationUserModel updatedUser, [FromQuery] bool resend = false)
         {
+            if (EmailChanges is { } changes)
+                return Account is { } account
+                    ? EmailSendResponse(await changes.RequestAsync(account, updatedUser.Email, resend, HttpContext.RequestAborted))
+                    : Forbid();
+
             if (ModelState.IsValid && !string.IsNullOrWhiteSpace(updatedUser.Email))
             {
                 string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -366,23 +386,18 @@ namespace TaskFocusAPI.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> ConfirmUpdatedEmail(ConfirmUpdatedEmailModel confirmUpdatedEmailModel)
         {
+            if (EmailChanges is not null) return InvalidEmailProof();
+
             IdentityUser? identityUser = await _userManager.FindByEmailAsync(confirmUpdatedEmailModel.OldEmail);
             if (identityUser != null)
             {
                 string decodedToken = confirmUpdatedEmailModel.Token.Replace(" ", "+");
-                IdentityResult result = await _userManager.ChangeEmailAsync(identityUser, confirmUpdatedEmailModel.NewEmail, decodedToken);
+                identityUser.UserName = confirmUpdatedEmailModel.NewEmail;
+                IdentityResult result = await SaveAddressAsync(identityUser.Id,
+                    _userManager.ChangeEmailAsync(identityUser, confirmUpdatedEmailModel.NewEmail, decodedToken));
 
                 if (result.Succeeded)
                 {
-                    // update EFData - username (which is email) 
-                    identityUser.UserName = confirmUpdatedEmailModel.NewEmail;
-                    IdentityResult nextResult = await _userManager.UpdateAsync(identityUser);
-
-                    if (!nextResult.Succeeded)
-                    {
-                        return BadRequest(new Response { Status = "Error", Message = "Could not update the sign-in name." });
-                    }
-
                     // update TaskFocusData - email
                     UserModel userModel = _userData.GetUserById(identityUser.Id).First();
                     userModel.Email = confirmUpdatedEmailModel.NewEmail;
@@ -392,6 +407,8 @@ namespace TaskFocusAPI.Controllers
                         new Response { Status = "Success", Message = "Update email confirmed successfully." });
                 }
 
+                if (!result.Errors.Any(error => error.Code == nameof(IdentityErrorDescriber.InvalidToken)))
+                    return BadRequest(new Response { Status = "Error", Message = "Could not update the sign-in name." });
                 return BadRequest(
                 new Response { Status = "Error", Message = "Could not confirm updated email address - tokens do not match." });
             }
@@ -400,9 +417,77 @@ namespace TaskFocusAPI.Controllers
                 new Response { Status = "Error", Message = "Could not confirm updated email address - user does not exist." });
         }
 
+        private async Task<IdentityResult> SaveAddressAsync(string userId, Task<IdentityResult> write)
+        {
+            try { return await write; }
+            catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 })
+            {
+                _logger.LogWarning("Could not save account address for user {UserId} (duplicate key).", userId);
+                return IdentityResult.Failed();
+            }
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult EmailChangeFlow() => EmailChanges is null ? NotFound() : new JsonResult("two-inbox");
+
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> ApproveEmailChange(EmailChangeProof model) => EmailChanges is { } changes
+            ? EmailSendResponse(await changes.ApproveAsync(model.Proof, HttpContext.RequestAborted))
+            : NotFound();
+
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> CheckEmailChangeProof(EmailChangeProof model) => EmailChanges is { } changes
+            ? Ok(await changes.CheckAsync(model.Proof, Account, HttpContext.RequestAborted))
+            : NotFound();
+
+        [HttpPost]
+        [AllowAnonymous]
+        public async Task<IActionResult> CompleteEmailChange(EmailChangeProof model)
+        {
+            if (EmailChanges is not { } changes) return NotFound();
+            var matches = await changes.CompleteAsync(model.Proof, Account, HttpContext.RequestAborted);
+            return matches is bool matched
+                ? Ok(new { Status = "Success", Message = "Your email address has changed.", MatchesSession = matched })
+                : InvalidEmailProof();
+        }
+
+        private IActionResult EmailSendResponse(EmailSendResult result)
+        {
+            if (result == EmailSendResult.Sent) return Ok();
+            if (result == EmailSendResult.Wait)
+            {
+                Response.Headers.RetryAfter = "60";
+                return StatusCode(StatusCodes.Status429TooManyRequests,
+                    new Response { Status = "Error", Message = "Wait a minute before resending the email." });
+            }
+            if (result == EmailSendResult.Unavailable)
+            {
+                AccountSessions.RetryLater(Response);
+                return new EmptyResult();
+            }
+            return InvalidEmailProof();
+        }
+
+        private IActionResult InvalidEmailProof() => BadRequest(new Response
+        {
+            Status = "Error",
+            Message = "This email change cannot be completed. Try signing in with your new email or start a new request in Settings."
+        });
+
         [HttpPut]
         public async Task<IActionResult> UpdatePassword(UserRegistrationModel updatedUserModel, [FromQuery] bool reportRejection = false)
         {
+            if (EmailChanges is not null)
+                return reportRejection
+                    ? StatusCode(StatusCodes.Status403Forbidden, new Response
+                    {
+                        Status = "Error", Message = "Sign out and use Forgot password in your browser to change your password."
+                    })
+                    : Ok();
+
             // released desktops need the empty response to release their update guard and check the password
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             IdentityUser? existingUser = userId == null ? null : await _userManager.FindByIdAsync(userId);
@@ -454,7 +539,7 @@ namespace TaskFocusAPI.Controllers
             catch (Exception ex)
             {
                 // the password is already saved. a mail failure must preserve the password response.
-                _logger.LogError(ex, "Could not send password change notice for user {UserId}.", user.Id);
+                _logger.LogError("Could not send password change notice for user {UserId} ({FailureType}).", user.Id, ex.GetType().Name);
             }
         }
 
@@ -468,6 +553,7 @@ namespace TaskFocusAPI.Controllers
 
         private UserModel GetRecoveryRecipient(string userId, string email)
         {
+            if (EmailChanges is not null) return new UserModel { Id = userId, Email = email };
             UserModel recipient = _userData.GetUserById(userId).FirstOrDefault() ?? new UserModel();
             recipient.Email = email;
             return recipient;

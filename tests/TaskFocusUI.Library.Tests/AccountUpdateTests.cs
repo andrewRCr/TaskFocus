@@ -100,6 +100,51 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(new[] { "/api/User/ConfirmEmail" }, handler.Paths);
         }
 
+        [Theory]
+        [InlineData(HttpStatusCode.OK, "application/json", "\"two-inbox\"", true)]
+        [InlineData(HttpStatusCode.OK, "text/html", "<html>Starting up</html>", false)]
+        [InlineData(HttpStatusCode.OK, "application/json", "\"two-inbox", false)]
+        [InlineData(HttpStatusCode.Accepted, "application/json", "\"two-inbox\"", false)]
+        [InlineData(HttpStatusCode.NoContent, "application/json", "", false)]
+        [InlineData(HttpStatusCode.NotFound, "application/json", "", false)]
+        [InlineData(HttpStatusCode.BadRequest, "application/json", "{}", false)]
+        [InlineData(HttpStatusCode.ServiceUnavailable, "text/html", "<html>Starting up</html>", false)]
+        public async Task DiscoverySelectsTwoInboxesOnlyForTheExpectedReply(
+            HttpStatusCode status, string mediaType, string body, bool expected)
+        {
+            using var handler = new AccountRequestHandler(() => new HttpResponseMessage(status)
+            {
+                Content = new StringContent(body, Encoding.UTF8, mediaType)
+            });
+            using var client = new HttpClient(handler) { BaseAddress = new Uri("https://example.invalid") };
+            var endpoint = new UserEndpoint(new ApiHelper(client));
+
+            Assert.Equal(expected, await endpoint.UsesTwoInboxEmailChangeAsync());
+        }
+
+        [Fact]
+        public async Task DiscoveryTimeoutKeepsTheCurrentFlow()
+        {
+            using var handler = new HangingRequestHandler();
+            using var client = new HttpClient(handler)
+            {
+                BaseAddress = new Uri("https://example.invalid"),
+                Timeout = TimeSpan.FromMilliseconds(50)
+            };
+            var endpoint = new UserEndpoint(new ApiHelper(client));
+
+            Assert.False(await endpoint.UsesTwoInboxEmailChangeAsync());
+        }
+
+        private sealed class HangingRequestHandler : HttpMessageHandler
+        {
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                throw new InvalidOperationException();
+            }
+        }
+
         private sealed class AccountRequestHandler(Func<HttpResponseMessage>? respond = null) : HttpMessageHandler
         {
             public List<string> Paths { get; } = [];

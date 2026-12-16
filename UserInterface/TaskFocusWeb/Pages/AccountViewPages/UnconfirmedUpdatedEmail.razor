@@ -5,6 +5,8 @@
 @inject IDataService DataService
 @inject SessionLogout Logout
 @inject AuthStateProvider AuthProvider
+@inject UserEndpoint Account
+@inject ILoggedInUserModel SignedInUser
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -12,7 +14,7 @@
 {
     <div class="alert alert-danger" role="alert">
         @_errorMessage
-        @if (_retryConfirmation)
+        @if (!_flowKnown || _retryConfirmation)
         {
             <MudButton OnClick="ConfirmUpdateAsync" Disabled="_loading">Retry</MudButton>
         }
@@ -39,33 +41,47 @@
                     </MudText>
 
                     <MudPaper Elevation="25" Class="mt-2">
-                        <MudText Class="pt-4 px-4 text-center">
-                            Check your email for a confirmation link.
-                        </MudText>
-
-                        @if (!_isAuthenticated)
+                        @if (_flowKnown && _twoInbox && !string.IsNullOrEmpty(_proof) && _step is ("approve" or "confirm"))
                         {
-                            <MudText><MudLink Href="/">Sign in</MudLink> and open Settings to request a new link.</MudText>
-                        }
-                        else if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail))
-                        {
-                            @if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
-                            {
-                                <MudText>Open <MudLink Href="/settings">Settings</MudLink> to request a new link.</MudText>
-                            }
-                            <MudText Class="pb-2 px-4 text-center">
-                                <MudButton Color="Color.Primary" OnClick="ResendConfirmLink">Resend</MudButton>
+                            <MudText Class="pt-4 px-4 text-center">
+                                @(_step == "approve" ? "Approve this change to send a confirmation link to your new inbox."
+                                    : "Confirm your new email address to finish the change.")
                             </MudText>
+                            <MudButton Color="Color.Primary" OnClick="ApplyProofAsync" Disabled="_loading">
+                                @(_step == "approve" ? "Approve" : "Confirm")
+                            </MudButton>
                         }
+                        else if (_flowKnown)
+                        {
+                            <MudText Class="pt-4 px-4 text-center">
+                                @(_twoInbox ? "Approve the change in your current inbox, then confirm it in your new inbox."
+                                    : "Check your email for a confirmation link.")
+                            </MudText>
 
+                            @if (!_isAuthenticated)
+                            {
+                                <MudText><MudLink Href="/">Sign in</MudLink> and open Settings to request a new link.</MudText>
+                            }
+                            else if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail))
+                            {
+                                @if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
+                                {
+                                    <MudText>Open <MudLink Href="/settings">Settings</MudLink> to request a new link.</MudText>
+                                }
+                                @if (!_twoInbox || string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
+                                {
+                                    <MudText Class="pb-2 px-4 text-center">
+                                        <MudButton Color="Color.Primary" OnClick="ResendConfirmLink">Resend</MudButton>
+                                    </MudText>
+                                }
+                            }
+                        }
                     </MudPaper>
-
-                    @if (!string.IsNullOrEmpty(_alertMessage))
-                    {
-                        <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
-                    }
-
                 </MudContainer>
+            }
+            @if ((!_emailUpdateHasBeenProcessed || _twoInbox) && !string.IsNullOrEmpty(_alertMessage))
+            {
+                <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
             }
         </MudContainer>
 
@@ -81,13 +97,23 @@
     private string? _errorMessage;
     private bool _retryConfirmation;
     private bool _loading;
+    private bool _flowKnown, _twoInbox;
+    private string? _step, _proof;
 
     protected override void OnInitialized()
     {
         base.OnInitialized();
         var uri = NavManager.ToAbsoluteUri(NavManager.Uri);
+        ReadLink(uri);
+        NavManager.LocationChanged += OnLocationChanged;
+    }
 
+    private void ReadLink(Uri uri)
+    {
         var queryStrings = SignInRedirect.ConfirmationQuery(uri);
+        var fragment = QueryHelpers.ParseQuery(uri.Fragment.TrimStart('#'));
+        _step = fragment.GetValueOrDefault("step").FirstOrDefault();
+        _proof = fragment.GetValueOrDefault("proof").FirstOrDefault();
         if (queryStrings.TryGetValue("email", out var emailParam))
         {
             _confirmUpdatedEmailModel.NewEmail = emailParam;
@@ -96,6 +122,28 @@
         {
             _confirmUpdatedEmailModel.Token = tokenParam;
         }
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var path = NavManager.ToBaseRelativePath(args.Location).Split('#');
+        if (path.Length != 2 || !path[0].TrimEnd('/').Equals("unconfirmedupdatedemail", StringComparison.OrdinalIgnoreCase)) return;
+        ReadLink(NavManager.ToAbsoluteUri(args.Location));
+        ClearProofResult();
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void ClearProofResult()
+    {
+        _emailUpdateHasBeenProcessed = _retryConfirmation = false;
+        _alertMessage = string.Empty;
+        _errorMessage = null;
+    }
+
+    public override void Dispose()
+    {
+        NavManager.LocationChanged -= OnLocationChanged;
+        base.Dispose();
     }
 
     protected override Task OnInitializedAsync() => ConfirmUpdateAsync();
@@ -110,7 +158,16 @@
         {
             await VerifyAuth();
             if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
+            _twoInbox = await Account.UsesTwoInboxEmailChangeAsync();
+            if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
+            _flowKnown = true;
             LoadAlertMessage();
+            if (_twoInbox)
+            {
+                if (!string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.Token))
+                    _errorMessage = "This link has been retired. Sign in and start a new email change in Settings.";
+                return;
+            }
             if (!_isAuthenticated || string.IsNullOrWhiteSpace(_confirmUpdatedEmailModel.NewEmail)) return;
             var currentEmail = (await AuthState).User.Identity?.Name;
             if (!CanUseSession || !AuthProvider.IsCurrent(generation) || currentEmail is null) return;
@@ -138,6 +195,48 @@
         }
     }
 
+    private async Task ApplyProofAsync()
+    {
+        if (_loading || !CanUseSession || _proof is not string proof) return;
+        _loading = true;
+        _errorMessage = null;
+        int generation = AuthProvider.Generation;
+        var session = DataService.SessionToken;
+        try
+        {
+            if (_step == "approve")
+            {
+                await Account.ApproveEmailChangeAsync(proof);
+                if (!CanUseSession || !Logout.IsCurrent(generation, session)) return;
+                _alertMessage = "Check your new inbox to confirm the change.";
+            }
+            else
+            {
+                var ownsWorkspace = _isAuthenticated && DataService.IsDataStateLoaded() &&
+                    await Account.CheckEmailChangeProofAsync(proof);
+                if (!CanUseSession || !Logout.IsCurrent(generation, session)) return;
+                if (ownsWorkspace) await Logout.TrySaveWorkspaceAsync();
+                if (!CanUseSession || !Logout.IsCurrent(generation, session)) return;
+                var matches = await Account.CompleteEmailChangeAsync(proof);
+                if (!CanUseSession || !Logout.IsCurrent(generation, session)) return;
+                _alertMessage = "Your email address has changed. Use it the next time you sign in.";
+                if (ownsWorkspace && matches)
+                    await Logout.RequireLoginAsync("Updated email confirmed. Please log in with your new address.");
+            }
+            _alertSeverity = Severity.Success;
+            _emailUpdateHasBeenProcessed = true;
+        }
+        catch (Exception ex)
+        {
+            if (CanUseSession && Logout.IsCurrent(generation, session)) _errorMessage = ex.Message;
+        }
+        finally
+        {
+            if (proof != _proof) ClearProofResult();
+            _loading = false;
+        }
+    }
+
     private async Task ResendConfirmLink()
     {
         if (CanUseSession && !_loading && _isAuthenticated)
@@ -146,13 +245,16 @@
             AppState.ClearAlertMessage();
             _alertMessage = string.Empty;
             _loading = true;
+            int generation = AuthProvider.Generation;
             try
             {
-                UserModel updatedUserModel = await DataService.GetRawCurrentUserData();
-                if (!CanUseSession) return;
+                UserModel updatedUserModel = _twoInbox ? new UserModel { Id = SignedInUser.Id }
+                    : await DataService.GetRawCurrentUserData();
+                if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
                 updatedUserModel.Email = _confirmUpdatedEmailModel.NewEmail;
-                var requested = await DataService.RequestUpdateEmail(updatedUserModel);
-                if (!CanUseSession) return;
+                var requested = _twoInbox ? await Account.RequestUpdateEmail(updatedUserModel, resend: true)
+                    : await DataService.RequestUpdateEmail(updatedUserModel);
+                if (!CanUseSession || !AuthProvider.IsCurrent(generation)) return;
                 if (!requested)
                 {
                     _errorMessage = "Could not resend the email confirmation link. Please try again.";
@@ -162,13 +264,13 @@
                 _retryConfirmation = false;
                 _confirmUpdatedEmailModel.Token = string.Empty;
                 AppState.AlertSeverity = Severity.Success;
-                AppState.AlertMessage = "Email sent.";
+                AppState.AlertMessage = _twoInbox ? "Approval link sent to your current inbox." : "Email sent.";
                 LoadAlertMessage();
                 NavManager.NavigateTo(QueryHelpers.AddQueryString("/unconfirmedupdatedemail", "email", updatedUserModel.Email ?? string.Empty));
             }
             catch (Exception ex)
             {
-                if (SessionIsCurrent) _errorMessage = ex.Message;
+                if (SessionIsCurrent && AuthProvider.IsCurrent(generation)) _errorMessage = ex.Message;
             }
             finally
             {

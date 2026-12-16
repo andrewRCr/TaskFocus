@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using TaskFocusAPI.Library.Utilities;
+using TaskFocusAPI.Services;
 
 namespace TaskFocusAPI.IntegrationTests
 {
@@ -24,12 +25,11 @@ namespace TaskFocusAPI.IntegrationTests
 
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            // Program reads the Auth connection and worker setting before building the host
+            // Program reads the Auth connection and activation setting before building the host
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = authConnection,
-                    ["EmailProjection:Enabled"] = projectionEnabled ? "true" : "false",
                     ["ConnectionStrings:TaskFocusData"] = dataConnection,
                     ["JwtSecurityKey"] = "taskfocus-integration-test-signing-key-only",
                     ["AzureKeyVaultUrl"] = "https://taskfocus-vault.example.invalid"
@@ -45,12 +45,14 @@ namespace TaskFocusAPI.IntegrationTests
                 new Dictionary<string, string?>
                 {
                     ["AppUrl"] = AppUrl,
-                    ["ResumableRegistration:Enabled"] = "true",
                     ["Email:FromAddress"] = FromAddress,
                     ["Email:FromName"] = FromName
                 }));
             builder.ConfigureTestServices(services =>
             {
+                if (projectionEnabled) services.AddHostedService<EmailProjectionWorker>();
+                if (settings?.ContainsKey("SignIn:Enabled") != true)
+                    services.PostConfigure<RegistrationOptions>(options => options.Enabled = true);
                 services.RemoveAll<IEmailSender>();
                 services.AddSingleton<CapturingEmailSender>();
                 services.AddSingleton<IEmailSender>(provider => provider.GetRequiredService<CapturingEmailSender>());

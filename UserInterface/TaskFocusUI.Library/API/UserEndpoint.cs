@@ -1,6 +1,9 @@
 ﻿using Microsoft.Extensions.Logging;
+using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading.Tasks;
 using TaskFocusUI.Library.Models;
 
@@ -59,7 +62,7 @@ namespace TaskFocusUI.Library.API
 
             using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/User/Register", data)))
             {
-                _logger?.LogInformation($"API: User {userModel.Email} created successfully.");
+                _logger?.LogInformation("API: User created successfully.");
             }
         }
 
@@ -85,7 +88,9 @@ namespace TaskFocusUI.Library.API
         // update / confirm email
         // ====================
 
-        public async Task<bool> RequestUpdateEmail(UserModel updatedUserModel)
+        public Task<bool> RequestUpdateEmail(UserModel updatedUserModel) => RequestUpdateEmail(updatedUserModel, resend: false);
+
+        public async Task<bool> RequestUpdateEmail(UserModel updatedUserModel, bool resend)
         {
             var data = new
             {
@@ -96,11 +101,52 @@ namespace TaskFocusUI.Library.API
                 updatedUserModel.Roles
             };
 
-            using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PutAsJsonAsync("/api/User/RequestUpdateEmail", data)))
+            var path = "/api/User/RequestUpdateEmail" + (resend ? "?resend=true" : "");
+            using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PutAsJsonAsync(path, data)))
             {
                 _logger?.LogInformation($"API: User RequestUpdateEmail call processed successfully.");
                 return true;
             }
+        }
+
+        public async Task<bool> UsesTwoInboxEmailChangeAsync()
+        {
+            try
+            {
+                using var response = await _apiHelper.APIClient.GetAsync("/api/User/EmailChangeFlow");
+                return response.StatusCode == HttpStatusCode.OK &&
+                    string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase) &&
+                    JsonSerializer.Deserialize<string>(await response.Content.ReadAsStringAsync()) == "two-inbox";
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+            {
+                return false;
+            }
+        }
+
+        public async Task ApproveEmailChangeAsync(string proof)
+        {
+            using var response = await SendEmailChangeProofAsync("ApproveEmailChange", proof);
+        }
+
+        public async Task<bool> CheckEmailChangeProofAsync(string proof)
+        {
+            using var response = await SendEmailChangeProofAsync("CheckEmailChangeProof", proof);
+            return await response.Content.ReadAsAsync<bool>();
+        }
+
+        public async Task<bool> CompleteEmailChangeAsync(string proof)
+        {
+            using var response = await SendEmailChangeProofAsync("CompleteEmailChange", proof);
+            return (await response.Content.ReadAsAsync<EmailChangeCompletion>()).MatchesSession;
+        }
+
+        private Task<HttpResponseMessage> SendEmailChangeProofAsync(string action, string proof) =>
+            ApiRequest.SendAccountAsync(_apiHelper.APIClient.PostAsJsonAsync($"/api/User/{action}", new { Proof = proof }));
+
+        private sealed class EmailChangeCompletion
+        {
+            public bool MatchesSession { get; set; }
         }
 
         public async Task ConfirmEmail(ConfirmEmailModel confirmEmailModel)
@@ -153,7 +199,7 @@ namespace TaskFocusUI.Library.API
         {
             using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/user/SendEmailConfirmationLink", userModel)))
             {
-                _logger?.LogInformation($"API: Account confirmation link email succesfully sent to {userModel.Email}.");
+                _logger?.LogInformation("API: Account confirmation email sent.");
             }
         }
 
@@ -161,7 +207,7 @@ namespace TaskFocusUI.Library.API
         {
             using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/user/SendPasswordResetEmail", userModel)))
             {
-                _logger?.LogInformation($"API: Password reset email succesfully sent to {userModel.Email}.");
+                _logger?.LogInformation("API: Password reset email sent.");
             }
         }
 
@@ -169,7 +215,7 @@ namespace TaskFocusUI.Library.API
         {
             using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/user/SendPasswordChangeSuccessEmail", userModel)))
             {
-                _logger?.LogInformation($"API: Password changed success confirm email succesfully sent to {userModel.Email}.");
+                _logger?.LogInformation("API: Password change notice sent.");
             }
         }
 

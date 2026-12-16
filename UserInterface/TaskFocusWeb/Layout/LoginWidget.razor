@@ -213,9 +213,8 @@
                 ? ApiRequest.ServiceUnavailableMessage
                 : ApiRequest.TooManyRequestsMessage, Severity.Warning);
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            Console.WriteLine(ex.Message);
             ShowLoginError("Could not complete sign-in. Please try again.");
         }
         finally

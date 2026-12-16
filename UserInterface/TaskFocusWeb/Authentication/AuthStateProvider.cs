@@ -86,11 +86,9 @@ namespace TaskFocusWeb.Authentication
             catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex) || ex.StatusCode == HttpStatusCode.TooManyRequests)
             {
                 SessionRestoreFailed = true;
-                Console.WriteLine(ex.Message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                Console.WriteLine(ex.Message);
                 SessionRestoreFailed = false;
                 ShowSessionError("Could not load your profile. Please try logging in again.");
             }

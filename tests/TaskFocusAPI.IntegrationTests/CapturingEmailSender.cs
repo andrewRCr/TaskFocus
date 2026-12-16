@@ -11,15 +11,17 @@ namespace TaskFocusAPI.IntegrationTests
 
         internal bool FailNext { get; set; }
 
-        protected override Task SendMessageAsync(MimeMessage message)
+        internal Func<Task>? BeforeSend { get; set; }
+
+        protected override async Task SendMessageAsync(MimeMessage message)
         {
             if (FailNext)
             {
                 FailNext = false;
                 throw new IOException("Mail delivery interrupted.");
             }
+            if (BeforeSend is not null) await BeforeSend();
             Messages.Enqueue(message);
-            return Task.CompletedTask;
         }
     }
 }

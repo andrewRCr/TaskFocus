@@ -11,6 +11,13 @@ namespace TaskFocusAPI.Data
         {
         }
 
+        protected override void OnModelCreating(ModelBuilder builder)
+        {
+            base.OnModelCreating(builder);
+            builder.Entity<IdentityUser>().HasIndex(user => user.NormalizedEmail, "UniqueNormalizedEmail").IsUnique()
+                .HasFilter("[NormalizedEmail] IS NOT NULL");
+        }
+
         internal Task<IdentityUser?> LockUserAsync(string id, CancellationToken ct)
         {
             ChangeTracker.Clear();

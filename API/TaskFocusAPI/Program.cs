@@ -1,6 +1,12 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Controllers;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using TaskFocusAPI.Controllers;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using TaskFocusAPI.Data;
@@ -21,11 +27,14 @@ namespace TaskFocusAPI
                 ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
             var connectionRetry = new SqlConnectionRetryInterceptor();
             builder.Services.AddDbContext<ApplicationDbContext>(options =>
-                options.UseSqlServer(connectionString).AddInterceptors(connectionRetry));
+                options.UseSqlServer(connectionString).AddInterceptors(connectionRetry).ConfigureWarnings(warnings =>
+                    warnings.Ignore(CoreEventId.SaveChangesFailed, CoreEventId.QueryIterationFailed, RelationalEventId.CommandError)));
             builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
+            bool signInEnabled = builder.Configuration.GetValue<bool>("SignIn:Enabled");
             builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
                 {
+                    options.User.RequireUniqueEmail = signInEnabled;
                     options.SignIn.RequireConfirmedAccount = true;
                     options.SignIn.RequireConfirmedEmail = true;
                     options.Stores.MaxLengthForKeys = 128; // match the existing Identity schema
@@ -35,13 +44,14 @@ namespace TaskFocusAPI
 
             builder.Services.AddControllersWithViews();
             builder.Services.AddHealthChecks();
-            bool enforceSessions = builder.Configuration.GetValue<bool>("SessionValidation:Enabled");
-            if (enforceSessions)
+            if (signInEnabled)
             {
                 builder.Services.AddSingleton(TimeProvider.System);
                 builder.Services.AddSingleton<VersionedJwtKeys>();
                 builder.Services.AddScoped<AccountSessions>();
                 builder.Services.AddScoped<SessionBearerEvents>();
+                builder.Services.AddScoped<EmailChangeService>();
+                builder.Services.AddHostedService<EmailProjectionWorker>();
             }
 
             builder.Services.Configure<DataProtectionTokenProviderOptions>(options =>
@@ -73,8 +83,7 @@ namespace TaskFocusAPI
             builder.Services.AddSingleton<IJwtKeyProvider, JwtKeyProvider>();
             builder.Services.AddScoped<Registration>();
             builder.Services.AddScoped<EmailProjection>();
-            if (builder.Configuration.GetValue<bool>("EmailProjection:Enabled"))
-                builder.Services.AddHostedService<EmailProjectionWorker>();
+            builder.Services.Configure<RegistrationOptions>(options => options.Enabled = signInEnabled);
             builder.Services.AddTransient<IEmailSender, EmailSender>();
             builder.Services.AddTransient<IUserData, UserData>();
             builder.Services.AddTransient<ITaskData, TaskData>();
@@ -102,7 +111,7 @@ namespace TaskFocusAPI
                     };
                 });
 
-            if (enforceSessions)
+            if (signInEnabled)
             {
                 builder.Services.AddOptions<JwtBearerOptions>("JwtBearer")
                     .Configure<VersionedJwtKeys>((options, keys) =>
@@ -143,11 +152,18 @@ namespace TaskFocusAPI
             }
 
             app.UseHealthChecks("/health");
-            if (enforceSessions)
+            if (signInEnabled)
             {
                 var keys = app.Services.GetRequiredService<VersionedJwtKeys>();
                 _ = keys.IsAvailable;
-                app.MapGet("/ready", () => keys.IsAvailable ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable)).ShortCircuit();
+                var readinessKey = Encoding.UTF8.GetBytes(builder.Configuration["SessionValidation:ReadinessKey"] ?? "");
+                app.MapGet("/ready", (HttpRequest request) =>
+                {
+                    if (readinessKey.Length == 0 || !CryptographicOperations.FixedTimeEquals(readinessKey,
+                        Encoding.UTF8.GetBytes(request.Headers["X-Readiness-Key"].ToString())))
+                        return Results.NotFound();
+                    return keys.IsAvailable ? Results.Ok() : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+                }).ShortCircuit();
             }
             app.UseHttpsRedirection();
             app.UseCors("OpenCorsPolicy");
@@ -155,6 +171,33 @@ namespace TaskFocusAPI
 
             app.UseRouting();
 
+            app.Use(async (context, next) =>
+            {
+                var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+                try { await next(context); }
+                catch (Exception ex) when (action is { ControllerName: "User" or "Token" }
+                    && !(ex is OperationCanceledException && context.RequestAborted.IsCancellationRequested))
+                {
+                    throw new InvalidOperationException($"Account action {action.ActionName} failed for user {context.User.FindFirstValue(ClaimTypes.NameIdentifier)} ({ex.GetType().Name}).");
+                }
+            });
+
+            if (signInEnabled)
+            {
+                app.Use(async (context, next) =>
+                {
+                    // desktop password follow-ups must complete before account or bearer validation
+                    var action = context.GetEndpoint()?.Metadata.GetMetadata<ControllerActionDescriptor>();
+                    if (HttpMethods.IsPost(context.Request.Method) && context.Request.Headers.ContainsKey("Authorization")
+                        && action?.ControllerTypeInfo.AsType() == typeof(UserController)
+                        && action.ActionName == nameof(UserController.CheckPasswordValid))
+                    {
+                        await context.Response.WriteAsJsonAsync(false, context.RequestAborted);
+                        return;
+                    }
+                    await next(context);
+                });
+            }
             app.UseAuthentication();
             app.UseAuthorization();
 
