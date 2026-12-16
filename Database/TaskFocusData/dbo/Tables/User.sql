@@ -6,5 +6,6 @@
     [Email] NVARCHAR(256) NOT NULL, 
     [CreatedDate] DATETIME2 NOT NULL DEFAULT getutcdate(), 
     [ServerLastUpdated] DATETIMEOFFSET NOT NULL DEFAULT getutcdate(), 
-    [ClientLastUpdated] DATETIMEOFFSET NOT NULL DEFAULT getutcdate() 
+    [ClientLastUpdated] DATETIMEOFFSET NOT NULL DEFAULT getutcdate(),
+    [EmailRevision] BIGINT NOT NULL DEFAULT 0
 )

@@ -11,7 +11,7 @@ using TaskFocusAPI.Library.Utilities;
 
 namespace TaskFocusAPI.IntegrationTests
 {
-    internal sealed class TaskFocusApiFactory(string authConnection, string dataConnection)
+    internal sealed class TaskFocusApiFactory(string authConnection, string dataConnection, bool projectionEnabled = false)
         : WebApplicationFactory<Program>
     {
         internal const string AppUrl = "https://taskfocus.example.invalid";
@@ -23,11 +23,12 @@ namespace TaskFocusAPI.IntegrationTests
 
         protected override IHost CreateHost(IHostBuilder builder)
         {
-            // Program reads DefaultConnection before building the host
+            // Program reads the Auth connection and worker setting before building the host
             builder.ConfigureHostConfiguration(configuration => configuration.AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
                     ["ConnectionStrings:DefaultConnection"] = authConnection,
+                    ["EmailProjection:Enabled"] = projectionEnabled ? "true" : "false",
                     ["ConnectionStrings:TaskFocusData"] = dataConnection,
                     ["JwtSecurityKey"] = "taskfocus-integration-test-signing-key-only",
                     ["AzureKeyVaultUrl"] = "https://taskfocus-vault.example.invalid"
@@ -43,6 +44,7 @@ namespace TaskFocusAPI.IntegrationTests
                 new Dictionary<string, string?>
                 {
                     ["AppUrl"] = AppUrl,
+                    ["ResumableRegistration:Enabled"] = "true",
                     ["Email:FromAddress"] = FromAddress,
                     ["Email:FromName"] = FromName
                 }));

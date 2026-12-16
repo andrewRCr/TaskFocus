@@ -24,6 +24,7 @@ namespace TaskFocusAPI.Controllers
         private readonly IEmailSender _emailSender;
         private readonly ILogger<UserController> _logger;
         private readonly string _appUrl;
+        private readonly Registration _registration;
 
         public UserController(ApplicationDbContext context,
                               UserManager<IdentityUser> userManager,
@@ -31,6 +32,7 @@ namespace TaskFocusAPI.Controllers
                               IUserData userData,
                               IEmailSender emailSender,
                               ILogger<UserController> logger,
+                              Registration registration,
                               [FromKeyedServices("AppUrl")] string appUrl)
         {
             _context = context;
@@ -39,6 +41,7 @@ namespace TaskFocusAPI.Controllers
             _userData = userData;
             _emailSender = emailSender;
             _logger = logger;
+            _registration = registration;
             _appUrl = appUrl;
         }
 
@@ -118,8 +121,9 @@ namespace TaskFocusAPI.Controllers
             if (user != null)
             {
                 string decodedToken = confirmEmailModel.Token.Replace(" ", "+");
-                var result = await _userManager.ConfirmEmailAsync(user, decodedToken);
-                if (result.Succeeded)
+                if (_registration.Enabled
+                    ? await _registration.ConfirmAsync(user, decodedToken)
+                    : (await _userManager.ConfirmEmailAsync(user, decodedToken)).Succeeded)
                 {
                     return StatusCode(StatusCodes.Status200OK,
                         new Response { Status = "Success", Message = "Email confirmed successfully." });
@@ -248,6 +252,16 @@ namespace TaskFocusAPI.Controllers
         [AllowAnonymous]
         public async Task<IActionResult> Register(UserRegistrationModel user)
         {
+            if (_registration.Enabled)
+            {
+                var account = await _registration.CreateAsync(user);
+                if (account is null) return BadRequest();
+                return await SendRegistrationConfirmationAsync(account, new UserModel
+                {
+                    Id = account.Id, Email = user.Email, FirstName = user.FirstName, LastName = user.LastName
+                });
+            }
+
             if (ModelState.IsValid)
             {
                 var existingUser = await _userManager.FindByEmailAsync(user.Email);
@@ -270,17 +284,20 @@ namespace TaskFocusAPI.Controllers
                         _userData.CreateUser(newUserModel);
                         await _userManager.AddToRoleAsync(newIdentityUser, "User");
 
-                        // send email confirmation link
-                        var token = await _userManager.GenerateEmailConfirmationTokenAsync(newIdentityUser);
-                        string confirmLink = BuildAccountLink("/unconfirmedemail", newUserModel.Email, token);
-                        await _emailSender.SendConfirmationLinkAsync(newUserModel, confirmLink);
-                        return StatusCode(StatusCodes.Status200OK,
-                           new Response { Status = "Success", Message = $"User successfully created and email confirmation link sent to {user.Email}" });
+                        return await SendRegistrationConfirmationAsync(newIdentityUser, newUserModel);
                     }
                 }
             }
 
             return BadRequest();
+        }
+
+        private async Task<IActionResult> SendRegistrationConfirmationAsync(IdentityUser account, UserModel recipient)
+        {
+            var token = await _userManager.GenerateEmailConfirmationTokenAsync(account);
+            string confirmLink = BuildAccountLink("/unconfirmedemail", recipient.Email, token);
+            await _emailSender.SendConfirmationLinkAsync(recipient, confirmLink);
+            return Ok(new Response { Status = "Success", Message = $"User successfully created and email confirmation link sent to {recipient.Email}" });
         }
 
         [HttpPut]

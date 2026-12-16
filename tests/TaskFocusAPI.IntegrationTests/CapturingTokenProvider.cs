@@ -24,11 +24,13 @@ namespace TaskFocusAPI.IntegrationTests
             return token;
         }
 
-        public override Task<bool> ValidateAsync(string purpose, string token, UserManager<IdentityUser> manager, IdentityUser user)
+        internal Func<IdentityUser, Task>? BeforeValidation { get; set; }
+
+        public override async Task<bool> ValidateAsync(string purpose, string token, UserManager<IdentityUser> manager, IdentityUser user)
         {
-            return token.StartsWith(Prefix, StringComparison.Ordinal)
-                ? base.ValidateAsync(purpose, token[Prefix.Length..], manager, user)
-                : Task.FromResult(false);
+            if (BeforeValidation is { } wait) await wait(user);
+            return token.StartsWith(Prefix, StringComparison.Ordinal) &&
+                await base.ValidateAsync(purpose, token[Prefix.Length..], manager, user);
         }
     }
 }

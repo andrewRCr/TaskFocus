@@ -1,6 +1,11 @@
-﻿using System;
+﻿using Dapper;
+using Microsoft.Data.SqlClient;
+using System;
 using System.Collections.Generic;
+using System.Data;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
@@ -68,6 +73,30 @@ namespace TaskFocusAPI.Library.DataAccess
             // make default settings entry
             var v = new { Id = user.Id };
             _sqlDataAccess.SaveData("dbo.spUserSettings_Insert", v, "TaskFocusData");
+        }
+
+        public void EnsureProfile(string id, string firstName, string lastName, string email) =>
+            _sqlDataAccess.SaveData("dbo.spUser_EnsureProfile", new { Id = id, FirstName = firstName, LastName = lastName, Email = email }, "TaskFocusData");
+
+        public async Task<bool> ProjectEmailAsync(string id, string email, long revision, CancellationToken ct)
+        {
+            var settings = new SqlConnectionStringBuilder(_sqlDataAccess.GetConnectionString("TaskFocusData"))
+                { ConnectTimeout = 5, ConnectRetryCount = 0 };
+            using var connection = new SqlConnection(settings.ConnectionString);
+            try
+            {
+                await connection.OpenAsync(ct);
+            }
+            catch (InvalidOperationException)
+            {
+                // SqlClient reports a pool wait timeout during connection acquisition
+                ct.ThrowIfCancellationRequested();
+                return false;
+            }
+
+            return await connection.QuerySingleAsync<bool>(new CommandDefinition("dbo.spUser_ProjectEmail",
+                new { Id = id, Email = email, Revision = revision }, commandTimeout: 5,
+                commandType: CommandType.StoredProcedure, cancellationToken: ct));
         }
 
         public void UpdateUser(UserModel user)

@@ -76,8 +76,6 @@ namespace TaskFocusAPI.IntegrationTests
             }
 
             await authDatabase.MigrateAsync(cancellationToken);
-            var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
-            EnsureIdentitySuccess(await roles.CreateAsync(new IdentityRole("User")));
         }
 
         public async ValueTask DisposeAsync()
@@ -106,6 +104,10 @@ namespace TaskFocusAPI.IntegrationTests
                 AllowAutoRedirect = false
             });
         }
+
+        internal TaskFocusApiFactory CreateFactory(bool projectionEnabled = false, string? dataConnection = null) => new(
+            DatabaseConnection(_sql!.GetConnectionString(), "TaskFocusApiAuthDb"),
+            dataConnection ?? DatabaseConnection(_sql.GetConnectionString(), "TaskFocusData"), projectionEnabled);
 
         internal SqlConnection CreateDataConnection()
         {
