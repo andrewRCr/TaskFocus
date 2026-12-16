@@ -818,7 +818,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     }
                     else
                     {
-                        body = await _taskEndpoint.AddTask(body, _dataState.GetCurrentUser()!.Id);
+                        if (await PostTask(session, queued, body, basisInbox) is not { } created) continue;
+                        body = created;
                         result.NumRowsInserted++;
                     }
 
@@ -894,45 +895,112 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
                 {
-                    string kind;
-                    if (body.ProjectId is int project && await ReadParent(() => _projectEndpoint.GetProjectById(project)) == null)
-                    {
-                        (body.ProjectId, body.ProjectName, body.ProjectIndex) = (null, null!, null);
-                        kind = "project";
-                    }
-                    else if (body.ContextId is int context && await ReadParent(() => _contextEndpoint.GetContextById(context)) == null)
-                    {
-                        (body.ContextId, body.ContextName, body.ContextIndex) = (null, null!, null);
-                        kind = "context";
-                    }
-                    else throw;
-
+                    var project = await FindMissingTaskParent(session, body);
+                    if (project == null) throw;
                     lock (session.Gate)
                     {
                         session.Check();
                         if (queued.Deleted.HasValue) return false;
-                        if (!body.CleanedUp && body.InboxIndex == null)
-                            body.InboxIndex = basisInbox ?? DataService.NextIndex(
-                                _dataState.GetWorkingTasks()!.Concat(_dataState.GetTasks()!), row => row.InboxIndex);
-                        body.ServerLastUpdated = DateTimeOffset.Now;
-                        var notice = $"Couldn’t save the {kind} assignment for ‘{body.TaskName}’. This {kind} was deleted on another device.";
-                        if (session.Leaving) session.FinalCollectionLoss = (session.FinalCollectionLoss + " " + notice).TrimStart();
-                        CollectionEditLost?.Invoke(session.Token, notice);
+                        RecoverTaskLink(session, body, project.Value, basisInbox);
                     }
                 }
             }
+        }
 
-            async Task<T> ReadParent<T>(Func<Task<T>> read)
+        private async Task<TaskModel?> PostTask(ClientSession session, TaskDisplayModel queued, TaskModel body, int? basisInbox)
+        {
+            while (true)
+            {
+                try
+                {
+                    Task<TaskModel> request;
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue) return null;
+                        request = _taskEndpoint.AddTask(body, _dataState.GetCurrentUser()!.Id);
+                    }
+                    return await request;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
+                {
+                    var missing = await FindMissingTaskParent(session, body, queued);
+                    lock (session.Gate)
+                    {
+                        session.Check();
+                        if (queued.Deleted.HasValue) return null;
+                        if (missing is not bool project) throw;
+                        var (id, name, rank) = project
+                            ? (nameof(body.ProjectId), nameof(body.ProjectName), nameof(body.ProjectIndex))
+                            : (nameof(body.ContextId), nameof(body.ContextName), nameof(body.ContextIndex));
+                        var attemptedId = project ? body.ProjectId : body.ContextId;
+                        RecoverTaskLink(session, body, project, basisInbox);
+                        session.Check();
+                        if (queued.Deleted.HasValue) return null;
+                        bool IsDraft(TaskDisplayModel row) => row.Id == null && row.TempLocalId == queued.TempLocalId;
+                        var basis = _dataState.GetTasks()!.Find(IsDraft)!;
+                        var working = _dataState.GetWorkingTasks()!.Find(IsDraft)!;
+                        var fields = session.TaskRow(queued)?.Fields;
+                        var currentId = fields?.TryGetValue(id, out var pending) == true ? pending.Value : queued[id];
+                        bool stillSelected = Equals(currentId, attemptedId);
+                        if (stillSelected || Equals(queued[id], attemptedId))
+                            basis[id] = basis[name] = basis[rank] = queued[id] = queued[name] = queued[rank] = null!;
+                        if (stillSelected && fields != null)
+                            foreach (var field in new[] { id, name, rank }) fields.Remove(field);
+                        if (stillSelected)
+                        {
+                            basis.InboxIndex = queued.InboxIndex ??= body.InboxIndex;
+                            var corrected = working.Clone();
+                            corrected[id] = corrected[name] = corrected[rank] = null!;
+                            if (!corrected.CleanedUp && corrected.InboxIndex == null && queued.InboxIndex.HasValue)
+                                fields?.Remove(nameof(body.InboxIndex));
+                            if (!corrected.CleanedUp) corrected.InboxIndex ??= queued.InboxIndex;
+                            ScalarChange.ClearChanges(corrected);
+                            working.ValueAssign(corrected);
+                            _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
+                        }
+                        else if (working is { ProjectId: not null, ContextId: not null } && body.InboxIndex.HasValue)
+                        {
+                            // the replacement needs to clear the Inbox rank carried by the corrected POST
+                            using var edit = session.Capture(typeof(TaskDisplayModel), queued, new ScalarChange(nameof(body.InboxIndex), body.InboxIndex, null));
+                            session.Admit(edit, true);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void RecoverTaskLink(ClientSession session, TaskModel body, bool project, int? basisInbox)
+        {
+            if (project) (body.ProjectId, body.ProjectName, body.ProjectIndex) = (null, null!, null);
+            else (body.ContextId, body.ContextName, body.ContextIndex) = (null, null!, null);
+            if (!body.CleanedUp && body.InboxIndex == null)
+                body.InboxIndex = basisInbox ?? DataService.NextIndex(
+                    _dataState.GetWorkingTasks()!.Concat(_dataState.GetTasks()!), row => row.InboxIndex);
+            body.ServerLastUpdated = DateTimeOffset.Now;
+            var kind = project ? "project" : "context";
+            var notice = $"Couldn’t save the {kind} assignment for ‘{body.TaskName}’. This {kind} was deleted on another device.";
+            if (session.Leaving) session.FinalCollectionLoss = (session.FinalCollectionLoss + " " + notice).TrimStart();
+            CollectionEditLost?.Invoke(session.Token, notice);
+        }
+
+        private async Task<bool?> FindMissingTaskParent(ClientSession session, TaskModel body, TaskDisplayModel? draft = null)
+        {
+            if (body.ProjectId is int project && await IsMissing(() => _projectEndpoint.GetProjectById(project))) return true;
+            return body.ContextId is int context && await IsMissing(() => _contextEndpoint.GetContextById(context)) ? false : null;
+
+            async Task<bool> IsMissing<T>(Func<Task<T>> read)
             {
                 Task<T> request;
                 lock (session.Gate)
                 {
                     session.Check();
+                    if (draft?.Deleted.HasValue == true) return false;
                     request = read();
                 }
                 var parent = await request;
                 session.Check();
-                return parent;
+                return parent == null;
             }
         }
 

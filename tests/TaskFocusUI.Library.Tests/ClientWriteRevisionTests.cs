@@ -58,7 +58,7 @@ public sealed class ClientWriteRevisionTests
         internal readonly DataService Data;
         internal readonly DataSyncService Sync;
         internal SessionApi.Account Account => Wire.Api.Accounts["first"];
-        internal Fixture()
+        internal Fixture(TimeProvider? clock = null)
         {
             var mapper = new MapperConfiguration(c =>
             {
@@ -74,7 +74,10 @@ public sealed class ClientWriteRevisionTests
             var p = new ProjectEndpoint(Wire);
             var c = new ContextEndpoint(Wire);
             Data = new(mapper, Helper, State, u, t, p, c, NullLogger<DataService>.Instance);
-            Sync = new(mapper, Helper, State, u, t, p, c, NullLogger<DataSyncService>.Instance, Data);
+            Sync = new(mapper, Helper, State, u, t, p, c, NullLogger<DataSyncService>.Instance, Data)
+            {
+                Clock = clock ?? TimeProvider.System
+            };
         }
         internal DateTimeOffset Edit(string kind, int value, DateTimeOffset? stamp = null, bool create = false)
         {

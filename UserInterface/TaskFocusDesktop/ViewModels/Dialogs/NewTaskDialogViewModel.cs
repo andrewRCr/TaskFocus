@@ -31,6 +31,7 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
         }
 
         private TaskDisplayModel? _newTask;
+        private bool _submitted;
         public TaskDisplayModel? NewTask
         {
             get { return _newTask; }
@@ -92,6 +93,8 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
 
         protected override async Task ProcessSubmitAction()
         {
+            if (_submitted) return;
+
             var error = CollectionNames.LengthError(ProjectInput, true)
                 ?? CollectionNames.LengthError(NewTask?.ProjectName, true)
                 ?? CollectionNames.LengthError(ContextInput, false)
@@ -119,10 +122,16 @@ namespace TaskFocusDesktop.ViewModels.Dialogs
                 }
                 else
                 {
+                    _submitted = true;
                     IsFeedbackError = false;
                     FeedbackMessage = null;
 
-                    _dataService.AddTask(NewTask);
+                    try { _dataService.AddTask(NewTask); }
+                    catch
+                    {
+                        _submitted = false;
+                        throw;
+                    }
 
                     FeedbackMessage = "Task added!";
                     if (!await TryCloseAfterSuccessAsync()) return;

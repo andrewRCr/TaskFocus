@@ -83,22 +83,20 @@ Style="background-color: #27272f" >
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
                                 <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
-                                @bind-Value="_newTask.ProjectName"
-                                SearchFunc="@((x)=> ItemCollectionSearch(_projectNames, x))"
+                                Choices="_projects"
+                                Value="@_projects.FirstOrDefault(row => row.ProjectName == _newTask.ProjectName)"
+                                ValueChanged="@(row => _newTask.ProjectName = row?.Name)"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Project"
-                                Disabled="@_isProjectInputDisabled"
+                                Disabled="@(_projects.Length == 0)"
                                 AnchorOrigin="Origin.BottomCenter"
-                                ResetValueOnEmptyText="true"
+                                Clearable="true"
+                                OnClearButtonClick="@(() => _newTask.ProjectName = null)"
                                 Strict="false"
-                                SelectOnClick="true"
-                                SelectValueOnTab="true">
-
-                                    <ItemTemplate Context="e">
-                                        <MudText>
-                                            @($"{e}")
-                                        </MudText>
+                                SelectOnClick="true">
+                                    <ItemTemplate Context="row">
+                                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                                     </ItemTemplate>
                                 </CollectionAutocomplete>
                             </MudItem>
@@ -107,22 +105,20 @@ Style="background-color: #27272f" >
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
                                 <CollectionAutocomplete @ref="_contextSelectInput"
-                                @bind-Value="_newTask.ContextName"
-                                SearchFunc="@((x) => ItemCollectionSearch(_contextNames, x))"
+                                Choices="_contexts"
+                                Value="@_contexts.FirstOrDefault(row => row.ContextName == _newTask.ContextName)"
+                                ValueChanged="@(row => _newTask.ContextName = row?.Name)"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Context"
-                                Disabled="@_isContextInputDisabled"
+                                Disabled="@(_contexts.Length == 0)"
                                 AnchorOrigin="Origin.BottomCenter"
-                                ResetValueOnEmptyText="true"
+                                Clearable="true"
+                                OnClearButtonClick="@(() => _newTask.ContextName = null)"
                                 Strict="false"
-                                SelectOnClick="true"
-                                SelectValueOnTab="true">
-
-                                    <ItemTemplate Context="e">
-                                        <MudText>
-                                            @($"{e}")
-                                        </MudText>
+                                SelectOnClick="true">
+                                    <ItemTemplate Context="row">
+                                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                                     </ItemTemplate>
                                 </CollectionAutocomplete>
                             </MudItem>
@@ -165,10 +161,8 @@ Style="background-color: #27272f" >
     private int _gridSpacing = 3;
 
     private TaskDisplayModel _newTask = default!;
-    private string[] _projectNames = { };
-    private string[] _contextNames = { };
-    private bool _isProjectInputDisabled = false;
-    private bool _isContextInputDisabled = false;
+    private ProjectDisplayModel[] _projects = [];
+    private ContextDisplayModel[] _contexts = [];
 
     private string? _focusedProjectIdStr = null;
     public ProjectDisplayModel ProjectParam { get; set; } = default!;
@@ -182,8 +176,8 @@ Style="background-color: #27272f" >
     private string[] _newTaskErrors = { };
     string? errorMessage;
 
-    private MudAutocomplete<string> _projectSelectInput = default!;
-    private MudAutocomplete<string> _contextSelectInput = default!;
+    private CollectionAutocomplete _projectSelectInput = default!;
+    private CollectionAutocomplete _contextSelectInput = default!;
     private MudDatePicker _datePicker = default!;
 
     private DialogOptions dialogOptions = new() {
@@ -243,24 +237,8 @@ Style="background-color: #27272f" >
 
     private void UpdateProjectContextSelectionLists()
     {
-        _projectNames = DataService.GetDataStateProjects()?.Select(project => project.ProjectName).ToArray() ?? [];
-        _contextNames = DataService.GetDataStateContexts()?.Select(context => context.ContextName).ToArray() ?? [];
-        _isProjectInputDisabled = _projectNames.Length == 0;
-        _isContextInputDisabled = _contextNames.Length == 0;
-    }
-
-    private Task<IEnumerable<string>> ItemCollectionSearch(string[] itemCollection, string value)
-    {
-        IEnumerable<string> items = itemCollection;
-
-        value = value?.Trim() ?? string.Empty;
-        if (value.Length == 0) { return Task.FromResult(items); }
-
-        var result = items
-            .Where(item => item.Contains(value, StringComparison.InvariantCultureIgnoreCase))
-            ?? itemCollection;
-
-        return Task.FromResult(result);
+        _projects = DataService.GetDataStateProjects()?.ToArray() ?? [];
+        _contexts = DataService.GetDataStateContexts()?.ToArray() ?? [];
     }
 
     private async Task TrySubmitNewTask()
