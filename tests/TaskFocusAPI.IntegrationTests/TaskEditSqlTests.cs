@@ -76,6 +76,151 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         }
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalSaveStoresARejectedNewTaskWithoutItsDeletedParent(bool projectMissing)
+    {
+        var user = await fixture.CreateUserAsync();
+        using var server = await fixture.CreateAuthenticatedClientAsync(user);
+        var session = new Session(server, user.Id);
+        var projects = new ProjectEndpoint(session);
+        var contexts = new ContextEndpoint(session);
+        var tasks = new TaskEndpoint(session);
+        var time = DateTimeOffset.Now;
+        var project = await projects.AddProject(new()
+        {
+            ProjectName = "Project", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time
+        }, user.Id);
+        var context = await contexts.AddContext(new()
+        {
+            ContextName = "Context", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time
+        }, user.Id);
+
+        var (data, sync) = MakeClient(session);
+        try
+        {
+            Assert.True(await sync.TrySync());
+            if (projectMissing) await projects.DeleteProject(project);
+            else await contexts.DeleteContext(context);
+
+            const string title = "  Keep this exact title  ";
+            var due = DateTime.Today.AddDays(7);
+            data.AddTask(new()
+            {
+                TaskName = title, ProjectName = project.ProjectName, ContextName = context.ContextName,
+                Starred = true, DueDate = due
+            });
+
+            string? notice = null;
+            Assert.False(await sync.SaveBeforeLeavingAsync(() =>
+            {
+                notice = sync.FinalCollectionLoss;
+                return Task.FromResult(false);
+            }));
+            var stored = Assert.Single(await tasks.GetAllTasksForUser());
+            Assert.Equal(title, stored.TaskName);
+            Assert.True(stored.Starred);
+            Assert.Equal(due, stored.DueDate);
+            Assert.Equal(0, stored.TodayIndex);
+            Assert.Equal(0, stored.InboxIndex);
+            Assert.Equal(projectMissing ? null : project.Id, stored.ProjectId);
+            Assert.Equal(projectMissing ? null : 0, stored.ProjectIndex);
+            Assert.Equal(projectMissing ? context.Id : null, stored.ContextId);
+            Assert.Equal(projectMissing ? 0 : null, stored.ContextIndex);
+            Assert.Contains(projectMissing ? "project assignment" : "context assignment", notice);
+        }
+        finally
+        {
+            data.ResetDataStateOnLogout();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task RetryingARejectedDraftAfterStayStoresTheSelectionAndInboxRank(bool projectMissing, bool reselect)
+    {
+        var user = await fixture.CreateUserAsync();
+        using var server = await fixture.CreateAuthenticatedClientAsync(user);
+        var session = new Session(server, user.Id);
+        var projects = new ProjectEndpoint(session);
+        var contexts = new ContextEndpoint(session);
+        var tasks = new TaskEndpoint(session);
+        var time = DateTimeOffset.Now;
+        var project = await projects.AddProject(new()
+        {
+            ProjectName = "Project", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time
+        }, user.Id);
+        var context = await contexts.AddContext(new()
+        {
+            ContextName = "Context", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time
+        }, user.Id);
+        int? originalId = null;
+        if (reselect)
+        {
+            originalId = projectMissing
+                ? (await projects.AddProject(new()
+                {
+                    ProjectName = "Original", OrderIndex = 1, ClientLastUpdated = time, ServerLastUpdated = time
+                }, user.Id)).Id
+                : (await contexts.AddContext(new()
+                {
+                    ContextName = "Original", OrderIndex = 1, ClientLastUpdated = time, ServerLastUpdated = time
+                }, user.Id)).Id;
+        }
+        await tasks.AddTask(new()
+        {
+            TaskName = "Untouched", InboxIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time
+        }, user.Id);
+
+        using var wire = new FailFirstCorrectedPost(server);
+        using var http = new HttpClient(wire) { BaseAddress = server.BaseAddress };
+        var (data, sync) = MakeClient(new Session(http, user.Id));
+        try
+        {
+            Assert.True(await sync.TrySync());
+            var originalName = reselect ? "Original" : null;
+            data.AddTask(new()
+            {
+                TaskName = "Draft", ProjectName = projectMissing ? originalName : project.ProjectName,
+                ContextName = projectMissing ? context.ContextName : originalName
+            });
+            Select(projectMissing ? project.Id : context.Id);
+            if (projectMissing) await projects.DeleteProject(project);
+            else await contexts.DeleteContext(context);
+
+            Assert.False(await sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+            Assert.Equal(2, wire.Posts);
+            Assert.Equal("Untouched", Assert.Single(await tasks.GetAllTasksForUser()).TaskName);
+            if (reselect) Select(originalId);
+            Assert.True(await sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
+            Assert.Equal(3, wire.Posts);
+
+            var rows = await tasks.GetAllTasksForUser();
+            Assert.Equal(0, Assert.Single(rows, row => row.TaskName == "Untouched").InboxIndex);
+            var draft = Assert.Single(rows, row => row.TaskName == "Draft");
+            Assert.Equal(projectMissing ? context.Id : project.Id, projectMissing ? draft.ContextId : draft.ProjectId);
+            Assert.Equal(originalId, projectMissing ? draft.ProjectId : draft.ContextId);
+            Assert.Equal(reselect ? null : 1, draft.InboxIndex);
+            Assert.Equal(reselect ? 0 : null, projectMissing ? draft.ProjectIndex : draft.ContextIndex);
+        }
+        finally
+        {
+            data.ResetDataStateOnLogout();
+        }
+
+        void Select(int? id)
+        {
+            var draft = Assert.Single(data.GetDataStateTasks()!, row => row.TaskName == "Draft");
+            using var edit = data.CaptureTaskAssignment(draft, projectMissing, id);
+            Assert.NotNull(edit);
+            data.AdmitEdit(edit);
+        }
+    }
+
     private static void SetCompleted(DataService data, bool value)
     {
         var row = Assert.Single(data.GetDataStateTasks()!);
@@ -111,6 +256,24 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         public Task<AuthenticatedUser> AuthenticateAsync(string username, string password) => throw new NotSupportedException();
         public Task GetLoggedInUserInfoAsync(string token) => throw new NotSupportedException();
         public void LogOutUser() => throw new NotSupportedException();
+    }
+
+    private sealed class FailFirstCorrectedPost(HttpClient target) : HttpMessageHandler
+    {
+        internal int Posts { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/task/post" && ++Posts == 2)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            return Forward();
+
+            async Task<HttpResponseMessage> Forward()
+            {
+                using var copy = new HttpRequestMessage(request.Method, request.RequestUri) { Content = request.Content };
+                return await target.SendAsync(copy, token);
+            }
+        }
     }
 
     private sealed class CompletionWire(HttpClient target, bool loseReply) : HttpMessageHandler

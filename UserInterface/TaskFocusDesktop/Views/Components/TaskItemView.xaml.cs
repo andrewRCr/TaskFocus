@@ -58,8 +58,6 @@ namespace TaskFocusDesktop.Views.Components
         public DateTime? DueDate { get => Row?.DueDate; set => CommitField(nameof(DueDate), value); }
         public bool Starred { get => Row?.Starred == true; set => CommitField(nameof(Starred), value); }
         public bool Completed { get => Row?.Completed == true; set => CommitField(nameof(Completed), value); }
-        public string? ProjectName { get => Row?.ProjectName; set => SelectAssignment(true, value); }
-        public string? ContextName { get => Row?.ContextName; set => SelectAssignment(false, value); }
 
         private void CommitField(string field, object? value)
         {
@@ -68,20 +66,19 @@ namespace TaskFocusDesktop.Views.Components
             if (field == nameof(DueDate)) MainTaskItemGrid.Focus();
         }
 
-        private void SelectAssignment(bool project, string? name)
+        private void CollectionComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (Row is not { } row || name == null) return;
+            if (sender is not CollectionPicker picker || Row is not { } row ||
+                picker.SelectedItem is not ICollectionDisplayModel parent) return;
             if (Owner is { } owner)
             {
-                ICollectionDisplayModel? parent = project
-                    ? owner.LocalProjects?.FirstOrDefault(item => item.ProjectName == name)
-                    : owner.LocalContexts?.FirstOrDefault(item => item.ContextName == name);
-                if (parent == null) return;
-                owner.CommitTaskAssignment(row, project, parent);
+                if (parent.Id == (picker.IsProject ? row.ProjectId : row.ContextId) &&
+                    (parent.Id != null || parent.Name == (picker.IsProject ? row.ProjectName : row.ContextName))) return;
+                owner.CommitTaskAssignment(row, picker.IsProject, parent);
                 MainTaskItemGrid.Focus();
             }
-            else if (project) row.ProjectName = name;
-            else row.ContextName = name;
+            else if (picker.IsProject) row.ProjectName = parent.Name;
+            else row.ContextName = parent.Name;
         }
 
         private void CollectionComboBox_Clear(object sender, ExecutedRoutedEventArgs e)
@@ -141,5 +138,28 @@ namespace TaskFocusDesktop.Views.Components
                 this.MainTaskItemGrid.Focus();
             }
         }
+    }
+
+    public sealed class CollectionSelectionExtension(bool isProject) : System.Windows.Markup.MarkupExtension, IMultiValueConverter
+    {
+        public override object ProvideValue(IServiceProvider serviceProvider)
+        {
+            var binding = new MultiBinding { Mode = BindingMode.OneWay, Converter = this };
+            binding.Bindings.Add(new Binding(nameof(ItemsControl.ItemsSource)) { RelativeSource = RelativeSource.Self });
+            binding.Bindings.Add(new Binding());
+            binding.Bindings.Add(new Binding(isProject ? nameof(TaskDisplayModel.ProjectName) : nameof(TaskDisplayModel.ContextName)));
+            return binding.ProvideValue(serviceProvider);
+        }
+
+        public object? Convert(object[] values, Type targetType, object parameter, System.Globalization.CultureInfo culture)
+        {
+            if (values[1] is not TaskDisplayModel row) return null;
+            var id = isProject ? row.ProjectId : row.ContextId;
+            return (values[0] as System.Collections.IEnumerable)?.OfType<ICollectionDisplayModel>().FirstOrDefault(parent =>
+                id.HasValue ? parent.Id == id : parent.Id == null && parent.Name == values[2] as string);
+        }
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, System.Globalization.CultureInfo culture) =>
+            throw new NotSupportedException();
     }
 }

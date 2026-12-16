@@ -245,11 +245,12 @@
                                       materialDesign:TextFieldAssist.HasClearButton="False"
                                       Margin="5 5 15 5" 
                                       Style="{StaticResource collectionTextInputStyle}"
+                                      SelectionChanged="CollectionComboBox_SelectionChanged"
                                       DropDownClosed="CollectionComboBox_DropDownClosed"
                                       ItemsSource="{Binding DataContext.LocalProjects, 
                                                     RelativeSource={RelativeSource AncestorType=ListBox}}"
                                       DisplayMemberPath="ProjectName"
-                                      SelectedValue="{Binding ProjectName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                                      SelectedItem="{local:CollectionSelection True}"
                                       SelectedValuePath="ProjectName" />
 
                             <TextBlock x:Name="placeholderText" 
@@ -307,9 +308,10 @@
                                          Style="{StaticResource collectionTextInputStyle}"
                                          ItemsSource="{Binding DataContext.LocalContexts, 
                                                                RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                         SelectionChanged="CollectionComboBox_SelectionChanged"
                                          DropDownClosed="CollectionComboBox_DropDownClosed"   
                                          DisplayMemberPath="ContextName"
-                                         SelectedValue="{Binding ContextName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                                         SelectedItem="{local:CollectionSelection False}"
                                          SelectedValuePath="ContextName" />
                             
                             <TextBlock x:Name="placeholderText" 

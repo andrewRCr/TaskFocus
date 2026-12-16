@@ -1,18 +1,46 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Web;
 using MudBlazor;
 using TaskFocusUI.Library.Models;
 
 namespace TaskFocusWeb.Components;
 
-public class CollectionAutocomplete : MudAutocomplete<string>
+public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
 {
     [Parameter] public bool IsProject { get; set; }
+
+    [Parameter] public IEnumerable<ICollectionDisplayModel> Choices { get; set; } = [];
+
+    protected override void OnInitialized()
+    {
+        ToStringFunc = row => row?.Name ?? string.Empty;
+        SearchFunc = text => Task.FromResult(Choices.Where(row =>
+            row.Name.Contains(text?.Trim() ?? string.Empty, StringComparison.InvariantCultureIgnoreCase)));
+        CoerceText = false;
+        ListItemClass = "pa-0";
+        OnBlur = EventCallback.Factory.Create<FocusEventArgs>(this, CommitText);
+        OnKeyDown = EventCallback.Factory.Create<KeyboardEventArgs>(this, args =>
+        {
+            if (args.Key is "ArrowUp" or "ArrowDown") SelectValueOnTab = true;
+            return (args.Key is "Enter" or "NumpadEnter") && !SelectValueOnTab ? CommitText() : Task.CompletedTask;
+        });
+        base.OnInitialized();
+    }
+
+    private Task CommitText()
+    {
+        IsOpen = false;
+        if (Error || Text == Value?.Name) return Task.CompletedTask;
+        return CollectionNames.ResolvePickerText(Choices, Text, IsProject) is { } row
+            ? SetValueAsync(row)
+            : SetTextAsync(Value?.Name ?? string.Empty, updateValue: false);
+    }
 
     protected override Task SetTextAsync(string text, bool updateValue = true)
     {
         ErrorText = CollectionNames.LengthError(text, IsProject);
         Error = ErrorText != null;
-        CoerceText = !Error;
+        SelectValueOnTab = false;
         if (Error) IsOpen = false;
         return base.SetTextAsync(text, updateValue);
     }

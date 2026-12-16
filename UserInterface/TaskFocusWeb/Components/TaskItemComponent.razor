@@ -54,32 +54,24 @@
             <!-- projectName input-->
             <MudItem xs="8" sm="5" md="3" lg="3" xl="3" 
             @onmouseenter="()=> SetIsProjectNameClearable(true)"
-            @onmouseleave="()=> SetIsProjectNameClearable(false)"
-            @onfocusout="()=> CloseSelectInputMenu(_projectSelectInput)">
+            @onmouseleave="()=> SetIsProjectNameClearable(false)">
 
-                <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
-                Value="TaskParam.ProjectName" ValueChanged="@(value => value == null ? Task.CompletedTask : SelectAssignment(true, value))"
-                SearchFunc="@((x)=> ItemCollectionSearch(_projectNames, x))"
+                <CollectionAutocomplete IsProject="true"
+                Choices="ProjectsParam"
+                Value="@ProjectsParam.Find(row => row.Id == TaskParam.ProjectId && (row.Id != null || row.ProjectName == TaskParam.ProjectName))"
+                ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(true, row))"
                 Margin="Margin.Dense"
                 Dense="true"
                 Clearable="@_isProjectNameClearable"
                 Placeholder="Project"
                 AnchorOrigin="Origin.BottomCenter"
-                ResetValueOnEmptyText="true"
                 Strict="false"
                 SelectOnClick="true"
-                SelectValueOnTab="true"            
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
                 OnClearButtonClick="() => SelectAssignment(true, null)">
-
-                    <ItemTemplate Context="e">
-                        <!-- capturing _itemClicked in dropdown list content -->
-                        <div @onmousedown="OnItemMouseDown">
-                            <MudText>
-                                @($"{e}")
-                            </MudText>
-                        </div>
+                    <ItemTemplate Context="row">
+                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                     </ItemTemplate>
                 </CollectionAutocomplete>
             </MudItem>
@@ -87,32 +79,24 @@
             <!-- contextName input-->
             <MudItem xs="8" sm="5" md="3" lg="3" xl="3" 
             @onmouseenter="()=> SetIsContextNameClearable(true)"
-            @onmouseleave="()=> SetIsContextNameClearable(false)"
-            @onfocusout="()=> CloseSelectInputMenu(_contextSelectInput)">
+            @onmouseleave="()=> SetIsContextNameClearable(false)">
 
-                <CollectionAutocomplete @ref="_contextSelectInput"
-                Value="TaskParam.ContextName" ValueChanged="@(value => value == null ? Task.CompletedTask : SelectAssignment(false, value))"
-                SearchFunc="@((x) => ItemCollectionSearch(_contextNames, x))"
+                <CollectionAutocomplete
+                Choices="ContextsParam"
+                Value="@ContextsParam.Find(row => row.Id == TaskParam.ContextId && (row.Id != null || row.ContextName == TaskParam.ContextName))"
+                ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(false, row))"
                 Margin="Margin.Dense"
                 Dense="true"
                 Clearable="@_isContextNameClearable"
                 Placeholder="Context"
                 AnchorOrigin="Origin.BottomCenter"
-                ResetValueOnEmptyText="true"
                 Strict="false"
                 SelectOnClick="true"
-                SelectValueOnTab="true"
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
                 OnClearButtonClick="() => SelectAssignment(false, null)">
-
-                    <ItemTemplate Context="e">
-                        <!-- capturing _itemClicked in dropdown list content -->
-                        <div @onmousedown="OnItemMouseDown">
-                            <MudText>
-                                @($"{e}")
-                            </MudText>
-                        </div>
+                    <ItemTemplate Context="row">
+                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                     </ItemTemplate>
                 </CollectionAutocomplete>
             </MudItem>
@@ -231,8 +215,6 @@ Style="background-color: #27272f">
     private string _name = string.Empty;
     private string _committedName = string.Empty;
     private string? _projectedName;
-    private MudAutocomplete<string> _projectSelectInput = default!;
-    private MudAutocomplete<string> _contextSelectInput = default!;
     private TaskDueDatePicker _datePicker = default!;
     private string _dateTextStr = string.Empty;
     private string _dateTextStyleStr = string.Empty;
@@ -240,8 +222,6 @@ Style="background-color: #27272f">
     private string _dateStyleStr = string.Empty;
     private string _inputStyleStr = string.Empty;
 
-    private string[] _projectNames = { };
-    private string[] _contextNames = { };
 
     private bool _isTaskNameClearable = false;
     private bool _isProjectNameClearable = false;
@@ -345,23 +325,8 @@ Style="background-color: #27272f">
 
     private void UpdateProjectContextSelectionLists()
     {
-        List<string> projectParamNamesOnly = new();
-        List<string> contextParamNamesOnly = new();
         ProjectsParam.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
         ContextsParam.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
-
-        foreach (ProjectDisplayModel project in ProjectsParam)
-        {
-            projectParamNamesOnly.Add(project.ProjectName);
-        }
-
-        foreach (ContextDisplayModel context in ContextsParam)
-        {
-            contextParamNamesOnly.Add(context.ContextName);
-        }
-
-        _projectNames = projectParamNamesOnly.ToArray();
-        _contextNames = contextParamNamesOnly.ToArray();
     }
 
     private void UpdateParametersFromDataState()
@@ -385,16 +350,6 @@ Style="background-color: #27272f">
         }
     }
 
-    private async Task CloseSelectInputMenu(MudAutocomplete<string> selectInput)
-    {
-        if (!_itemClicked && selectInput.IsOpen) 
-        { 
-            await selectInput.ToggleMenu(); 
-        }
-        // reset for future clicks
-        _itemClicked = false;
-    }
-
     private Task CommitName()
     {
         _name ??= string.Empty;
@@ -412,16 +367,12 @@ Style="background-color: #27272f">
     private Task CommitField(string field, object? value) => Commit(CanUseSession
         ? DataService.CaptureTaskField(TaskParam, field, value) : null);
 
-    private Task SelectAssignment(bool project, string? name)
+    private Task SelectAssignment(bool project, ICollectionDisplayModel? row)
     {
         if (!CanUseSession) return Task.CompletedTask;
-        if (name == null) return Commit(DataService.CaptureTaskAssignment(TaskParam, project, null));
-        ICollectionDisplayModel? selected = project
-            ? ProjectsParam.Find(row => row.ProjectName == name)
-            : ContextsParam.Find(row => row.ContextName == name);
-        return selected == null ? Task.CompletedTask : Commit(selected.Id is int id
-            ? DataService.CaptureTaskAssignment(TaskParam, project, id)
-            : DataService.CaptureTaskField(TaskParam, project ? nameof(TaskParam.ProjectName) : nameof(TaskParam.ContextName), name));
+        return Commit(row is { Id: null }
+            ? DataService.CaptureTaskField(TaskParam, project ? nameof(TaskParam.ProjectName) : nameof(TaskParam.ContextName), row.Name)
+            : DataService.CaptureTaskAssignment(TaskParam, project, row?.Id));
     }
 
     private async Task Commit(ScalarEdit? edit)
@@ -443,20 +394,6 @@ Style="background-color: #27272f">
     {
         if (!_itemClicked) { _datePicker.Close(false); }
         _itemClicked = false;
-    }
-
-    private Task<IEnumerable<string>> ItemCollectionSearch(string[] itemCollection, string value)
-    {
-        IEnumerable<string> items = itemCollection;
-
-        value = value?.Trim() ?? string.Empty;
-        if (value.Length == 0) { return Task.FromResult(items); }
-
-        var result = items
-            .Where(item => item.Contains(value, StringComparison.InvariantCultureIgnoreCase))
-            ?? itemCollection;
-
-        return Task.FromResult(result);
     }
 
     // adjusting element spacing (_gridSpacing, _deleteClassStrSpacing) on viewport size changes
