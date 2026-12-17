@@ -182,6 +182,50 @@ public sealed class WorkspaceSaveStatusTests
     }
 
     [Theory]
+    [InlineData("task", "")]
+    [InlineData("project", "{\"id\":0}")]
+    [InlineData("context", "{\"id\":\"invalid\"}")]
+    public async Task CreateWithoutUsableIdStaysProtectedWithoutAnotherPost(string kind, string body)
+    {
+        var clock = new ManualClock();
+        using var f = new EditFixture(clock);
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var (queued, _) = AddDraft(f, kind);
+        f.Wire.PostReplyBody = body;
+        Assert.False(await f.Sync.TrySync());
+        f.Wire.PostReplyBody = null;
+
+        if (kind != "task")
+        {
+            f.Data.AddTask(new() { TaskName = "Child", ProjectName = kind == "project" ? "Draft" : null });
+            if (kind == "context")
+            {
+                var child = f.Data.GetDataStateTasks()!.Single(row => row.TaskName == "Child");
+                using var edit = f.Data.CaptureTaskField(child, nameof(TaskModel.ContextName), "Draft");
+                f.Admit(edit);
+            }
+        }
+
+        clock.Tick();
+        await (f.State.GetSession().ActiveSync ?? Task.CompletedTask);
+        await f.Sync.TrySync();
+        int choices = 0;
+        bool left = await f.FinalSave(() =>
+        {
+            choices++;
+            return Task.FromResult(false);
+        }, null);
+
+        Assert.Single(f.Api.Writes);
+        Assert.False(left);
+        Assert.Equal(1, choices);
+        Assert.Null(queued.Id);
+        Assert.True(Pending(f));
+        Assert.False(Snapshot(f).Writing);
+    }
+
+    [Theory]
     [InlineData("task", HttpStatusCode.Unauthorized, false)]
     [InlineData("project", HttpStatusCode.Unauthorized, false)]
     [InlineData("context", HttpStatusCode.Forbidden, false)]

@@ -48,8 +48,7 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/context/PostWithResult", newContext)))
             {
                 _logger?.LogInformation("API: AddContext request processed successfully.");
-                var result = await response.Content.ReadAsAsync<ContextModel>();
-                return result;
+                return await ApiRequest.ReadCreateReply<ContextModel>(response);
             }
         }
 

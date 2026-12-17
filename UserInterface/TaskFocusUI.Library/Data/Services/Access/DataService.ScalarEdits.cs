@@ -229,7 +229,7 @@ namespace TaskFocusUI.Library.Data.Services
             _ => null
         };
 
-        private static T? FindRow<T>(List<T>? rows, T source) where T : class, ISyncableData =>
+        internal static T? FindRow<T>(List<T>? rows, T source) where T : class, ISyncableData =>
             rows?.Find(row => source.Id.HasValue ? row.Id == source.Id :
                 source.TempLocalId.HasValue && row.Id == null && row.TempLocalId == source.TempLocalId);
 

@@ -80,8 +80,7 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/task/post", task)))
             {
                 _logger?.LogInformation("API: AddTask request processed successfully.");
-                var result = await response.Content.ReadAsAsync<TaskModel>();
-                return result;
+                return await ApiRequest.ReadCreateReply<TaskModel>(response);
             }
         }
 

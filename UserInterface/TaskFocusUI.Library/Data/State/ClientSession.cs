@@ -29,6 +29,7 @@ namespace TaskFocusUI.Library.Data.State
         internal bool SavePending;
         internal bool SaveWriting;
         internal HashSet<ISyncableData> UnconfirmedCreates { get; } = new(ReferenceEqualityComparer.Instance);
+        internal HashSet<ISyncableData> CreatesWithoutId { get; } = new(ReferenceEqualityComparer.Instance);
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
         internal TaskDisplayModel? FailedCompletion { get; set; }
@@ -283,13 +284,14 @@ namespace TaskFocusUI.Library.Data.State
 
     internal static class WorkspaceSaveState
     {
-        internal static bool HasQueuedWrites(this IDataState state, bool forSnapshot = false) =>
+        internal static bool HasQueuedWrites(this IDataState state, bool forSnapshot = false, Predicate<ISyncableData>? canPush = null) =>
             state.GetChangedUserData() != null || state.GetChangedSettingsData() != null ||
-            state.GetChangedTaskData().Includes(forSnapshot) || state.GetChangedProjectData().Includes(forSnapshot) ||
-            state.GetChangedContextData().Includes(forSnapshot);
+            state.GetChangedTaskData().Includes(forSnapshot, canPush) || state.GetChangedProjectData().Includes(forSnapshot, canPush) ||
+            state.GetChangedContextData().Includes(forSnapshot, canPush);
 
-        private static bool Includes<T>(this List<T> queue, bool forSnapshot) where T : ISyncableData =>
-            forSnapshot ? queue.Exists(row => row.Id.HasValue || !row.Deleted.HasValue) : queue.Count != 0;
+        private static bool Includes<T>(this List<T> queue, bool forSnapshot, Predicate<ISyncableData>? canPush) where T : ISyncableData =>
+            forSnapshot ? queue.Exists(row => row.Id.HasValue || !row.Deleted.HasValue) :
+            canPush == null ? queue.Count != 0 : queue.Exists(row => canPush(row));
 
         internal static void PublishSave(this IDataState state, ClientSession session)
         {

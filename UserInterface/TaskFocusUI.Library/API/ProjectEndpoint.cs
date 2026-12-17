@@ -48,8 +48,7 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/project/post", newProject)))
             {
                 _logger?.LogInformation("API: AddProject request processed successfully.");
-                var result = await response.Content.ReadAsAsync<ProjectModel>();
-                return result;
+                return await ApiRequest.ReadCreateReply<ProjectModel>(response);
             }
         }
 
