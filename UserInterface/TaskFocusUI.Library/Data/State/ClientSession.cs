@@ -25,6 +25,10 @@ namespace TaskFocusUI.Library.Data.State
         internal bool HasTimer { get; set; }
         internal Task<bool>? ActiveSync { get; set; }
         internal ISyncableData? Creating { get; set; }
+        internal int Writing;
+        internal bool SavePending;
+        internal bool SaveWriting;
+        internal HashSet<ISyncableData> UnconfirmedCreates { get; } = new(ReferenceEqualityComparer.Instance);
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
         internal TaskDisplayModel? FailedCompletion { get; set; }
@@ -275,5 +279,60 @@ namespace TaskFocusUI.Library.Data.State
             if (_ended) throw new OperationCanceledException(Token);
             Token.ThrowIfCancellationRequested();
         }
+    }
+
+    internal static class WorkspaceSaveState
+    {
+        internal static bool HasQueuedWrites(this IDataState state, bool forSnapshot = false) =>
+            state.GetChangedUserData() != null || state.GetChangedSettingsData() != null ||
+            state.GetChangedTaskData().Includes(forSnapshot) || state.GetChangedProjectData().Includes(forSnapshot) ||
+            state.GetChangedContextData().Includes(forSnapshot);
+
+        private static bool Includes<T>(this List<T> queue, bool forSnapshot) where T : ISyncableData =>
+            forSnapshot ? queue.Exists(row => row.Id.HasValue || !row.Deleted.HasValue) : queue.Count != 0;
+
+        internal static void PublishSave(this IDataState state, ClientSession session)
+        {
+            // callers that batch admissions publish after releasing their outer session lock
+            if (Monitor.IsEntered(session.Gate)) return;
+            lock (session.Gate)
+            {
+                if (state.GetSession() != session || session.Token.IsCancellationRequested) return;
+                bool writing = session.Writing > 0;
+                bool pending = writing || session.UnconfirmedCreates.Count > 0 || state.HasQueuedWrites(forSnapshot: true);
+                if ((pending, writing) == (session.SavePending, session.SaveWriting)) return;
+                (session.SavePending, session.SaveWriting) = (pending, writing);
+            }
+            ((IDataStateInternal)state).SaveSnapshotChanged?.Invoke();
+        }
+    }
+
+    internal sealed class SaveWrite(IDataState state, ClientSession session) : IDisposable
+    {
+        private bool _started;
+
+        internal void Start()
+        {
+            lock (session.Gate)
+            {
+                session.Check();
+                if (_started) return;
+                _started = true;
+                session.Writing++;
+            }
+            state.PublishSave(session);
+        }
+
+        internal void Stop()
+        {
+            lock (session.Gate)
+            {
+                if (_started) session.Writing--;
+                _started = false;
+            }
+            state.PublishSave(session);
+        }
+
+        public void Dispose() => Stop();
     }
 }

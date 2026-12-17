@@ -10,6 +10,7 @@ using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Logging;
 using TaskFocusUI.Library.Models;
 using TaskFocusWeb.Authentication;
+using TaskFocusWeb.Components;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Services;
 using TaskFocusUI.Library.Data.Services.Synchronization;
@@ -39,6 +40,7 @@ namespace TaskFocusWeb
             // dependency injection
             builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
             builder.Services.AddScoped<SessionLogout>();
+            builder.Services.AddScoped<WorkspaceSaveGuard>();
             builder.Services.AddBlazoredLocalStorage();
             builder.Services.AddAuthorizationCore();
             builder.Services.AddScoped<AuthStateProvider>();

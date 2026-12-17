@@ -1,6 +1,7 @@
 ﻿@inherits LayoutComponentBase
 @implements IDisposable
 @inject SessionLogout Logout
+@inject WorkspaceSaveGuard SaveGuard
 @using Microsoft.AspNetCore.Components.Sections
 @inject IDataService DataService
 @inject IDataSyncService DataSyncService
@@ -182,6 +183,8 @@
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
     }
+
+    protected override Task OnInitializedAsync() => SaveGuard.Initialize();
 
     public void Dispose()
     {

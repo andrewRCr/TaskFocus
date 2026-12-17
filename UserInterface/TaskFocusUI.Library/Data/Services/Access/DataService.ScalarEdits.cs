@@ -108,6 +108,7 @@ namespace TaskFocusUI.Library.Data.Services
                     RecordCollectionEdit(session, row);
                 }
             }
+            _dataState.PublishSave(session);
             if (tasksRelabelled) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
             _dataState.InvokeDataStateChanged(project ? nameof(EDataRefreshType.Projects) : nameof(EDataRefreshType.Contexts));
             return null;
@@ -123,6 +124,7 @@ namespace TaskFocusUI.Library.Data.Services
                 foreach (var (row, position) in changes)
                     if (RecordCollectionPosition(session, row, position)) last = row;
             }
+            _dataState.PublishSave(session);
             if (last != null)
                 _dataState.InvokeDataStateChanged(last is ProjectDisplayModel ? nameof(EDataRefreshType.Projects) : nameof(EDataRefreshType.Contexts));
         }
@@ -186,6 +188,7 @@ namespace TaskFocusUI.Library.Data.Services
                 }
                 else session.Admit(edit, working != null && edit.Change.IsEdit && IsValid(working, edit.Change));
             }
+            _dataState.PublishSave(session);
         }
 
         private object? FindWorkingRow(EditedRow target) =>

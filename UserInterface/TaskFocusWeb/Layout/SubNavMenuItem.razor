@@ -1,6 +1,7 @@
 ﻿@inherits _ComponentStateAwareBase
 @inject IDataService DataService
 @inject ISnackbar Snackbar
+@inject WorkspaceSaveGuard SaveGuard
 
 <MudStack Row="true" 
           Class="@_stackClass"
@@ -71,7 +72,8 @@
                   Class="pb-2 px-2 pt-n1" 
                   Elevation="3">
 
-            <MudTextField @bind-Value="_itemName" 
+            <MudTextField @bind-Value="_itemName"
+                         data-save-editor="@(_renameDialogVisible ? _renameEditor : null)" data-save-baseline="@_initialName"
                          Immediate="true"
                          Variant="Variant.Text" 
                          Margin="Margin.Dense" 
@@ -138,6 +140,8 @@ Style="background-color: #27272f">
     private string _iconStr = Icons.Material.Filled.List;
 
     private bool _itemClicked = false;
+    private string _renameEditor = "";
+    private string? _initialName;
     private bool _renameDialogVisible = false;
     private bool _deleteDialogVisible = false;
     private DialogOptions dialogOptions = new() { FullWidth = true };
@@ -146,6 +150,8 @@ Style="background-color: #27272f">
     {
         if (!CanUseSession) return;
         SetDialogTarget();
+        _renameEditor = Guid.NewGuid().ToString("N");
+        _initialName = _itemName;
         _renameDialogVisible = true;
     }
 
@@ -175,6 +181,8 @@ Style="background-color: #27272f">
 
     private async Task SubmitRename()
     {
+        var key = _renameEditor;
+        var version = SaveGuard.Capture(key);
         using var attempt = _dialogTarget?.Invoke() is ICollectionDisplayModel working
             ? DataService.CaptureRename(working, _itemName)
             : null;
@@ -186,6 +194,7 @@ Style="background-color: #27272f">
             return;
         }
 
+        if (key != _renameEditor || !SaveGuard.Finish(key, version)) return;
         _renameDialogVisible = false;
         AppState.DialogProvider.DismissAll();
         Snackbar.Add($"{_collectionTypeName} renamed.", Severity.Success);
