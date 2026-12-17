@@ -28,8 +28,8 @@ namespace TaskFocusUI.Library.Data.State
         internal int Writing;
         internal bool SavePending;
         internal bool SaveWriting;
+        internal bool CreateReplyNeedsPull;
         internal HashSet<ISyncableData> UnconfirmedCreates { get; } = new(ReferenceEqualityComparer.Instance);
-        internal HashSet<ISyncableData> CreatesWithoutId { get; } = new(ReferenceEqualityComparer.Instance);
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
         internal TaskDisplayModel? FailedCompletion { get; set; }
@@ -284,14 +284,13 @@ namespace TaskFocusUI.Library.Data.State
 
     internal static class WorkspaceSaveState
     {
-        internal static bool HasQueuedWrites(this IDataState state, bool forSnapshot = false, Predicate<ISyncableData>? canPush = null) =>
+        internal static bool HasQueuedWrites(this IDataState state, bool forSnapshot = false) =>
             state.GetChangedUserData() != null || state.GetChangedSettingsData() != null ||
-            state.GetChangedTaskData().Includes(forSnapshot, canPush) || state.GetChangedProjectData().Includes(forSnapshot, canPush) ||
-            state.GetChangedContextData().Includes(forSnapshot, canPush);
+            state.GetChangedTaskData().Includes(forSnapshot) || state.GetChangedProjectData().Includes(forSnapshot) ||
+            state.GetChangedContextData().Includes(forSnapshot);
 
-        private static bool Includes<T>(this List<T> queue, bool forSnapshot, Predicate<ISyncableData>? canPush) where T : ISyncableData =>
-            forSnapshot ? queue.Exists(row => row.Id.HasValue || !row.Deleted.HasValue) :
-            canPush == null ? queue.Count != 0 : queue.Exists(row => canPush(row));
+        private static bool Includes<T>(this List<T> queue, bool forSnapshot) where T : ISyncableData =>
+            forSnapshot ? queue.Exists(row => row.Id.HasValue || !row.Deleted.HasValue) : queue.Count != 0;
 
         internal static void PublishSave(this IDataState state, ClientSession session)
         {
@@ -301,7 +300,8 @@ namespace TaskFocusUI.Library.Data.State
             {
                 if (state.GetSession() != session || session.Token.IsCancellationRequested) return;
                 bool writing = session.Writing > 0;
-                bool pending = writing || session.UnconfirmedCreates.Count > 0 || state.HasQueuedWrites(forSnapshot: true);
+                bool pending = writing || session.CreateReplyNeedsPull || session.UnconfirmedCreates.Count > 0 ||
+                    state.HasQueuedWrites(forSnapshot: true);
                 if ((pending, writing) == (session.SavePending, session.SaveWriting)) return;
                 (session.SavePending, session.SaveWriting) = (pending, writing);
             }

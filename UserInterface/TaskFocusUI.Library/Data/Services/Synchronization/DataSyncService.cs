@@ -132,14 +132,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 }
                 catch (Exception ex)
                 {
-                    if (session.Token.IsCancellationRequested) return false;
-                    if (ex is UnusableCreateReplyException)
-                    {
-                        _dataState.SetCurrentSyncStatus(ESyncStatus.SyncFailed);
-                        if (!session.Leaving) onFailure?.Invoke(ex);
-                        return false;
-                    }
-                    if (session.Leaving) return false;
+                    if (session.Token.IsCancellationRequested || session.Leaving) return false;
                     LogError($"Sync retry attempt {i + 1}: Exception : {ex.Message}");
                     if (i == 2)
                     {
@@ -199,34 +192,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private bool HasPendingChanges(ClientSession session)
         {
             lock (session.Gate)
-                return _dataState.HasQueuedWrites(canPush: row => CanPush(session, row));
-        }
-
-        private bool CanPush(ClientSession session, ISyncableData row)
-        {
-            if (session.CreatesWithoutId.Count == 0) return true;
-            if (session.CreatesWithoutId.Contains(row)) return false;
-            if (row.Deleted.HasValue) return true;
-
-            if (row is TaskDisplayModel queued)
-            {
-                var task = DataService.FindRow(_dataState.GetWorkingTasks(), queued) ?? queued;
-                if (task.ProjectId == null && task.ProjectName is { } name && session.CreatesWithoutId.OfType<ProjectDisplayModel>()
-                    .Any(parent => parent.ProjectName == name || DataService.FindRow(_dataState.GetWorkingProjects(), parent)?.ProjectName == name))
-                    return false;
-                return CanPushContextChild(task.ContextId, task.ContextName);
-            }
-            return row is not ProjectDisplayModel project || CanPushContextChild(project.ContextId, project.ContextName);
-
-            bool CanPushContextChild(int? id, string? name) => id.HasValue || name == null ||
-                !session.CreatesWithoutId.OfType<ContextDisplayModel>().Any(parent => parent.ContextName == name ||
-                    DataService.FindRow(_dataState.GetWorkingContexts(), parent)?.ContextName == name);
-        }
-
-        private static bool HasCreateWithoutId(ClientSession session)
-        {
-            lock (session.Gate)
-                return session.CreatesWithoutId.Count > 0;
+                return _dataState.HasQueuedWrites();
         }
 
         private async Task<bool> SavePendingChanges(ClientSession session, Task<bool>? running)
@@ -235,7 +201,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 if (running != null) await running;
                 session.Check();
-                if (!HasPendingChanges(session)) return !HasCreateWithoutId(session) && session.FinalCollectionLoss == null;
+                if (!HasPendingChanges(session)) return session.FinalCollectionLoss == null;
 
                 _dataState.SetCurrentSyncStatus(ESyncStatus.SyncInProgress);
                 DataSyncResult result = new();
@@ -245,7 +211,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     session.Check();
                 }
                 _dataState.SetLastSyncResult(result);
-                if (HasCreateWithoutId(session)) throw new UnusableCreateReplyException();
                 _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
                 return session.FinalCollectionLoss == null;
             }
@@ -315,8 +280,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // push all client rows locally changed since last sync to the server
             DataSyncResult pushResult = await PushSync(session);
             session.Check();
-            // pulling now could display both the draft and the stored row without a confirmed handoff
-            if (HasCreateWithoutId(session)) throw new UnusableCreateReplyException();
             // pull all records that have changed since last sync...
             // and update the local client data with any changes (inserts, deletions, updates)
             if (session.Leaving)
@@ -330,7 +293,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 session.Check();
                 session.RemoveDeletedRows(SavedRowExists);
+                session.CreateReplyNeedsPull = false;
             }
+            _dataState.PublishSave(session);
             // then delete expired completed tasks, with the saved delay and the latest rows
             pushResult = _dataHelper.CombineSyncResults(pushResult, await _dataService.DeleteExpiredTasks());
             session.Check();
@@ -420,7 +385,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 lock (session.Gate)
                 {
                     session.Check();
-                    if (!queue.Contains(queued) || !CanPush(session, queued)) continue;
+                    if (!queue.Contains(queued)) continue;
                     sent = clone(queued);
                     if (sent.Id == null && !sent.Deleted.HasValue)
                     {
@@ -616,11 +581,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                             break;
                     }
                 }
-                catch (Exception error)
-                {
-                    TrackUnconfirmedCreate(session, queued, error);
-                    throw;
-                }
                 finally
                 {
                     lock (session.Gate) session.Creating = null;
@@ -811,7 +771,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 lock (session.Gate)
                 {
                     session.Check();
-                    if (!queue.Contains(queued) || !CanPush(session, queued)) continue;
+                    if (!queue.Contains(queued)) continue;
                     (id, deleted) = (queued.Id, queued.Deleted.HasValue);
                     if (!deleted && id == null) session.Creating = queued;
                 }
@@ -848,7 +808,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     lock (session.Gate)
                     {
                         session.Check();
-                        if (queued.Deleted.HasValue || !queue.Contains(queued) || !CanPush(session, queued)) continue;
+                        if (queued.Deleted.HasValue || !queue.Contains(queued)) continue;
                         var basis = _mapper.Map<TaskDisplayModel>(body);
                         write = session.SnapshotTask(queued, body, basis);
                         if (id is int childId)
@@ -997,14 +957,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         request = _taskEndpoint.AddTask(body, _dataState.GetCurrentUser()!.Id);
                     }
                     saving.Start();
-                    var created = await request;
-                    if (created is not { Id: > 0 }) throw new UnusableCreateReplyException();
-                    return created;
-                }
-                catch (Exception error) when (error is not HttpRequestException { StatusCode: HttpStatusCode.BadRequest })
-                {
-                    TrackUnconfirmedCreate(session, queued, error);
-                    throw;
+                    return await ObserveCreateReply(session, queued, request, static row => row.Id);
                 }
                 catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.BadRequest)
                 {
@@ -1111,26 +1064,37 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (notify) state.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
 
-        private static void TrackUnconfirmedCreate(ClientSession session, ISyncableData queued, Exception error)
+        private static async Task<T> ObserveCreateReply<T>(
+            ClientSession session, ISyncableData queued, Task<T> request, Func<T, int?> id)
         {
-            lock (session.Gate)
+            try
             {
-                if (session.Token.IsCancellationRequested) return;
-                if (error is not HttpRequestException
+                var reply = await request;
+                if (reply is null || id(reply) is not > 0)
+                    lock (session.Gate) session.CreateReplyNeedsPull = true;
+                return reply!;
+            }
+            catch (Exception error)
+            {
+                lock (session.Gate)
+                {
+                    if (error is Newtonsoft.Json.JsonException or UnsupportedMediaTypeException)
+                        session.CreateReplyNeedsPull = true;
+                    else if (!session.Token.IsCancellationRequested && error is not HttpRequestException
                     {
                         StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                     })
-                    session.UnconfirmedCreates.Add(queued);
-                if (error is UnusableCreateReplyException) session.CreatesWithoutId.Add(queued);
+                        session.UnconfirmedCreates.Add(queued);
+                }
+                throw;
             }
         }
 
         private async Task PushNewProject(ClientSession session, ProjectDisplayModel sent, ProjectDisplayModel queued,
             ProjectModel body, ClientWrite write)
         {
-            var acknowledged = await _projectEndpoint.AddProject(
-                body, _dataState.GetCurrentUser()!.Id);
-            if (acknowledged is not { Id: > 0 }) throw new UnusableCreateReplyException();
+            var acknowledged = await ObserveCreateReply(session, queued,
+                _projectEndpoint.AddProject(body, _dataState.GetCurrentUser()!.Id), static row => row.Id);
             lock (session.Gate)
             {
                 session.Check();
@@ -1170,9 +1134,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private async Task PushNewContext(ClientSession session, ContextDisplayModel sent, ContextDisplayModel queued,
             ContextModel body, ClientWrite write)
         {
-            var acknowledged = await _contextEndpoint.AddContext(
-                body, _dataState.GetCurrentUser()!.Id);
-            if (acknowledged is not { Id: > 0 }) throw new UnusableCreateReplyException();
+            var acknowledged = await ObserveCreateReply(session, queued,
+                _contextEndpoint.AddContext(body, _dataState.GetCurrentUser()!.Id), static row => row.Id);
             lock (session.Gate)
             {
                 session.Check();

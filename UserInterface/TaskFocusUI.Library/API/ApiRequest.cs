@@ -19,15 +19,6 @@ namespace TaskFocusUI.Library.API
         public static Task<HttpResponseMessage> SendAsync(Task<HttpResponseMessage> request) =>
             SendAsync(request, accountRequest: false);
 
-        internal static async Task<T> ReadCreateReply<T>(HttpResponseMessage response)
-        {
-            try { return await response.Content.ReadAsAsync<T>(); }
-            catch (Exception ex) when (ex is Newtonsoft.Json.JsonException or UnsupportedMediaTypeException)
-            {
-                throw new UnusableCreateReplyException(ex);
-            }
-        }
-
         internal static Task<HttpResponseMessage> SendAccountAsync(Task<HttpResponseMessage> request) =>
             SendAsync(request, accountRequest: true);
 
@@ -144,7 +135,4 @@ namespace TaskFocusUI.Library.API
             return null;
         }
     }
-
-    internal sealed class UnusableCreateReplyException(Exception? cause = null)
-        : HttpRequestException(ApiRequest.RequestFailedMessage, cause) { }
 }

@@ -153,76 +153,74 @@ public sealed class WorkspaceSaveStatusTests
     }
 
     [Theory]
-    [InlineData("task", "null")]
-    [InlineData("task", "{}")]
-    [InlineData("task", "{\"id\":0}")]
-    [InlineData("project", "{}")]
-    [InlineData("project", "{\"id\":-1}")]
-    [InlineData("context", "{}")]
-    [InlineData("context", "{\"id\":0}")]
-    public async Task UnusableCreateReplyLeavesTheDraftUnconfirmed(string kind, string body)
+    [InlineData("task", "{\"id\":0}", false)]
+    [InlineData("task", "", true)]
+    [InlineData("project", "{}", false)]
+    [InlineData("context", "{\"id\":-1}", false)]
+    public async Task CreateWithoutUsableIdStaysProtectedUntilThePullCompletes(string kind, string body, bool cancel)
     {
         using var f = new EditFixture(new ManualClock());
         await f.SignIn();
         f.DispatchSyncManually();
-        var (queued, draft) = AddDraft(f, kind);
+        var (_, draft) = AddDraft(f, kind);
         f.Wire.PostReplyBody = body;
 
-        await f.Sync.TrySync();
+        using var post = f.Api.Hold(kind, kind == "context" ? "PostWithResult" : "post");
+        var sync = f.Sync.TrySync();
+        await post.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(Snapshot(f).Writing);
+        if (cancel) DeleteDraft(f, draft);
 
-        Assert.Single(f.Api.Writes);
-        Assert.Null(queued.Id);
-        Assert.Contains(queued, f.State.GetSession().UnconfirmedCreates);
+        using var pull = f.Api.Hold("task", "GetAllTasksForUser");
+        post.Release();
+        await pull.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.True(Pending(f));
         Assert.False(Snapshot(f).Writing);
+        Assert.Single(f.Api.Writes);
 
-        DeleteDraft(f, draft);
-        Assert.True(Pending(f));
+        pull.Release();
+        Assert.True(await sync);
+        Assert.False(Pending(f));
+        Assert.Equal(ESyncStatus.Synchronized, f.Data.GetCurrentSyncStatus());
         Assert.Single(f.Api.Writes);
     }
 
     [Theory]
-    [InlineData("task", "")]
-    [InlineData("project", "{\"id\":0}")]
-    [InlineData("context", "{\"id\":\"invalid\"}")]
-    public async Task CreateWithoutUsableIdStaysProtectedWithoutAnotherPost(string kind, string body)
+    [InlineData("task")]
+    [InlineData("project")]
+    [InlineData("context")]
+    public async Task UnreadableCreateReplyKeepsProtectionUntilTheNextCompletedPull(string kind)
     {
-        var clock = new ManualClock();
-        using var f = new EditFixture(clock);
+        using var f = new EditFixture(new ManualClock());
         await f.SignIn();
         f.DispatchSyncManually();
-        var (queued, _) = AddDraft(f, kind);
-        f.Wire.PostReplyBody = body;
-        Assert.False(await f.Sync.TrySync());
-        f.Wire.PostReplyBody = null;
+        AddDraft(f, kind);
+        f.Wire.PostReplyBody = "{\"id\":\"invalid\"}";
 
-        if (kind != "task")
-        {
-            f.Data.AddTask(new() { TaskName = "Child", ProjectName = kind == "project" ? "Draft" : null });
-            if (kind == "context")
-            {
-                var child = f.Data.GetDataStateTasks()!.Single(row => row.TaskName == "Child");
-                using var edit = f.Data.CaptureTaskField(child, nameof(TaskModel.ContextName), "Draft");
-                f.Admit(edit);
-            }
-        }
-
-        clock.Tick();
-        await (f.State.GetSession().ActiveSync ?? Task.CompletedTask);
-        await f.Sync.TrySync();
         int choices = 0;
-        bool left = await f.FinalSave(() =>
+        Assert.False(await f.FinalSave(() =>
         {
             choices++;
             return Task.FromResult(false);
-        }, null);
-
-        Assert.Single(f.Api.Writes);
-        Assert.False(left);
+        }, null));
         Assert.Equal(1, choices);
-        Assert.Null(queued.Id);
+        Assert.Single(f.Api.Writes);
+        Assert.Equal(ESyncStatus.SyncFailed, f.Data.GetCurrentSyncStatus());
         Assert.True(Pending(f));
         Assert.False(Snapshot(f).Writing);
+
+        f.Wire.PostReplyBody = null;
+        using var pull = f.Api.Hold("task", "GetAllTasksForUser");
+        var sync = f.Sync.TrySync();
+        await pull.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(2, f.Api.Writes.Count);
+        Assert.True(Pending(f));
+        Assert.False(Snapshot(f).Writing);
+
+        pull.Release();
+        Assert.True(await sync);
+        Assert.False(Pending(f));
+        Assert.Equal(ESyncStatus.Synchronized, f.Data.GetCurrentSyncStatus());
     }
 
     [Theory]
