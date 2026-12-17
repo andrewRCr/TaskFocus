@@ -80,6 +80,27 @@ export function mark(key, value) {
         change(element, value);
 }
 
+export function reconcileBaselineText(key, text) {
+    const element = find(key);
+    const entry = element && entries.get(element);
+    if (!entry || text !== entry.baseline || !dirty.has(element)) return;
+    // control callbacks can precede the render that replaces the raw input
+    requestAnimationFrame(() => {
+        if (!element.isConnected || entries.get(element) !== entry || element.dataset.saveEditor !== key) return;
+        const input = element.matches("input") ? element : element.querySelector("input");
+        if (input?.value === text) change(element, text);
+    });
+}
+
+export function rebase(key, baseline) {
+    const element = find(key);
+    const entry = element && entries.get(element);
+    if (!entry || entry.baseline === baseline) return;
+    entry.baseline = baseline;
+    entry.accepted = undefined;
+    setDirty(element, entry.value !== baseline);
+}
+
 export function finish(key, expected, resetValue) {
     const element = find(key);
     const entry = element && entries.get(element);

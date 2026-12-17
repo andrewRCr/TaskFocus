@@ -146,6 +146,7 @@ Style="background-color: #27272f" >
                                 <div data-save-editor="@(_draftEditor + "-date")">
                                 <MudDatePicker @ref="_datePicker"
                                 Date="_newTask.DueDate" DateChanged="SetDraftDate"
+                                TextChanged="@(text => SaveGuard.ReconcileBaselineText(_draftEditor + "-date", text))"
                                 OnClick="()=> _datePicker.SelectAsync()"
                                 Placeholder="Due"
                                 Margin="Margin.Dense"
@@ -261,7 +262,7 @@ Style="background-color: #27272f" >
 
     private void SetDraftDate(DateTime? date)
     {
-        SaveGuard.Mark(_draftEditor + "-date", date?.ToShortDateString());
+        if (date.HasValue) SaveGuard.Mark(_draftEditor + "-date", date.Value.ToShortDateString());
         _newTask.DueDate = date;
     }
 

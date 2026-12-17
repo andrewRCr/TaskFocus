@@ -48,13 +48,14 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         }
     }
 
-    protected override Task SetTextAsync(string text, bool updateValue = true)
+    protected override async Task SetTextAsync(string text, bool updateValue = true)
     {
         ErrorText = CollectionNames.LengthError(text, IsProject);
         Error = ErrorText != null;
         SelectValueOnTab = false;
         if (Error) IsOpen = false;
-        return base.SetTextAsync(text, updateValue);
+        await base.SetTextAsync(text, updateValue);
+        if (!updateValue && SaveKey != null) SaveGuard.ReconcileBaselineText(SaveKey, text);
     }
 
     // a parent render can reapply the selected value while the input holds rejected text

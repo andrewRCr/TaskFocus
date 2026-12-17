@@ -154,29 +154,4 @@
             LocalContexts!.Sort((a, b) => Nullable.Compare(a.OrderIndex, b.OrderIndex));
         }
     }
-
-    protected string GetSyncStatusString()
-    {
-        string statusStr = "?";
-        switch (DataService.GetCurrentSyncStatus())
-        {
-            case (ESyncStatus.Initializing):
-                statusStr = "Initializing...";
-                break;
-
-            case (ESyncStatus.Synchronized):
-                statusStr = "Synchronized";
-                break;
-
-            case (ESyncStatus.SyncInProgress):
-                statusStr = "Syncing...";
-                break;
-
-            case ESyncStatus.SyncFailed:
-                statusStr = "Sync failed";
-                break;
-        }
-
-        return statusStr;
-    }
 }

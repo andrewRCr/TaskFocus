@@ -153,6 +153,89 @@ public sealed class WorkspaceSaveStatusTests
     }
 
     [Theory]
+    [InlineData("task", "null")]
+    [InlineData("task", "{}")]
+    [InlineData("task", "{\"id\":0}")]
+    [InlineData("project", "{}")]
+    [InlineData("project", "{\"id\":-1}")]
+    [InlineData("context", "{}")]
+    [InlineData("context", "{\"id\":0}")]
+    public async Task UnusableCreateReplyLeavesTheDraftUnconfirmed(string kind, string body)
+    {
+        using var f = new EditFixture(new ManualClock());
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var (queued, draft) = AddDraft(f, kind);
+        f.Wire.PostReplyBody = body;
+
+        await f.Sync.TrySync();
+
+        Assert.Single(f.Api.Writes);
+        Assert.Null(queued.Id);
+        Assert.Contains(queued, f.State.GetSession().UnconfirmedCreates);
+        Assert.True(Pending(f));
+        Assert.False(Snapshot(f).Writing);
+
+        DeleteDraft(f, draft);
+        Assert.True(Pending(f));
+        Assert.Single(f.Api.Writes);
+    }
+
+    [Theory]
+    [InlineData("task", HttpStatusCode.Unauthorized, false)]
+    [InlineData("project", HttpStatusCode.Unauthorized, false)]
+    [InlineData("context", HttpStatusCode.Forbidden, false)]
+    [InlineData("task", HttpStatusCode.BadRequest, false)]
+    [InlineData("task", null, true)]
+    public async Task OnlyAmbiguousCreateFailuresStayPendingAfterDraftDeletion(
+        string kind, HttpStatusCode? rejection, bool pendingAfterDeletion)
+    {
+        using var f = new EditFixture(new ManualClock());
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var (_, draft) = AddDraft(f, kind);
+        f.Wire.ReplyBeforeSend = (request, _) =>
+        {
+            if (request.Method == HttpMethod.Post && rejection == null) throw new HttpRequestException();
+            return Task.FromResult(request.Method == HttpMethod.Post ? rejection : null);
+        };
+
+        Assert.False(await f.Sync.TrySync());
+        Assert.True(Pending(f));
+        Assert.False(Snapshot(f).Writing);
+
+        DeleteDraft(f, draft);
+        Assert.Equal(pendingAfterDeletion, Pending(f));
+        Assert.Empty(f.Api.Writes);
+    }
+
+    private static (ISyncableData Queued, ISyncableData Draft) AddDraft(EditFixture f, string kind)
+    {
+        switch (kind)
+        {
+            case "task":
+                f.Data.AddTask(new() { TaskName = "Draft" });
+                return (Assert.Single(f.State.GetChangedTaskData()), f.Data.GetDataStateTasks()!.Single(row => row.Id == null));
+            case "project":
+                f.Data.AddProject(new() { ProjectName = "Draft" });
+                return (Assert.Single(f.State.GetChangedProjectData()), f.Data.GetDataStateProjects()!.Single(row => row.Id == null));
+            default:
+                f.Data.AddContext(new() { ContextName = "Draft" });
+                return (Assert.Single(f.State.GetChangedContextData()), f.Data.GetDataStateContexts()!.Single(row => row.Id == null));
+        }
+    }
+
+    private static void DeleteDraft(EditFixture f, ISyncableData draft)
+    {
+        switch (draft)
+        {
+            case TaskDisplayModel task: f.Data.DeleteTask(task); break;
+            case ProjectDisplayModel project: f.Data.DeleteProject(project); break;
+            case ContextDisplayModel context: f.Data.DeleteContext(context); break;
+        }
+    }
+
+    [Theory]
     [InlineData("task")]
     [InlineData("project")]
     [InlineData("context")]

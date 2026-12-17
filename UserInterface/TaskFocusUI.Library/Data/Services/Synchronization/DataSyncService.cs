@@ -960,7 +960,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         request = _taskEndpoint.AddTask(body, _dataState.GetCurrentUser()!.Id);
                     }
                     saving.Start();
-                    return await request;
+                    var created = await request;
+                    if (created is not { Id: > 0 }) throw new HttpRequestException(ApiRequest.RequestFailedMessage);
+                    return created;
                 }
                 catch (Exception error) when (error is not HttpRequestException { StatusCode: HttpStatusCode.BadRequest })
                 {
@@ -1076,7 +1078,10 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             lock (session.Gate)
                 if (!session.Token.IsCancellationRequested &&
-                    error is not HttpRequestException { StatusCode: HttpStatusCode.BadRequest })
+                    error is not HttpRequestException
+                    {
+                        StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                    })
                     session.UnconfirmedCreates.Add(queued);
         }
 
@@ -1085,6 +1090,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             var acknowledged = await _projectEndpoint.AddProject(
                 body, _dataState.GetCurrentUser()!.Id);
+            if (acknowledged is not { Id: > 0 }) throw new HttpRequestException(ApiRequest.RequestFailedMessage);
             lock (session.Gate)
             {
                 session.Check();
@@ -1126,6 +1132,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             var acknowledged = await _contextEndpoint.AddContext(
                 body, _dataState.GetCurrentUser()!.Id);
+            if (acknowledged is not { Id: > 0 }) throw new HttpRequestException(ApiRequest.RequestFailedMessage);
             lock (session.Gate)
             {
                 session.Check();

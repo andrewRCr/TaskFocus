@@ -42,6 +42,9 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
 
     public int Capture(string key) => _module?.Invoke<int>("capture", key) ?? 0;
     public void Mark(string key, string? value) => _module?.InvokeVoid("mark", key, value ?? "");
+    public void ReconcileBaselineText(string key, string? text) =>
+        _module?.InvokeVoid("reconcileBaselineText", key, text ?? "");
+    public void Rebase(string key, string baseline) => _module?.InvokeVoid("rebase", key, baseline);
     public bool Finish(string key, int version, string? resetValue = null) =>
         _module?.Invoke<bool>("finish", key, version, resetValue) ?? true;
 

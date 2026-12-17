@@ -53,6 +53,7 @@
                                 <MudStack Row="true" AlignItems="AlignItems.Center">
 
                                     <MudNumericField @bind-Value="LocalSettings.CleanUpDelayDays"
+                                                     TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.CleanUpDelayDays)), text))"
                                                      data-save-editor="@EditorKey(nameof(LocalSettings.CleanUpDelayDays))"
                                                      data-save-baseline="@LocalSettings.CleanUpDelayDays.ToString()"
                                                      data-save-number=""
@@ -80,6 +81,7 @@
                             <MudStack Row="true" AlignItems="AlignItems.Center">
 
                                 <MudNumericField @bind-Value="LocalSettings.DeleteDelayDays"
+                                                 TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.DeleteDelayDays)), text))"
                                                  data-save-editor="@EditorKey(nameof(LocalSettings.DeleteDelayDays))"
                                                  data-save-baseline="@LocalSettings.DeleteDelayDays.ToString()"
                                                  data-save-number=""

@@ -299,7 +299,8 @@ Style="background-color: #27272f">
         if (_projectedName != TaskParam.TaskName)
         {
             _savedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
-            if (!_preserveNewerName) _name = _committedName = _savedName;
+            if (_preserveNewerName) SaveGuard.Rebase(_editor + "-name", _savedName);
+            else _name = _committedName = _savedName;
             _preserveNewerName = false;
         }
         UpdateProjectContextSelectionLists();
