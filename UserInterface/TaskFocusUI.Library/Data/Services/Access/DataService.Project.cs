@@ -93,6 +93,7 @@ namespace TaskFocusUI.Library.Data.Services
                 _dataState.GetProjects()!.Add(newDisplayProject.Clone());
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update + request sync
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
             InvokeSyncRequest(nameof(AddProject));                           
@@ -157,6 +158,7 @@ namespace TaskFocusUI.Library.Data.Services
                     RecordCollectionPosition(session, row, row.OrderIndex!.Value - 1);
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
         }

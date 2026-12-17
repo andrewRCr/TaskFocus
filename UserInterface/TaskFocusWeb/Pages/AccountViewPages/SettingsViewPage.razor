@@ -3,6 +3,7 @@
 
 @inherits _ComponentStateAwareBase
 @inject IDataService DataService
+@inject WorkspaceSaveGuard SaveGuard
 @inject IDataHelper DataHelper
 @inject ISnackbar Snackbar
 @inject NavigationManager NavManager
@@ -52,6 +53,10 @@
                                 <MudStack Row="true" AlignItems="AlignItems.Center">
 
                                     <MudNumericField @bind-Value="LocalSettings.CleanUpDelayDays"
+                                                     TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.CleanUpDelayDays)), text))"
+                                                     data-save-editor="@EditorKey(nameof(LocalSettings.CleanUpDelayDays))"
+                                                     data-save-baseline="@LocalSettings.CleanUpDelayDays.ToString()"
+                                                     data-save-number=""
                                     Class="ml-2 d-flex align-start pb-3"
                                     HideSpinButtons="false"
                                     DisableUnderLine="true"
@@ -76,6 +81,10 @@
                             <MudStack Row="true" AlignItems="AlignItems.Center">
 
                                 <MudNumericField @bind-Value="LocalSettings.DeleteDelayDays"
+                                                 TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.DeleteDelayDays)), text))"
+                                                 data-save-editor="@EditorKey(nameof(LocalSettings.DeleteDelayDays))"
+                                                 data-save-baseline="@LocalSettings.DeleteDelayDays.ToString()"
+                                                 data-save-number=""
                                 Class="ml-6 d-flex align-start pb-3"
                                 HideSpinButtons="false"
                                 DisableUnderLine="true"
@@ -118,6 +127,8 @@
                                     Variant="Variant.Text" 
                                     Margin="Margin.Dense" 
                                     HelperText="First Name" 
+                                    data-save-editor="@EditorKey(nameof(LocalCurrentUser.FirstName))"
+                                    data-save-baseline="@LocalCurrentUser.FirstName"
                                     @bind-Value="LocalCurrentUser.FirstName" />
                                 </MudItem>
 
@@ -126,6 +137,8 @@
                                     Variant="Variant.Text" 
                                     Margin="Margin.Dense" 
                                     HelperText="Last Name" 
+                                    data-save-editor="@EditorKey(nameof(LocalCurrentUser.LastName))"
+                                    data-save-baseline="@LocalCurrentUser.LastName"
                                     @bind-Value="LocalCurrentUser.LastName" />
                                 </MudItem>
 
@@ -177,7 +190,7 @@
                         <MudStack Class="ml-4" Spacing="0">
                             <MudText Class="mt-3" Style="">Last synchronized:&nbsp;&nbsp;<MudText Inline="true" Color="Color.Default">@_lastSyncStr</MudText></MudText>
                             <MudText>Last sync result:&nbsp;&nbsp;<MudText Inline="true">@_lastSyncResultStr</MudText> </MudText>
-                            <MudText Class="mt-3" Style="">Next automatic background sync:&nbsp;&nbsp;<MudText Inline="true" Color="Color.Default">@_nextSyncStr</MudText></MudText>
+                            <WorkspaceSaveStatus />
                         </MudStack>
 
                         <MudButton OnClick="ManualDataSync"
@@ -338,7 +351,6 @@
 
     private string _lastSyncStr = "?";
     private string _lastSyncResultStr = "?";
-    private string _nextSyncStr = "?";
     private bool _disableManualSyncButton = false;
 
     private UserSettingsDisplayModel _localSettings = default!;
@@ -378,20 +390,10 @@
         _lastSyncResultStr = syncResultStr;
     }
 
-    private void GetNextPeriodicSyncTimeStr()
-    {
-        string nextSyncStr = string.Empty;
-        DateTime lastSync = DataService.GetDataStateLastSync().DateTime;
-        DateTime nextSync = lastSync.AddSeconds(DataService.GetSyncIntervalSeconds());
-
-        _nextSyncStr = "Today, " + nextSync.ToShortTimeString();
-    }
-
     private void LoadSyncMetaData()
     {
         GetLastSyncStr();
         GetLastSyncResultStr();
-        GetNextPeriodicSyncTimeStr();
     }
 
     private async Task ManualDataSync()
@@ -618,10 +620,14 @@
         }
     }
 
+    private readonly string _editor = Guid.NewGuid().ToString("N");
+    private string EditorKey(string? field) => _editor + "-" + field;
+
     // saves updated user settings data to local data state on property change
     protected async void OnExistingSettingsPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
-        string? changedProperty = e.PropertyName;
+        var key = EditorKey(e.PropertyName);
+        var version = SaveGuard.Capture(key);
         UserSettingsDisplayModel senderSettings = (UserSettingsDisplayModel)sender;
 
         using var edit = DataService.CaptureEdit(sender, e);
@@ -630,12 +636,19 @@
         {
             DataService.AdmitEdit(edit);
             DataService.UpdateSettingsData(senderSettings);
+            if (e.PropertyName switch
+            {
+                nameof(senderSettings.DeleteDelayDays) => senderSettings.DeleteDelayDays is >= 1 and <= 90,
+                nameof(senderSettings.CleanUpDelayDays) => senderSettings.CleanUpDelayDays is >= 1 and <= 90,
+                _ => true
+            }) SaveGuard.Finish(key, version);
         }
     }
 
     protected async void OnExistingUserPropertyChanged(object sender, PropertyChangedEventArgs e)
     {
-        string? changedProperty = e.PropertyName;
+        var key = EditorKey(e.PropertyName);
+        var version = SaveGuard.Capture(key);
         UserDisplayModel senderUser = (UserDisplayModel)sender;
 
         // will only be triggered by name changes; other properties handled via dialogs
@@ -645,6 +658,7 @@
         {
             DataService.AdmitEdit(edit);
             DataService.UpdateUserNameData(senderUser);
+            SaveGuard.Finish(key, version);
         }
     }
 

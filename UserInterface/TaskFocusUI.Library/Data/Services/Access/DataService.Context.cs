@@ -93,6 +93,7 @@ namespace TaskFocusUI.Library.Data.Services
                 _dataState.GetContexts()!.Add(newDisplayContext.Clone());
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update + request sync
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
             InvokeSyncRequest(nameof(AddContext));
@@ -155,6 +156,7 @@ namespace TaskFocusUI.Library.Data.Services
                     RecordCollectionPosition(session, row, row.OrderIndex!.Value - 1);
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
         }

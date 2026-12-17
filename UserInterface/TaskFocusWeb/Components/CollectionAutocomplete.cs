@@ -7,6 +7,9 @@ namespace TaskFocusWeb.Components;
 
 public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
 {
+    [Inject] public WorkspaceSaveGuard SaveGuard { get; set; } = default!;
+    [Parameter] public string? SaveKey { get; set; }
+
     [Parameter] public bool IsProject { get; set; }
 
     [Parameter] public IEnumerable<ICollectionDisplayModel> Choices { get; set; } = [];
@@ -27,22 +30,32 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         base.OnInitialized();
     }
 
-    private Task CommitText()
+    private async Task CommitText()
     {
         IsOpen = false;
-        if (Error || Text == Value?.Name) return Task.CompletedTask;
-        return CollectionNames.ResolvePickerText(Choices, Text, IsProject) is { } row
-            ? SetValueAsync(row)
-            : SetTextAsync(Value?.Name ?? string.Empty, updateValue: false);
+        if (Error || Text == Value?.Name) return;
+        var version = SaveKey == null ? 0 : SaveGuard.Capture(SaveKey);
+        if (CollectionNames.ResolvePickerText(Choices, Text, IsProject) is { } row)
+        {
+            var unchanged = Equals(row, Value);
+            await SetValueAsync(row);
+            if (unchanged && SaveKey != null) SaveGuard.Finish(SaveKey, version, row.Name);
+        }
+        else
+        {
+            await SetTextAsync(Value?.Name ?? string.Empty, updateValue: false);
+            if (SaveKey != null) SaveGuard.Finish(SaveKey, version, Value?.Name ?? "");
+        }
     }
 
-    protected override Task SetTextAsync(string text, bool updateValue = true)
+    protected override async Task SetTextAsync(string text, bool updateValue = true)
     {
         ErrorText = CollectionNames.LengthError(text, IsProject);
         Error = ErrorText != null;
         SelectValueOnTab = false;
         if (Error) IsOpen = false;
-        return base.SetTextAsync(text, updateValue);
+        await base.SetTextAsync(text, updateValue);
+        if (!updateValue && SaveKey != null) SaveGuard.ReconcileBaselineText(SaveKey, text);
     }
 
     // a parent render can reapply the selected value while the input holds rejected text

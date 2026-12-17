@@ -27,6 +27,7 @@ namespace TaskFocusUI.Library.Data.State
         DateTimeOffset LastSync { get; set; }
         DataSyncResult LastSyncResult { get; set; }
         Action<System.Threading.CancellationToken, string>? TaskEditLost { get; set; }
+        Action? SaveSnapshotChanged { get; set; }
         ClientSession Session { get; set; }
 
         UserDisplayModel? ChangedUserData { get; set; }

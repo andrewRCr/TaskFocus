@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 @inject IDataService DataService
 @inject ISnackbar Snackbar
+@inject WorkspaceSaveGuard SaveGuard
 
 @if (TaskParam != null)
 {
@@ -40,6 +41,8 @@
             @onmouseleave="()=> SetIsTaskNameClearable(false)">
 
                 <MudTextField @ref="_nameInput" @bind-Value="_name" Immediate="true"
+                data-save-editor="@(_editor + "-name")" data-save-baseline="@_savedName"
+                OnClearButtonClick="@(() => SaveGuard.Mark(_editor + "-name", ""))"
                 OnBlur="CommitName" OnKeyDown="OnNameKeyDown"
                 Placeholder="Task" 
                 Variant="Variant.Text" 
@@ -57,6 +60,8 @@
             @onmouseleave="()=> SetIsProjectNameClearable(false)">
 
                 <CollectionAutocomplete IsProject="true"
+                SaveKey="@(_editor + "-project")" data-save-editor="@(_editor + "-project")"
+                data-save-baseline="@TaskParam.ProjectName"
                 Choices="ProjectsParam"
                 Value="@ProjectsParam.Find(row => row.Id == TaskParam.ProjectId && (row.Id != null || row.ProjectName == TaskParam.ProjectName))"
                 ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(true, row))"
@@ -82,6 +87,8 @@
             @onmouseleave="()=> SetIsContextNameClearable(false)">
 
                 <CollectionAutocomplete
+                SaveKey="@(_editor + "-context")" data-save-editor="@(_editor + "-context")"
+                data-save-baseline="@TaskParam.ContextName"
                 Choices="ContextsParam"
                 Value="@ContextsParam.Find(row => row.Id == TaskParam.ContextId && (row.Id != null || row.ContextName == TaskParam.ContextName))"
                 ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(false, row))"
@@ -108,10 +115,11 @@
             @onfocusin="()=>HideDateText()" 
             @onfocusout="()=>ShowDateText()">
 
-                <div style="position: relative;" >
+                <div style="position: relative;" data-save-editor="@(_editor + "-date")"
+                     data-save-baseline="@(TaskParam.DueDate?.ToShortDateString())">
 
                     <TaskDueDatePicker @ref="_datePicker"
-                    Date="TaskParam.DueDate" DateCommitted="@(value => CommitField(nameof(TaskDisplayModel.DueDate), value))"
+                    Date="TaskParam.DueDate" DateCommitted="CommitDate"
                     OnClick="()=> _datePicker.SelectAsync()" 
                     Placeholder="Due"
                     Margin="Margin.Dense" 
@@ -211,6 +219,9 @@ Style="background-color: #27272f">
     private int _gridSpacing = 3;
     private bool _itemClicked = false;
 
+    private readonly string _editor = Guid.NewGuid().ToString("N");
+    private string _savedName = "";
+    private bool _preserveNewerName;
     private MudTextField<string> _nameInput = default!;
     private string _name = string.Empty;
     private string _committedName = string.Empty;
@@ -286,7 +297,12 @@ Style="background-color: #27272f">
     protected override void OnParametersSet()
     {
         if (_projectedName != TaskParam.TaskName)
-            _name = _committedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
+        {
+            _savedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
+            if (_preserveNewerName) SaveGuard.Rebase(_editor + "-name", _savedName);
+            else _name = _committedName = _savedName;
+            _preserveNewerName = false;
+        }
         UpdateProjectContextSelectionLists();
         if (TaskParam.Starred) { _starredClassStr = string.Empty; }
         if (TaskParam.Completed) { _dateStyleStr = "font-style: italic"; }
@@ -354,7 +370,8 @@ Style="background-color: #27272f">
     {
         _name ??= string.Empty;
         if (_name == _committedName) return Task.CompletedTask;
-        return CommitField(nameof(TaskDisplayModel.TaskName), _committedName = _name);
+        return Commit(CanUseSession ? DataService.CaptureTaskField(TaskParam, nameof(TaskDisplayModel.TaskName),
+            _committedName = _name) : null, _editor + "-name");
     }
 
     private async Task OnNameKeyDown(KeyboardEventArgs args)
@@ -364,24 +381,40 @@ Style="background-color: #27272f">
         if (CanUseSession) await _nameInput.BlurAsync();
     }
 
-    private Task CommitField(string field, object? value) => Commit(CanUseSession
-        ? DataService.CaptureTaskField(TaskParam, field, value) : null);
+    private Task CommitField(string field, object? value) => field == nameof(TaskDisplayModel.DueDate)
+        ? CommitDate((DateTime?)value)
+        : Commit(CanUseSession ? DataService.CaptureTaskField(TaskParam, field, value) : null);
+
+    private Task CommitDate(DateTime? value)
+    {
+        var key = _editor + "-date";
+        SaveGuard.Mark(key, value?.ToShortDateString());
+        return Commit(CanUseSession ? DataService.CaptureTaskField(TaskParam, nameof(TaskDisplayModel.DueDate), value) : null, key);
+    }
 
     private Task SelectAssignment(bool project, ICollectionDisplayModel? row)
     {
         if (!CanUseSession) return Task.CompletedTask;
+        var key = _editor + (project ? "-project" : "-context");
+        SaveGuard.Mark(key, row?.Name);
         return Commit(row is { Id: null }
             ? DataService.CaptureTaskField(TaskParam, project ? nameof(TaskParam.ProjectName) : nameof(TaskParam.ContextName), row.Name)
-            : DataService.CaptureTaskAssignment(TaskParam, project, row?.Id));
+            : DataService.CaptureTaskAssignment(TaskParam, project, row?.Id), key);
     }
 
-    private async Task Commit(ScalarEdit? edit)
+    private async Task Commit(ScalarEdit? edit, string? key = null)
     {
+        var version = key == null ? 0 : SaveGuard.Capture(key);
         using (edit)
         {
             if (edit == null) return;
             await VerifyAuthAndRedirectIfExpired();
-            if (CanUseSession && _isAuthenticated) DataService.AdmitEdit(edit);
+            if (CanUseSession && _isAuthenticated)
+            {
+                if (key == _editor + "-name") _preserveNewerName = SaveGuard.Capture(key) != version;
+                DataService.AdmitEdit(edit);
+                if (key != null) SaveGuard.Finish(key, version);
+            }
         }
     }
 

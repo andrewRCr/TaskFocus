@@ -169,6 +169,7 @@ namespace TaskFocusUI.Library.Data.Services
                     if (edit?.Session == session && !edit.Row.Ended && FindWorkingRow(edit.Row) is TaskDisplayModel task)
                         changed |= AdmitTaskEdit(edit, task);
             }
+            _dataState.PublishSave(session);
             if (changed) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
 
@@ -199,6 +200,7 @@ namespace TaskFocusUI.Library.Data.Services
                 edit.TaskGuard = guard;
                 AdmitEdit(edit);
             }
+            _dataState.PublishSave(session);
         }
 
         private bool AdmitTaskEdit(ScalarEdit edit, TaskDisplayModel working, bool relabel = false)
@@ -367,7 +369,8 @@ namespace TaskFocusUI.Library.Data.Services
                 }
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
 
-                session.Check();
+                using var saving = new SaveWrite(_dataState, session);
+                saving.Start();
                 await _taskEndpoint.DeleteTask(serverTask);
                 session.Check();
                 result.NumRowsDeleted++;
@@ -423,6 +426,7 @@ namespace TaskFocusUI.Library.Data.Services
                 _dataState.SetTasks(displayTaskList);
                 UpdateWorkingTasksFromDataState();
             }
+            _dataState.PublishSave(session);
         }
 
         internal static bool IsLiveTaskDraft(TaskDisplayModel row, List<TaskDisplayModel> queue) =>
@@ -467,6 +471,7 @@ namespace TaskFocusUI.Library.Data.Services
                 _dataState.GetTasks()!.Add(workingTask.Clone());
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
@@ -520,6 +525,7 @@ namespace TaskFocusUI.Library.Data.Services
                 }
             }
 
+            _dataState.PublishSave(session);
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
@@ -531,6 +537,7 @@ namespace TaskFocusUI.Library.Data.Services
                 foreach (var change in ScalarChange.CarriedBy(workingTask).OrderBy(change => change.Order))
                     if (!session.HasCapture(change))
                         AdmitEdit(CaptureEdit(session, workingTask, change));
+            _dataState.PublishSave(session);
         }
     }
 }

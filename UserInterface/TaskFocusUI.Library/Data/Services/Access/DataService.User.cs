@@ -68,6 +68,7 @@ namespace TaskFocusUI.Library.Data.Services
                 else queued.ValueAssign(workingCurrentUser);
                 session.Restamp(queued);
             }
+            _dataState.PublishSave(session);
         }
 
         public async Task<bool> RequestUpdateEmail(UserModel user)

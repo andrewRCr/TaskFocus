@@ -52,7 +52,8 @@ Style="background-color: #27272f" >
 
     <DialogContent>
         <MudPaper Outlined Style="background-color: #373740;" Class="pb-2 px-2 pt-n1" Elevation="3">
-            <MudTextField @bind-Value="_newCollectionName" 
+            <MudTextField @bind-Value="_newCollectionName"
+            data-save-editor="@(_newCollectionDialogVisible ? _addEditor : null)"
             Immediate="true"
             Variant="Variant.Text" 
             Margin="Margin.Dense" 
@@ -101,6 +102,7 @@ Style="background-color: #27272f" >
     private string _editMenuClassStr = "invisible";
     private string _addCollectionButtonClassStr = "invisible";
     private string _addCollectionTextClassStr = "invisible";
+    private string _addEditor = Guid.NewGuid().ToString("N");
     private bool _newCollectionDialogVisible = false;
     private string _addNewCollectionButtonDescription = string.Empty;
     private MudBlazor.Color _addNewCollectionButtonColor = Color.Inherit;
@@ -154,6 +156,7 @@ Style="background-color: #27272f" >
             "Project" : "Context";
         _addNewPlaceholderText = IsProjectsSubMenu ?
             "Project Name" : "Context Name";
+        if (!string.IsNullOrEmpty(_newCollectionName)) _addEditor = Guid.NewGuid().ToString("N");
         _newCollectionName = string.Empty;
 
         if (IsProjectsSubMenu && LocalProjects != null && LocalProjects.Count > 0 || 

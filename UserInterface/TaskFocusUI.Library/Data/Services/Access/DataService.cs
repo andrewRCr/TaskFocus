@@ -88,6 +88,7 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.GetChangedContextData().Clear();
             _dataState.SetChangedUserData(null);
             _dataState.SetChangedSettingsData(null);
+            ((IDataStateInternal)_dataState).SaveSnapshotChanged?.Invoke();
             _dataState.SetTempContextId(0);
             _dataHelper.FocusedProject = null;
             _dataHelper.FocusedProjectTasks = null;

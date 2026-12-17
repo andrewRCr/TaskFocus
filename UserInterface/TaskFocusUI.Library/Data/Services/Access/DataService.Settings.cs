@@ -79,6 +79,7 @@ namespace TaskFocusUI.Library.Data.Services
                 else queued.ValueAssign(settings);
                 session.Restamp(queued);
             }
+            _dataState.PublishSave(session);
         }
     }
 }

@@ -1,6 +1,7 @@
 ﻿@inherits _ComponentStateAwareBase
 @inject IDataService DataService
 @inject ISnackbar Snackbar
+@inject WorkspaceSaveGuard SaveGuard
 
 <MudAppBar Bottom="true" 
 Fixed="true" 
@@ -31,7 +32,18 @@ Elevation="0" >
 
             <MudItem xs="1" Class="mt-2">
                 <MudStack Row="true" Justify="Justify.FlexEnd">
-                    <MudText Align="Align.Right">Status: <MudText Inline="true" Color="@GetSyncStatusColor()">@SyncStatus</MudText></MudText>
+                    @if (InitialLoadFailed)
+                    {
+                        <MudText>Initialization failed</MudText>
+                    }
+                    else if (DataService.IsDataStateLoaded())
+                    {
+                        <WorkspaceSaveStatus />
+                    }
+                    else
+                    {
+                        <MudText>Initializing...</MudText>
+                    }
                 </MudStack>
             </MudItem>
 
@@ -69,7 +81,8 @@ Style="background-color: #27272f" >
                             <!-- taskName input -->
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
-                                <MudTextField @bind-Value="_newTask.TaskName" 
+                                <MudTextField @bind-Value="_newTask.TaskName"
+                                data-save-editor="@(_draftEditor + "-name")"
                                 Placeholder="Task" 
                                 Variant="Variant.Text" 
                                 Margin="Margin.Dense"
@@ -83,16 +96,18 @@ Style="background-color: #27272f" >
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
                                 <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
+                                SaveKey="@(_draftEditor + "-project")" data-save-editor="@(_draftEditor + "-project")"
+                                data-save-baseline="@_initialProject"
                                 Choices="_projects"
                                 Value="@_projects.FirstOrDefault(row => row.ProjectName == _newTask.ProjectName)"
-                                ValueChanged="@(row => _newTask.ProjectName = row?.Name)"
+                                ValueChanged="@(row => SetDraftAssignment(true, row?.Name))"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Project"
                                 Disabled="@(_projects.Length == 0)"
                                 AnchorOrigin="Origin.BottomCenter"
                                 Clearable="true"
-                                OnClearButtonClick="@(() => _newTask.ProjectName = null)"
+                                OnClearButtonClick="@(() => SetDraftAssignment(true, null))"
                                 Strict="false"
                                 SelectOnClick="true">
                                     <ItemTemplate Context="row">
@@ -105,16 +120,18 @@ Style="background-color: #27272f" >
                             <MudItem xs="8" sm="5" md="3" lg="3" xl="3">
 
                                 <CollectionAutocomplete @ref="_contextSelectInput"
+                                SaveKey="@(_draftEditor + "-context")" data-save-editor="@(_draftEditor + "-context")"
+                                data-save-baseline="@_initialContext"
                                 Choices="_contexts"
                                 Value="@_contexts.FirstOrDefault(row => row.ContextName == _newTask.ContextName)"
-                                ValueChanged="@(row => _newTask.ContextName = row?.Name)"
+                                ValueChanged="@(row => SetDraftAssignment(false, row?.Name))"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Context"
                                 Disabled="@(_contexts.Length == 0)"
                                 AnchorOrigin="Origin.BottomCenter"
                                 Clearable="true"
-                                OnClearButtonClick="@(() => _newTask.ContextName = null)"
+                                OnClearButtonClick="@(() => SetDraftAssignment(false, null))"
                                 Strict="false"
                                 SelectOnClick="true">
                                     <ItemTemplate Context="row">
@@ -126,8 +143,10 @@ Style="background-color: #27272f" >
                             <!-- due date input -->
                             <MudItem xs="8" sm="5" md="2" lg="2" xl="2">
 
+                                <div data-save-editor="@(_draftEditor + "-date")">
                                 <MudDatePicker @ref="_datePicker"
-                                @bind-Date="_newTask.DueDate"
+                                Date="_newTask.DueDate" DateChanged="SetDraftDate"
+                                TextChanged="@(text => SaveGuard.ReconcileBaselineText(_draftEditor + "-date", text))"
                                 OnClick="()=> _datePicker.SelectAsync()"
                                 Placeholder="Due"
                                 Margin="Margin.Dense"
@@ -141,6 +160,7 @@ Style="background-color: #27272f" >
                                         <MudButton Color="Color.Primary" OnClick="@(() => _datePicker.Close())">Ok</MudButton>
                                     </PickerActions>
                                 </MudDatePicker>
+                                </div>
                             </MudItem>
                         }
                     </MudGrid>
@@ -157,6 +177,9 @@ Style="background-color: #27272f" >
 </MudDialog>
 
 @code {
+    private string _draftEditor = "";
+    private string? _initialProject;
+    private string? _initialContext;
     private bool _newTaskInputsVisible = false;
     private int _gridSpacing = 3;
 
@@ -189,13 +212,6 @@ Style="background-color: #27272f" >
 
     [Parameter]
     public bool InitialLoadFailed { get; set; }
-
-    private string SyncStatus => InitialLoadFailed ? "Initialization failed" : GetSyncStatusString();
-
-    private MudBlazor.Color GetSyncStatusColor()
-    {
-        return SyncStatus == "Synchronized" ? Color.Primary : Color.Default;
-    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -231,8 +247,23 @@ Style="background-color: #27272f" >
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
-        CustomAuthenticatedOnInit(); 
+        CustomAuthenticatedOnInit();
+        _draftEditor = Guid.NewGuid().ToString("N");
+        (_initialProject, _initialContext) = (_newTask.ProjectName, _newTask.ContextName);
         _newTaskInputsVisible = true;      
+    }
+
+    private void SetDraftAssignment(bool project, string? name)
+    {
+        SaveGuard.Mark(_draftEditor + (project ? "-project" : "-context"), name);
+        if (project) _newTask.ProjectName = name;
+        else _newTask.ContextName = name;
+    }
+
+    private void SetDraftDate(DateTime? date)
+    {
+        if (date.HasValue) SaveGuard.Mark(_draftEditor + "-date", date.Value.ToShortDateString());
+        _newTask.DueDate = date;
     }
 
     private void UpdateProjectContextSelectionLists()
@@ -291,14 +322,6 @@ Style="background-color: #27272f" >
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
     {
-        if (!dataRefreshTriggers.Contains(propertyName)) return false;
-        else if (AppState.CanRefresh)
-        {
-            //GetSyncStatusString();
-            GetSyncStatusColor();
-            //Console.WriteLine($"AppBarComponent returned True on HandleDataStateChanged, due to {propertyName}");
-        }
-
-        return AppState.CanRefresh;
+        return dataRefreshTriggers.Contains(propertyName) && AppState.CanRefresh;
     }
 }

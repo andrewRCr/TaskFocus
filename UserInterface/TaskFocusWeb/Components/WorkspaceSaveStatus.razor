@@ -1,0 +1,12 @@
+@implements IDisposable
+@inject WorkspaceSaveGuard SaveGuard
+
+<MudText Style="white-space: nowrap;" role="status" data-workspace-save="">@SaveGuard.Status</MudText>
+
+@code {
+    protected override void OnInitialized() => SaveGuard.Changed += Refresh;
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => SaveGuard.Changed -= Refresh;
+}
