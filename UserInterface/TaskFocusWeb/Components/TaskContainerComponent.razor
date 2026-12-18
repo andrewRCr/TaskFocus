@@ -4,24 +4,24 @@
 @if (ContainerTaskItemsParam.Count > 0)
 {
     <MudDropContainer @ref=_container
-    T="TaskDisplayModel"
-    Items="@ContainerTaskItemsParam"
-    ItemsSelector="@ContainerItemsSelectorParam"
+    T="TaskDropItem"
+    Items="@_dropItems"
+    ItemsSelector="@((item, zone) => ContainerItemsSelectorParam(item.Task, zone))"
     ItemPicked="OnItemPicked"
     ItemDropped="OnItemDropped"
     @ontouchcancel="() => _container.CancelTransaction()">
 
         <ChildContent>
-            <MudDropZone T="TaskDisplayModel"
+            <MudDropZone T="TaskDropItem"
             Identifier="@ContainerIdentifierParam"
             AllowReorder="@CanReorderParam"
-            ItemIsDisabled="(task)=>IsDraggingDisabled(task)"
+            ItemDisabled="@(_ => !CanReorderParam)"
             Class="rounded mud-background-gray px-2 py-1 ma-2" />
         </ChildContent>
 
         <ItemRenderer>
             <MudPaper Elevation="25" Class="pa-0 my-2">
-                <TaskItemComponent TaskParam="@context"
+                <TaskItemComponent TaskParam="@context.Task"
                 ProjectsParam="@ContainerProjectsParam"
                 ContextsParam="@ContainerContextsParam" />
             </MudPaper>
@@ -62,9 +62,14 @@ else
     [Parameter]
     public Func<TaskDisplayModel, string, bool> ContainerItemsSelectorParam { get; set; } = default!;
 
-    private MudDropContainer<TaskDisplayModel> _container = default!;
+    private sealed class TaskDropItem(TaskDisplayModel task)
+    {
+        public TaskDisplayModel Task { get; set; } = task;
+    }
+
+    private MudDropContainer<TaskDropItem> _container = default!;
     private string _orderingIndex = string.Empty;
-    private List<TaskDisplayModel> _shownItems = [];
+    private List<TaskDropItem> _dropItems = [];
     private bool _refreshItems;
     private Action? _endDrag;
 
@@ -80,9 +85,21 @@ else
     protected override void OnParametersSet()
     {
         // a parent redraw passes the same list again
-        if (ContainerTaskItemsParam.SequenceEqual(_shownItems)) return;
+        if (ContainerTaskItemsParam.SequenceEqual(_dropItems.Select(item => item.Task))) return;
 
-        _shownItems = ContainerTaskItemsParam.ToList();
+        UpdateDropItems();
+    }
+
+    private void UpdateDropItems()
+    {
+        // MudBlazor keys the rendered rows by item hash, so keep the item when a pull replaces its task model
+        var previous = _dropItems.ToDictionary(item => (item.Task.Id, item.Task.TempLocalId));
+        _dropItems = ContainerTaskItemsParam.Select(task =>
+        {
+            if (!previous.TryGetValue((task.Id, task.TempLocalId), out var item)) return new TaskDropItem(task);
+            item.Task = task;
+            return item;
+        }).ToList();
         _refreshItems = true;
     }
 
@@ -93,11 +110,6 @@ else
         // Refresh the drop zone after the container has received its latest Items parameter.
         _refreshItems = false;
         _container?.Refresh();
-    }
-
-    private bool IsDraggingDisabled(TaskDisplayModel task)
-    {
-        return !CanReorderParam;
     }
 
     // MudBlazor ends every drag through TransactionEnded, except a touch the browser cancels (ontouchcancel above)
@@ -125,16 +137,16 @@ else
         _endDrag?.Invoke();
     }
 
-    private async Task OnItemDropped(MudItemDropInfo<TaskDisplayModel> dropItem)
+    private async Task OnItemDropped(MudItemDropInfo<TaskDropItem> dropItem)
     {
         if (!CanUseSession || _endDrag == null) return;
-        int oldIndex = ContainerTaskItemsParam.IndexOf(dropItem.Item!);
+        int oldIndex = ContainerTaskItemsParam.IndexOf(dropItem.Item!.Task);
         int newIndex = dropItem.IndexInZone;
         if (oldIndex < 0 || newIndex < 0 || newIndex >= ContainerTaskItemsParam.Count || newIndex == oldIndex) return;
 
         var ordered = ContainerTaskItemsParam.ToList();
         ordered.RemoveAt(oldIndex);
-        ordered.Insert(newIndex, dropItem.Item!);
+        ordered.Insert(newIndex, dropItem.Item.Task);
         var batch = DataService.CaptureTaskRanks(_orderingIndex, ordered.Select((row, index) => (row, index))
             .Where(change => (int?)change.row[_orderingIndex] != change.index));
         try
@@ -155,9 +167,9 @@ else
         if (CanReorderParam && _container != null)
         {
             ContainerTaskItemsParam = ContainerTaskItemsParam.OrderBy(x => x[_orderingIndex]).ToList();
-            _refreshItems = true;
+            UpdateDropItems();
         }
 
         return true;
     }
-} 
+}

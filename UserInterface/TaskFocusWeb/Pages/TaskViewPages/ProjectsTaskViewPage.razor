@@ -8,7 +8,7 @@
     {
         @if (_focusedProject is { Id: int focusedId } focusedProject)
         {
-            <MudTreeView @key="focusedId" T="TaskContainerComponent" Width="100%">
+            <MudTreeView ReadOnly @key="focusedId" T="TaskContainerComponent" Width="100%">
 
                 <MudTreeViewItem T="TaskContainerComponent" 
                 Expanded="true" 
@@ -27,7 +27,7 @@
         }
         else if (LocalProjects!.Count > 0) // all projects view
         {
-            <MudTreeView T="TaskContainerComponent" Width="100%">
+            <MudTreeView ReadOnly T="TaskContainerComponent" Width="100%">
                 @foreach (ProjectDisplayModel project in LocalProjects!)
                 {
                     <MudTreeViewItem T="TaskContainerComponent" 
@@ -49,7 +49,7 @@
         }
         else
         {
-            <MudTreeView T="MudContainer" Width="75%">
+            <MudTreeView ReadOnly T="MudContainer" Width="75%">
 
                 <MudTreeViewItem T="MudContainer"
                 Expanded="true"

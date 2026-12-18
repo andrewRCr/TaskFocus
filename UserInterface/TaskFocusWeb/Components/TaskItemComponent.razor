@@ -48,14 +48,14 @@
                 Variant="Variant.Text" 
                 Margin="Margin.Dense"
                 Clearable=@_isTaskNameClearable
-                AutoGrow="true"
+                Sizing="InputSizing.Auto"
                 Disabled="TaskParam.Completed"
                 Style="@_inputStyleStr"
                 @onmouseenter="()=> SetIsTaskNameClearable(true)" />
             </MudItem>
 
             <!-- projectName input-->
-            <MudItem xs="8" sm="5" md="3" lg="3" xl="3" 
+            <MudItem xs="9" sm="5" md="3" lg="3" xl="3"
             @onmouseenter="()=> SetIsProjectNameClearable(true)"
             @onmouseleave="()=> SetIsProjectNameClearable(false)">
 
@@ -69,9 +69,10 @@
                 Dense="true"
                 Clearable="@_isProjectNameClearable"
                 Placeholder="Project"
-                AnchorOrigin="Origin.BottomCenter"
+                AnchorOrigin="Origin.BottomLeft"
+                TransformOrigin="Origin.TopLeft"
                 Strict="false"
-                SelectOnClick="true"
+                SelectOnActivation="true"
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
                 OnClearButtonClick="() => SelectAssignment(true, null)">
@@ -82,7 +83,7 @@
             </MudItem>
 
             <!-- contextName input-->
-            <MudItem xs="8" sm="5" md="3" lg="3" xl="3" 
+            <MudItem xs="9" sm="5" md="3" lg="3" xl="3"
             @onmouseenter="()=> SetIsContextNameClearable(true)"
             @onmouseleave="()=> SetIsContextNameClearable(false)">
 
@@ -96,9 +97,10 @@
                 Dense="true"
                 Clearable="@_isContextNameClearable"
                 Placeholder="Context"
-                AnchorOrigin="Origin.BottomCenter"
+                AnchorOrigin="Origin.BottomLeft"
+                TransformOrigin="Origin.TopLeft"
                 Strict="false"
-                SelectOnClick="true"
+                SelectOnActivation="true"
                 Style="@_inputStyleStr"
                 Disabled="TaskParam.Completed"
                 OnClearButtonClick="() => SelectAssignment(false, null)">
@@ -122,30 +124,31 @@
                     Date="TaskParam.DueDate" DateCommitted="CommitDate"
                     OnClick="()=> _datePicker.SelectAsync()" 
                     Placeholder="Due"
+                    AdornmentAriaLabel="Open Date Picker"
                     Margin="Margin.Dense" 
-                    DisableToolbar="true"
+                    ShowToolbar="false"
                     Editable="false"
                     AutoClose="false"
                     Disabled="TaskParam.Completed" 
                     Style="@_dateStyleStr"
                     @onmousedown="OnItemMouseDown"
+                    @onmouseup="OnItemMouseUp"
                     @onfocusout="DatePickerClose">
 
                         <PickerActions>
-                            <MudButton Class="mr-auto align-self-start" OnClick="@(() => { _datePicker.Clear(); return CommitField(nameof(TaskDisplayModel.DueDate), null); })">Clear</MudButton>
-                            <MudButton OnClick="@(() => _datePicker.Close(false))">Cancel</MudButton>
+                            <MudButton Class="mr-auto align-self-start" OnClick="ClearDate">Clear</MudButton>
+                            <MudButton OnClick="@(() => _datePicker.CloseAsync(false))">Cancel</MudButton>
                             <MudButton Color="Color.Primary" OnClick="_datePicker.Confirm">Ok</MudButton>
                         </PickerActions>
 
                     </TaskDueDatePicker>
 
-                    <span style="position: absolute; bottom: 0px; left: 0px;">
+                    <span hidden="@_dateTextHidden" style="position: absolute; bottom: 0px; left: 0px; pointer-events: none;">
 
                         <MudTextField Margin="Margin.Dense"
-                        DisableUnderLine 
+                        Underline="false"
                         ReadOnly 
                         @bind-Value=@_dateTextStr 
-                        hidden="@_dateTextHidden"
                         Style="@_dateTextStyleStr"
                         Variant="Variant.Text" />
                     </span>
@@ -170,7 +173,7 @@
 }
 
 <!-- delete task dialog -->
-<MudDialog @bind-IsVisible="_deleteDialogVisible" 
+<MudDialog @bind-Visible="_deleteDialogVisible"
 Options="dialogOptions" 
 Style="background-color: #27272f">
 
@@ -423,9 +426,18 @@ Style="background-color: #27272f">
         _itemClicked = true;
     }
 
-    private void DatePickerClose()
+    // a press inside the picker excuses only the focusout it causes; MudBlazor 9 keeps focus in the field, so often none follows
+    private void OnItemMouseUp() => _itemClicked = false;
+
+    private async Task ClearDate()
     {
-        if (!_itemClicked) { _datePicker.Close(false); }
+        await _datePicker.ClearAsync();
+        await CommitField(nameof(TaskDisplayModel.DueDate), null);
+    }
+
+    private async Task DatePickerClose()
+    {
+        if (!_itemClicked) { await _datePicker.CloseAsync(false); }
         _itemClicked = false;
     }
 

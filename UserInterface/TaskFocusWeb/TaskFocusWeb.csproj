@@ -6,6 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ServiceWorkerAssetsManifest>service-worker-assets.js</ServiceWorkerAssetsManifest>
     <PublishIISAssets>true</PublishIISAssets>
+    <WarningsAsErrors>$(WarningsAsErrors);MUD0002;MUD0012</WarningsAsErrors>
     <Platforms>AnyCPU;x86</Platforms>
   </PropertyGroup>
 
@@ -16,16 +17,11 @@
   <ItemGroup>
     <!-- pinned to 14.x because 15+ needs a commercial license. the known DoS advisories require attacker-controlled object graphs. TaskFocus maps a fixed set of application and display models. -->
     <PackageReference Include="AutoMapper" Version="14.0.0" />
-    <PackageReference Include="Blazored.LocalStorage" Version="4.5.0" />
-    <PackageReference Include="CodeBeam.MudBlazor.Extensions" Version="6.9.2" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.DevServer" Version="10.0.16" PrivateAssets="all" />
     <PackageReference Include="Microsoft.AspNetCore.WebUtilities" Version="10.0.16" />
-    <!-- MudBlazor 6.20 otherwise brings in the 8.0.3 localization packages -->
-    <PackageReference Include="Microsoft.Extensions.Localization" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.16" />
-    <PackageReference Include="MudBlazor" Version="6.20.0" />
+    <PackageReference Include="MudBlazor" Version="9.16.0" />
   </ItemGroup>
 
   <ItemGroup>

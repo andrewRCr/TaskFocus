@@ -1,10 +1,8 @@
 using AutoMapper;
-using Blazored.LocalStorage;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using MudBlazor;
-using MudExtensions.Services;
 using MudBlazor.Services;
 using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Logging;
@@ -41,8 +39,8 @@ namespace TaskFocusWeb
             builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
             builder.Services.AddScoped<SessionLogout>();
             builder.Services.AddScoped<WorkspaceSaveGuard>();
-            builder.Services.AddBlazoredLocalStorage();
             builder.Services.AddAuthorizationCore();
+            builder.Services.AddCascadingAuthenticationState();
             builder.Services.AddScoped<AuthStateProvider>();
             builder.Services.AddScoped<AuthenticationStateProvider>(sp => sp.GetRequiredService<AuthStateProvider>());
             builder.Services.AddScoped(sp => APIHelper.WithTransport(sp.GetRequiredService<ILoggedInUserModel>(),
@@ -95,7 +93,6 @@ namespace TaskFocusWeb
                 config.SnackbarConfiguration.SnackbarVariant = Variant.Outlined;
                 config.SnackbarConfiguration.ClearAfterNavigation = false;
             });
-            builder.Services.AddMudExtensions();
 
             await builder.Build().RunAsync();
         }

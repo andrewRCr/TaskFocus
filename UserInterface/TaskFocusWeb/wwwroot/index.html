@@ -13,7 +13,6 @@
           crossorigin="anonymous">
     <link href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700|Barlow:700&display=swap" rel="stylesheet" />
     <link href="_content/MudBlazor/MudBlazor.min.css" rel="stylesheet" />
-    <link href="_content/CodeBeam.MudBlazor.Extensions/MudExtensions.min.css" rel="stylesheet" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="icon" type="image/png" href="img/favicon/favicon-32x32.png" />
     <link href="TaskFocusWeb.styles.css" rel="stylesheet" />
@@ -37,6 +36,14 @@
         <a class="dismiss">🗙</a>
     </div>
     <script src="_framework/blazor.webassembly.js" autostart="false"></script>
+    <script>
+        // the open calendar handles Space before it can become part of the typed date
+        document.getElementById("app").addEventListener("keydown", event => {
+            if (event.key === " " && event.target.matches('[data-confirm-date-on-space] input[aria-expanded="true"]')) {
+                event.preventDefault();
+            }
+        }, true);
+    </script>
     <script>
         {
             let logoutInProgress = false;
@@ -94,6 +101,12 @@
                         localStorage.setItem(versionedKey, JSON.stringify(login));
                         return true;
                     });
+                },
+                storeConfirmationReturnUrl(key, url) {
+                    localStorage.setItem(key, url);
+                },
+                removeConfirmationReturnUrl(key) {
+                    localStorage.removeItem(key);
                 },
                 commitFocusedInput() {
                     document.activeElement?.blur();
@@ -207,7 +220,6 @@
         startApp();
     </script>
     <script src="_content/MudBlazor/MudBlazor.min.js"></script>
-    <script src="_content/CodeBeam.MudBlazor.Extensions/MudExtensions.min.js"></script>
 </body>
 
 </html>

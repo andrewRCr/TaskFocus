@@ -12,15 +12,7 @@
     </div>
 }
 
-<MudLoading @bind-Loading="_loading">
-
-    <LoaderContent>
-        <div class="mx-auto text-center mt-3">
-            <MudProgressLinear Class="mb-3" Color="Color.Primary" Indeterminate="true" />
-            <MudText Typo="Typo.button" Class="mt-3">Processing</MudText>
-        </div>
-    </LoaderContent>
-
+<ProcessingOverlay Visible="_loading">
     <ChildContent>
 
             <AuthorizeView>
@@ -103,21 +95,22 @@
                                               AdornmentAriaLabel="Show Confirm Password"
                                               Validation="@(new Func<string, string?>(PasswordMatch))" />
 
-                                <MudButton Variant="Variant.Filled"
-                                           Color="Color.Primary"
-                                           Disabled="@(!_success)"
-                                           Class="ml-auto mt-9"
-                                           OnClick="(() => SubmitRegisterForm())">
-                                    Register
-                                </MudButton>
+                                <div class="d-flex justify-center mt-9">
+                                    <MudButton Variant="Variant.Filled"
+                                               Color="Color.Primary"
+                                               Disabled="@(!_success)"
+                                               OnClick="(() => SubmitRegisterForm())">
+                                        Register
+                                    </MudButton>
 
-                                <MudButton Variant="Variant.Outlined"
-                                           Color="Color.Inherit"
-                                           DisableElevation="true"
-                                           OnClick="@(()=>_registerForm.ResetAsync())"
-                                           Class="mx-2 mt-9">
-                                    Reset
-                                </MudButton>
+                                    <MudButton Variant="Variant.Outlined"
+                                               Color="Color.Inherit"
+                                               DropShadow="false"
+                                               OnClick="@(()=>_registerForm.ResetAsync())"
+                                               Class="mx-2">
+                                        Reset
+                                    </MudButton>
+                                </div>
 
                             </MudForm>
                         </MudContainer>
@@ -128,7 +121,7 @@
             </AuthorizeView>
 
     </ChildContent>
-</MudLoading>
+</ProcessingOverlay>
 
 @code {
     private bool _loading = false;
@@ -147,7 +140,7 @@
     private async Task SubmitRegisterForm()
     {
         AppState.DismissSignInWarning();
-        await _registerForm.Validate();
+        await _registerForm.ValidateAsync();
         if (_registerForm.IsValid)
         {
             await OnValidSubmit();
@@ -209,7 +202,7 @@
     {
         if (string.IsNullOrWhiteSpace(arg))
             return "Password confirmation is required.";
-        else if (_pwField1.Value != arg)
+        else if (_pwField1.GetState(x => x.Value) != arg)
             return "Passwords do not match.";
         return null;
     }

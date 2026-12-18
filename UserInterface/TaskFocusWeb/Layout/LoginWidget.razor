@@ -4,7 +4,7 @@
 @inject AuthStateProvider AuthProvider
 @inject IDataService DataService
 @inject NavigationManager NavManager
-@inject Blazored.LocalStorage.ILocalStorageService LocalStorage
+@inject IJSRuntime JS
 
 @if (_working)
 {
@@ -16,7 +16,7 @@
 @bind-IsValid="@_success" 
 @bind-Errors="@_errors" >
 
-    <MudGrid>
+    <MudGrid Spacing="3">
         <MudStack Row="true" Class="mt-2" AlignItems="AlignItems.Center">
 
             <MudItem Class="col-auto" @onpaste="MarkEmailAsEntered">
@@ -60,13 +60,16 @@
 
             <MudItem Class="col-auto mr-2">
 
-                <MudLoadingButton @bind-Loading="_working"
-                LoadingAdornment="Adornment.None"
+                <MudButton Disabled="_working"
                 Variant="Variant.Filled"
                 Color="Color.Primary"
                 OnClick="ValidateAndExecute">
+                    @if (_working)
+                    {
+                        <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" />
+                    }
                     Login
-                </MudLoadingButton>
+                </MudButton>
 
             </MudItem>
 
@@ -192,7 +195,7 @@
         _working = true;
         try
         {
-            await _loginForm.Validate();
+            await _loginForm.ValidateAsync();
             if (_loginForm.IsValid && userModel.Email is { } email)
             {
                 await ExecuteLogin(email, returnUrl, confirmationEmail);
@@ -258,7 +261,7 @@
                     if (returnUrl is not null && CanUseReturnUrl(email))
                     {
                         var confirmationKey = SignInRedirect.ConfirmationStorageKey(email);
-                        await LocalStorage.SetItemAsStringAsync(confirmationKey, returnUrl);
+                        await JS.InvokeVoidAsync("taskFocus.storeConfirmationReturnUrl", confirmationKey, returnUrl);
                         confirmationUrl = QueryHelpers.AddQueryString(confirmationUrl, "returnUrl", returnUrl);
                     }
                     NavManager.NavigateTo(confirmationUrl);
@@ -275,7 +278,7 @@
                 {
                     var confirmationKey = SignInRedirect.ConfirmationStorageKey(result.UserName ?? email);
                     int generation = AuthProvider.Generation;
-                    await LocalStorage.RemoveItemAsync(confirmationKey);
+                    await JS.InvokeVoidAsync("taskFocus.removeConfirmationReturnUrl", confirmationKey);
                     if (!AuthProvider.IsCurrent(generation) || !SessionIsCurrent) return;
                     AppState.ClearAlertMessage();
                     var destination = CanUseReturnUrl(result.UserName) ? returnUrl : null;

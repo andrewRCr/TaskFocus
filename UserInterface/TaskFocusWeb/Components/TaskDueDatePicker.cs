@@ -8,18 +8,23 @@ public sealed class TaskDueDatePicker : MudDatePicker
 {
     [Parameter] public EventCallback<DateTime?> DateCommitted { get; set; }
 
-    public Task Confirm()
+    public async Task Confirm()
     {
-        base.Submit();
-        Close(false);
-        return DateCommitted.InvokeAsync(Date);
+        await base.SubmitAsync();
+        await CloseAsync(false);
+        await DateCommitted.InvokeAsync(Date);
     }
 
-    protected override void Submit() { }
+    protected override Task SubmitAsync() => Task.CompletedTask;
 
-    protected override async void HandleKeyDown(KeyboardEventArgs args)
+    protected override async Task OnHandleKeyDownAsync(KeyboardEventArgs args)
     {
-        if (IsOpen && (args.Key is "Enter" or "NumpadEnter" or " ")) await Confirm();
-        else base.HandleKeyDown(args);
+        if (Open && !GetDisabledState() && !GetReadOnlyState())
+        {
+            if (args.Key is "Enter" or "NumpadEnter" or " ") { await Confirm(); return; }
+            // MudBlazor moves the pending day on arrow keys pressed in the field, which would replace the clicked day
+            if (args.Key is "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown") return;
+        }
+        await base.OnHandleKeyDownAsync(args);
     }
 }
