@@ -244,7 +244,7 @@ public sealed class SyncPageRefreshTests : IDisposable
         AssertRebuilt(lists);
         var acknowledged = Assert.Single(Contexts);
         Assert.NotNull(acknowledged.Id);
-        Assert.Empty(InContext(acknowledged));
+        Assert.Equal(acknowledged.Id, Assert.Single(InContext(acknowledged)).ContextId);
     }
 
     private Task HoldCreateReply(out TaskCompletionSource reply)

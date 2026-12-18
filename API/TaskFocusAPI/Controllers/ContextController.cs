@@ -45,11 +45,13 @@ namespace TaskFocusAPI.Controllers
         private IActionResult CreateContext(ContextModel newContext, bool includeResult)
         {
             if (newContext.ContextName == null) { return BadRequest(); }
+            Guid? createKey = null;
+            if (includeResult && !CreateKeyHeader.TryRead(Request, out createKey)) return BadRequest();
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             try
             {
-                var insertedContext = _contextData.AddContext(newContext, userId);
+                var insertedContext = _contextData.AddContext(newContext, userId, createKey);
                 return includeResult ? Ok(insertedContext) : new EmptyResult();
             }
             catch (SqlException ex) when (ex.Number is DataTruncation or VerboseDataTruncation)

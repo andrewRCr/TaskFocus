@@ -1,5 +1,7 @@
 ﻿using System.Collections.Generic;
+using System;
 using System.Linq;
+using Dapper;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
@@ -29,11 +31,13 @@ namespace TaskFocusAPI.Library.DataAccess
             return contexts;
         }
 
-        public ContextModel AddContext(ContextModel newContext, string userId)
+        public ContextModel AddContext(ContextModel newContext, string userId, Guid? createKey = null)
         {
             newContext.UserId = userId;
 
-            var insertedRow = _sqlDataAccess.SaveDataAndLoadInsertedRow("dbo.spContext_Insert", newContext, "TaskFocusData");
+            var parameters = new DynamicParameters(newContext);
+            parameters.Add("CreateKey", createKey);
+            var insertedRow = _sqlDataAccess.LoadData<ContextModel, DynamicParameters>("dbo.spContext_Insert", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
 

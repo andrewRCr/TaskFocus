@@ -213,12 +213,14 @@ public sealed class CreateDuringSyncTests : IDisposable
     public async Task RenameDuringCreatePostIsSavedOnSignOut(string resource)
     {
         await CreateWithRenameDuringPostAsync(resource);
-        Assert.Equal("Before", Assert.Single(_api.ServerNames(resource)));
+        Assert.Equal(resource == "project" ? "After" : "Before", Assert.Single(_api.ServerNames(resource)));
         Assert.Equal("After", Name(Assert.Single(Page(resource))));
 
+        if (resource == "project") Rename(Assert.Single(Page(resource)), "Final name");
+        var expectedName = resource == "project" ? "Final name" : "After";
         Assert.True(await _sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
-        Assert.Equal("After", Assert.Single(_api.ServerNames(resource)));
-        Assert.Equal("After", Name(Assert.Single(Saved(resource))));
+        Assert.Equal(expectedName, Assert.Single(_api.ServerNames(resource)));
+        Assert.Equal(expectedName, Name(Assert.Single(Saved(resource))));
         Assert.Empty(Queued(resource));
     }
 
@@ -229,7 +231,7 @@ public sealed class CreateDuringSyncTests : IDisposable
     {
         await CreateWithRenameDuringPostAsync(resource);
 
-        Assert.Equal("Before", Assert.Single(_api.ServerNames(resource)));
+        Assert.Equal(resource == "project" ? "After" : "Before", Assert.Single(_api.ServerNames(resource)));
         Rename(Assert.Single(Page(resource)), "Final name");
         Assert.True(await _sync.TrySync());
 
@@ -238,7 +240,7 @@ public sealed class CreateDuringSyncTests : IDisposable
     }
 
     [Fact]
-    public async Task TaskShowsStoredAssignmentAndCanBeAssignedAfterProjectCreate()
+    public async Task TaskStoresAssignmentWhenItAndItsProjectAreCreatedTogether()
     {
         await LoadAsync();
         Task<bool>? requestedSync = null;
@@ -252,17 +254,10 @@ public sealed class CreateDuringSyncTests : IDisposable
         Assert.NotNull(requestedSync);
         Assert.True(await requestedSync.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
-        Assert.Null(Assert.Single(_api.Tasks.Values).ProjectId);
-        var task = Assert.Single(_data.GetDataStateTasks()!);
-        Assert.Null(task.ProjectId);
-        Assert.Null(task.ProjectName);
-        Assert.Null(Assert.Single(_state.GetTasks()!).ProjectName);
-
-        task.ProjectName = "New project";
-        _data.UpdateTaskData(task);
-        Assert.True(await _sync.TrySync());
-
-        Assert.Equal(Assert.Single(_api.Projects.Values).Id, Assert.Single(_api.Tasks.Values).ProjectId);
+        var projectId = Assert.Single(_api.Projects.Values).Id;
+        Assert.Equal(projectId, Assert.Single(_api.Tasks.Values).ProjectId);
+        Assert.Equal(projectId, Assert.Single(_data.GetDataStateTasks()!).ProjectId);
+        Assert.Equal("New project", Assert.Single(_state.GetTasks()!).ProjectName);
     }
 
     [Fact]

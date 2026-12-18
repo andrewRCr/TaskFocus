@@ -186,7 +186,7 @@ public sealed class TaskEditSyncTests
         var writes = new List<object>();
         f.Api.RecordPut = writes.Add;
         f.Wire.ReplyBeforeSend = (request, _) => Task.FromResult<HttpStatusCode?>(
-            request.RequestUri!.AbsolutePath == $"/api/{parent}/put" ? HttpStatusCode.ServiceUnavailable : null);
+            request.RequestUri!.AbsolutePath == $"/api/{parent}/put" ? HttpStatusCode.BadRequest : null);
 
         f.Save(f.Collection(context), "Office");
         Assert.False(await f.FinalSave(() => Task.FromResult(false), null));
@@ -197,6 +197,66 @@ public sealed class TaskEditSyncTests
         Assert.Equal(2, writes.Count);
         Assert.True(Assert.IsType<TaskModel>(writes[0]).ServerLastUpdated > firstStamp);
         Assert.Equal("Office", f.StoredCollectionName(context));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FinalSaveRenewsTheChildStampAfterATransientRenameFailure(bool context)
+    {
+        using var f = new EditFixture();
+        var parent = context ? "context" : "project";
+        if (context) f.Account.Tasks[0].ContextId = 1;
+        else f.Account.Tasks[0].ProjectId = 1;
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var stamps = new List<DateTimeOffset>();
+        f.Api.RecordPut = body => { if (body is TaskModel task) stamps.Add(task.ServerLastUpdated); };
+        int attempts = 0;
+        f.Wire.ReplyBeforeSend = (request, _) => Task.FromResult<HttpStatusCode?>(
+            request.RequestUri!.AbsolutePath == $"/api/{parent}/put" && ++attempts == 1
+                ? HttpStatusCode.ServiceUnavailable : null);
+        using var rename = f.Save(f.Collection(context), "Office");
+
+        Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+
+        Assert.Equal(2, attempts);
+        Assert.Equal(2, stamps.Count);
+        Assert.True(stamps[0] < stamps[1]);
+        Assert.Equal("Office", f.StoredCollectionName(context));
+        Assert.False(f.Sync.SaveSnapshot.Pending);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EndingAFailedRecompletionAllowsOtherWritesToRetry(bool deletedRemotely)
+    {
+        using var f = new EditFixture();
+        f.Account.Tasks[0].Completed = true;
+        f.Account.Tasks[0].DateCompleted = DateTime.UtcNow.AddDays(-1);
+        await f.SignIn();
+        f.DispatchSyncManually();
+        Edit(f, f.Task(), row => row.Completed = false);
+        Edit(f, f.Task(), row => row.Completed = true);
+        int puts = 0;
+        f.Wire.ReplyBeforeSend = (request, _) => Task.FromResult<HttpStatusCode?>(
+            request.Method == HttpMethod.Put && ++puts == 2 ? HttpStatusCode.ServiceUnavailable : null);
+        Assert.False(await f.FinalSave(() => Task.FromResult(false), null));
+        Assert.NotNull(f.State.GetSession().FailedCompletion);
+
+        if (deletedRemotely) f.Account.Tasks.RemoveAll(row => row.Id == 1);
+        else f.Data.DeleteTask(f.Task());
+        Assert.True(await f.Sync.TrySync());
+        Assert.False(f.Sync.SaveSnapshot.Pending);
+
+        f.Data.AddTask(new() { TaskName = "New task" });
+        int posts = 0;
+        f.Wire.ReplyBeforeSend = (request, _) => Task.FromResult<HttpStatusCode?>(
+            request.Method == HttpMethod.Post && ++posts == 1 ? HttpStatusCode.ServiceUnavailable : null);
+        Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+        Assert.Equal(2, posts);
+        Assert.Single(f.Account.Tasks, row => row.TaskName == "New task");
     }
 
     [Theory]

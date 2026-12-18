@@ -61,8 +61,13 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
 
             Assert.False(first);
             Assert.False(storedDuringHold);
-            Assert.Equal(!loseReply, await saving);
-            if (loseReply) Assert.True(await sync.TrySync());
+            Assert.True(await saving);
+            if (loseReply)
+            {
+                Assert.False(data.CanEdit);
+                data.ResetDataStateOnLogout();
+                Assert.True(await sync.TrySync());
+            }
             Assert.Equal(loseReply ? [false, false, true] : new[] { false, true }, wire.Sent);
             var saved = Assert.Single(await endpoint.GetAllTasksForUser());
             Assert.True(saved.Completed);
@@ -265,12 +270,13 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == "/api/task/post" && ++Posts == 2)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden));
             return Forward();
 
             async Task<HttpResponseMessage> Forward()
             {
                 using var copy = new HttpRequestMessage(request.Method, request.RequestUri) { Content = request.Content };
+                foreach (var header in request.Headers) copy.Headers.TryAddWithoutValidation(header.Key, header.Value);
                 return await target.SendAsync(copy, token);
             }
         }

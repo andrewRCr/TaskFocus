@@ -16,6 +16,7 @@ public sealed class ClientWriteRevisionTests
     internal sealed class Transport : DelegatingHandler, IAPIHelper
     {
         internal SessionApi Api { get; } = new();
+        internal Action<HttpRequestMessage, HttpResponseMessage>? AfterReply;
         internal string? LoseNextPut { get; set; }
         internal string? PostReplyBody { get; set; }
         internal Func<HttpRequestMessage, CancellationToken, Task<HttpStatusCode?>>? ReplyBeforeSend { get; set; }
@@ -32,6 +33,7 @@ public sealed class ClientWriteRevisionTests
             if (path == "/api/user/put/settings") request.RequestUri = new(APIClient.BaseAddress!, "/api/user/settings");
             if (ReplyBeforeSend != null && await ReplyBeforeSend(request, token) is { } status) return new(status);
             var response = await base.SendAsync(request, token);
+            AfterReply?.Invoke(request, response);
             if (request.Method == HttpMethod.Post && response.IsSuccessStatusCode && PostReplyBody is { } body)
             {
                 response.Content.Dispose();

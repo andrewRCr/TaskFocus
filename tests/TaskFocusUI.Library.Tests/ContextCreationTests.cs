@@ -157,19 +157,16 @@ namespace TaskFocusUI.Library.Tests
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
 
-            var sync = await SyncWithPendingContextPost(() => _data.DeleteContext(Assert.Single(_data.GetDataStateContexts()!)));
-            var pendingDelete = Assert.Single(_state.GetChangedContextData());
-            Assert.Equal(Assert.Single(_api.Contexts).Id, pendingDelete.Id);
-            Assert.Null(pendingDelete.TempLocalId);
-            Assert.NotNull(pendingDelete.Deleted);
-            Assert.Empty(_state.GetContexts()!);
-            Assert.Empty(_data.GetDataStateContexts()!);
-            AssertSingleContextInsert();
+            await SyncWithPendingContextPost(() =>
+            {
+                Assert.Single(_api.Contexts);
+                _data.DeleteContext(Assert.Single(_data.GetDataStateContexts()!));
+            });
 
-            Assert.True(await sync.TrySync());
             Assert.Empty(_api.Contexts);
+            Assert.Empty(_state.GetChangedContextData());
             AssertLocalContextsMatchServer();
-            AssertContextSyncCounts(0, 0, 1);
+            AssertContextSyncCounts(1, 0, 1);
         }
 
         [Fact]
@@ -205,75 +202,55 @@ namespace TaskFocusUI.Library.Tests
         }
 
         [Fact]
-        public async Task RenameDuringContextPostIsSentOnNextSync()
+        public async Task RenameDuringContextPostIsSentAfterCreate()
         {
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
 
-            var sync = await SyncWithPendingContextPost(() => RenameContext("Errands", "Home"));
-            var server = Assert.Single(_api.Contexts);
-            var queued = Assert.Single(_state.GetChangedContextData());
-            Assert.Equal("Home", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
-            Assert.Equal(server.Id, queued.Id);
-            Assert.Equal(server.ServerLastUpdated, queued.ServerLastUpdated);
-            Assert.Null(queued.TempLocalId);
-            Assert.Equal("Home", Assert.Single(_state.GetContexts()!).ContextName);
-            Assert.Equal("Home", Assert.Single(_data.GetDataStateContexts()!).ContextName);
-            Assert.Equal("Errands", server.ContextName);
-            Assert.Equal(0, _api.ContextUpdates);
-            AssertSingleContextInsert();
+            await SyncWithPendingContextPost(() =>
+            {
+                RenameContext("Errands", "Home");
+                Assert.Equal("Errands", Assert.Single(_api.Contexts).ContextName);
+            });
 
-            Assert.True(await sync.TrySync());
+            Assert.Empty(_state.GetChangedContextData());
             Assert.Equal("Home", Assert.Single(_api.Contexts).ContextName);
             Assert.Equal(1, _api.ContextUpdates);
             AssertLocalContextsMatchServer();
-            AssertContextSyncCounts(0, 1, 0);
+            AssertContextSyncCounts(1, 1, 0);
         }
 
         [Fact]
-        public async Task RenameOfAcknowledgedContextDuringAnotherPostStaysQueued()
+        public async Task RenameOfAcknowledgedContextDuringAnotherPostIsSaved()
         {
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
             _data.AddContext(new ContextModel { ContextName = "Office" });
 
-            var sync = await SyncWithPendingContextPost(() => RenameContext("Errands", "Home"), "Office");
-            var queued = Assert.Single(_state.GetChangedContextData());
-            Assert.Equal(_api.Contexts[0].Id, queued.Id);
-            Assert.Equal("Home", PendingContextField(queued, nameof(ContextDisplayModel.ContextName)));
-            Assert.Equal("Errands", _api.Contexts[0].ContextName);
-            AssertContextSyncCounts(2, 0, 0);
+            await SyncWithPendingContextPost(() => RenameContext("Errands", "Home"), "Office");
 
-            Assert.True(await sync.TrySync());
-            Assert.Equal("Home", _api.Contexts[0].ContextName);
+            Assert.Equal(new[] { "Home", "Office" }, _api.Contexts.Select(row => row.ContextName));
+            Assert.Empty(_state.GetChangedContextData());
             AssertLocalContextsMatchServer();
-            AssertContextSyncCounts(0, 1, 0);
+            AssertContextSyncCounts(2, 1, 0);
         }
 
         [Fact]
-        public async Task DeleteOfAcknowledgedContextDuringAnotherPostStaysQueued()
+        public async Task DeleteOfAcknowledgedContextDuringAnotherPostSavesNeighbourOrder()
         {
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
             _data.AddContext(new ContextModel { ContextName = "Office" });
 
-            var sync = await SyncWithPendingContextPost(
+            await SyncWithPendingContextPost(
                 () => _data.DeleteContext(_data.GetDataStateContexts()!.Single(x => x.ContextName == "Errands")), "Office");
-            var deleted = _api.Contexts.Single(context => context.ContextName == "Errands");
-            var neighbour = _api.Contexts.Single(context => context.ContextName == "Office");
-            var queue = _state.GetChangedContextData();
-            Assert.Equal(new[] { (deleted.Id, true), (neighbour.Id, false) },
-                queue.OrderBy(row => row.Id).Select(row => (row.Id, row.Deleted.HasValue)));
-            Assert.Equal(0, PendingContextField(queue.Single(row => row.Id == neighbour.Id), nameof(ContextDisplayModel.OrderIndex)));
-            Assert.Equal("Office", Assert.Single(_state.GetContexts()!).ContextName);
-            Assert.Equal("Office", Assert.Single(_data.GetDataStateContexts()!).ContextName);
-            AssertContextSyncCounts(2, 0, 0);
 
-            Assert.True(await sync.TrySync());
-            Assert.Equal("Office", Assert.Single(_api.Contexts).ContextName);
+            var neighbour = Assert.Single(_api.Contexts);
+            Assert.Equal("Office", neighbour.ContextName);
+            Assert.Equal(0, neighbour.OrderIndex);
+            Assert.Empty(_state.GetChangedContextData());
             AssertLocalContextsMatchServer();
-            AssertContextSyncCounts(0, 1, 1);
-            Assert.Equal(0, Assert.Single(_api.Contexts).OrderIndex);
+            AssertContextSyncCounts(2, 1, 1);
         }
 
         [Fact]
@@ -329,29 +306,22 @@ namespace TaskFocusUI.Library.Tests
                     ServerLastUpdated = server.ServerLastUpdated.AddSeconds(1)
                 };
             }
-            DataSyncService sync;
             if (existingContext)
             {
                 ReorderAndRenameRemotely();
-                sync = CreateSyncService();
+                Assert.True(await CreateSyncService().TrySync());
             }
             else
             {
                 _data.AddContext(new ContextModel { ContextName = "Errands" });
-                sync = await SyncWithPendingContextPost(ReorderAndRenameRemotely);
-                var queued = Assert.Single(_state.GetChangedContextData());
-                Assert.Equal(5, PendingContextField(queued, nameof(ContextDisplayModel.OrderIndex)));
-                Assert.Equal(0, _api.ContextUpdates);
-                Assert.Equal("Other device", Assert.Single(_api.Contexts).ContextName);
-                AssertContextSyncCounts(1, 1, 0);
+                await SyncWithPendingContextPost(ReorderAndRenameRemotely);
             }
 
-            Assert.True(await sync.TrySync());
             Assert.Equal("Other device", Assert.Single(_api.Contexts).ContextName);
             Assert.Equal(5, Assert.Single(_api.Contexts).OrderIndex);
             Assert.Equal(1, _api.ContextUpdates);
             AssertLocalContextsMatchServer();
-            AssertContextSyncCounts(0, 1, 0);
+            AssertContextSyncCounts(existingContext ? 0 : 1, 1, 0);
         }
 
         [Fact]
@@ -530,9 +500,9 @@ namespace TaskFocusUI.Library.Tests
         }
 
         [Theory]
-        [InlineData(false, 1)]
-        [InlineData(true, 2)]
-        public async Task RetryingCreateAtSignOutLoadsAllServerContextsOnSignIn(bool committedBeforeFailure, int expectedRows)
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task RetryingCreateAtSignOutLoadsOneContextOnSignIn(bool committedBeforeFailure)
         {
             await LoadAsync();
             _data.AddContext(new ContextModel { ContextName = "Errands" });
@@ -543,13 +513,16 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(await sync.TrySync());
             Assert.Single(_state.GetChangedContextData());
             Assert.Equal(committedBeforeFailure ? 1 : 0, _api.Contexts.Count);
+            var originalId = _api.Contexts.SingleOrDefault()?.Id;
 
             Assert.True(await sync.SaveBeforeLeavingAsync(() => Task.FromResult(false)));
             AssertSingleContextInsert();
+            var saved = Assert.Single(_api.Contexts);
+            if (committedBeforeFailure) Assert.Equal(originalId, saved.Id);
             _data.ResetDataStateOnLogout();
             Assert.True(await sync.TrySync()); // signing in reloads the server lists
 
-            Assert.Equal(expectedRows, _api.Contexts.Count);
+            Assert.Equal(saved.Id, Assert.Single(_api.Contexts).Id);
             AssertLocalContextsMatchServer();
         }
 
@@ -637,6 +610,7 @@ namespace TaskFocusUI.Library.Tests
         private sealed class ContextApi : HttpMessageHandler, IAPIHelper
         {
             private const string UserId = "test-user";
+            private readonly Dictionary<Guid, int> _createKeys = [];
 
             public ContextApi() => APIClient = new HttpClient(this, disposeHandler: false) { BaseAddress = new Uri("https://taskfocus.test") };
 
@@ -661,6 +635,12 @@ namespace TaskFocusUI.Library.Tests
                 {
                     case ("POST", "/api/context/post"):
                     case ("POST", "/api/context/PostWithResult"):
+                        Guid? key = path == "/api/context/PostWithResult" &&
+                            request.Headers.TryGetValues("Idempotency-Key", out var keys) ? Guid.Parse(keys.Single()) : null;
+                        if (key is Guid prior && _createKeys.TryGetValue(prior, out var savedId) &&
+                            Contexts.Find(row => row.Id == savedId) is { } existing)
+                            return JsonResponse(existing);
+
                         bool fail = FailNextCreate;
                         FailNextCreate = false;
                         if (fail && !CommitBeforeFailure)
@@ -671,6 +651,7 @@ namespace TaskFocusUI.Library.Tests
                         inserted.Id = 100 + Contexts.Count;
                         inserted.ServerLastUpdated = inserted.ServerLastUpdated.AddTicks(1);
                         Contexts.Add(inserted);
+                        if (key.HasValue) _createKeys[key.Value] = inserted.Id.Value;
                         if (fail) throw new TaskCanceledException("The response timed out after the insert.");
                         if (ReleasePost != null && (HeldPostName == null || HeldPostName == inserted.ContextName) && PostStarted.TrySetResult())
                             await ReleasePost.Task.WaitAsync(cancellationToken);

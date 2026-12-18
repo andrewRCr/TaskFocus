@@ -28,8 +28,8 @@ namespace TaskFocusUI.Library.Data.State
         internal int Writing;
         internal bool SavePending;
         internal bool SaveWriting;
-        internal bool CreateReplyNeedsPull;
-        internal HashSet<ISyncableData> UnconfirmedCreates { get; } = new(ReferenceEqualityComparer.Instance);
+        internal Dictionary<ISyncableData, CreateAttempt> Creates { get; } = new(ReferenceEqualityComparer.Instance);
+        internal sealed record CreateAttempt(Guid Key, object? Body, ClientWrite Write, ISyncableData? Sent = null);
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
         internal TaskDisplayModel? FailedCompletion { get; set; }
@@ -251,6 +251,8 @@ namespace TaskFocusUI.Library.Data.State
 
         internal void EndRow(Type kind, object identity)
         {
+            if (kind == typeof(TaskDisplayModel) && FailedCompletion?.Id is int failedId && Equals(identity, failedId))
+                FailedCompletion = null;
             if (identity is int id) RenameStamps.Remove((kind, id));
             if (!_rows.Remove((kind, identity), out var row)) return;
             EndRow(row);
@@ -300,7 +302,7 @@ namespace TaskFocusUI.Library.Data.State
             {
                 if (state.GetSession() != session || session.Token.IsCancellationRequested) return;
                 bool writing = session.Writing > 0;
-                bool pending = writing || session.CreateReplyNeedsPull || session.UnconfirmedCreates.Count > 0 ||
+                bool pending = writing || session.Creates.Count > 0 ||
                     state.HasQueuedWrites(forSnapshot: true);
                 if ((pending, writing) == (session.SavePending, session.SaveWriting)) return;
                 (session.SavePending, session.SaveWriting) = (pending, writing);

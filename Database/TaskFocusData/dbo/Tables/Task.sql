@@ -17,8 +17,12 @@
     [CleanedUp] BIT NOT NULL DEFAULT 0, 
     [ClientLastUpdated] DATETIMEOFFSET NOT NULL DEFAULT getutcdate(), 
     [ServerLastUpdated] DATETIMEOFFSET NOT NULL DEFAULT getutcdate(), 
+    [CreateKey] UNIQUEIDENTIFIER NULL,
     CONSTRAINT [FK_Task_ToUser] FOREIGN KEY (UserId) REFERENCES [User](Id),
     CONSTRAINT [FK_Task_ToProject] FOREIGN KEY (ProjectId) REFERENCES Project(Id), 
     CONSTRAINT [FK_Task_ToContext] FOREIGN KEY (ContextId) REFERENCES Context(Id)
 
 )
+
+CREATE UNIQUE INDEX [UX_Task_UserId_CreateKey]
+    ON [dbo].[Task] ([UserId], [CreateKey]) WHERE [CreateKey] IS NOT NULL;

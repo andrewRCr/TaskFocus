@@ -212,7 +212,9 @@ namespace TaskFocusUI.Library.Data.Services
 
             var projected = ProjectTask(basis);
             if (TaskRanks.Contains(field) && edit.TaskGuard?.Invoke(projected) == false) return false;
-            if (Equals(projected[field], edit.Change.Value))
+            if (Equals(projected[field], edit.Change.Value) &&
+                !(field == nameof(projected.ProjectId) && projected is { ProjectId: null, ProjectName: not null }) &&
+                !(field == nameof(projected.ContextId) && projected is { ContextId: null, ContextName: not null }))
             {
                 session.Admit(edit, false);
                 edit.Row.AcceptedOrders[field] = Math.Max(edit.Order, edit.Row.AcceptedOrders.GetValueOrDefault(field));
@@ -276,6 +278,19 @@ namespace TaskFocusUI.Library.Data.Services
             ScalarChange.ClearChanges(task);
             working.ValueAssign(task);
             return true;
+        }
+
+        void IDataServiceInternal.ConfirmParentLink(ClientSession session, ICollectionDisplayModel parent)
+        {
+            bool project = parent is ProjectDisplayModel;
+            var field = project ? nameof(TaskModel.ProjectId) : nameof(TaskModel.ContextId);
+            var tasks = project ? ProjectTasks(null, parent.Name) : ContextTasks(null, parent.Name);
+            foreach (var task in tasks.OrderBy(task => project ? task.ProjectIndex : task.ContextIndex))
+            {
+                if (EditIdentity(task) is not { } identity) continue;
+                using var edit = session.Capture(typeof(TaskDisplayModel), identity, new ScalarChange(field, null, parent.Id));
+                AdmitTaskEdit(edit, task);
+            }
         }
 
         private static int? ParentId(EditedRow row, string field, int? confirmed) =>
@@ -494,7 +509,7 @@ namespace TaskFocusUI.Library.Data.Services
                     var changedTask = _dataState.GetChangedTaskData().Find(x => x.TempLocalId == workingTask.TempLocalId);
                     if (changedTask != null)
                     {
-                        if (ReferenceEquals(_dataState.GetSession().Creating, changedTask))
+                        if (ReferenceEquals(session.Creating, changedTask) || session.Creates.ContainsKey(changedTask))
                         {
                             changedTask.Deleted = DateTimeOffset.Now;
                             changedTask.ClientLastUpdated = changedTask.Deleted.Value;

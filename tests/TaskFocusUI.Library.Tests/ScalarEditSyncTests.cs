@@ -58,9 +58,10 @@ public sealed class ScalarEditSyncTests
             f.Data.UpdateTaskData(f.Task());
         }
         using var hold = posted ? f.Api.Hold("context", "PostWithResult") : f.Api.Hold("task", "GetTaskById");
-        f.Data.AddContext(new() { ContextName = "Draft" });
-        var running = f.State.GetSession().ActiveSync!;
+        if (posted) f.Data.AddContext(new() { ContextName = "Draft" });
+        var running = posted ? f.State.GetSession().ActiveSync! : f.Sync.TrySync();
         await hold.Arrived;
+        if (!posted) f.Data.AddContext(new() { ContextName = "Draft" });
         var draft = f.Data.GetDataStateContexts()!.Single(c => c.Id == null);
         var oldId = draft.TempLocalId;
         f.Save(draft, "Old edit");
@@ -403,7 +404,10 @@ public sealed class ScalarEditSyncTests
 
         var stored = f.Account.Tasks.Single(row => row.Id == 1);
         Assert.Equal("Keep this rename", stored.TaskName);
-        Assert.Null(project ? stored.ProjectId : stored.ContextId);
+        int? expectedId = pending ? (project
+            ? f.Account.Projects.Single(row => row.ProjectName == name).Id
+            : f.Account.Contexts.Single(row => row.ContextName == name).Id) : null;
+        Assert.Equal(expectedId, project ? stored.ProjectId : stored.ContextId);
         Assert.Equal(pending ? 0 : (int?)null, project ? stored.ProjectIndex : stored.ContextIndex);
         f.AssertPending();
     }

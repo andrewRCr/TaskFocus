@@ -444,6 +444,18 @@ internal sealed class SessionFixture : IDisposable
 internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
 {
     private int _nextId = 100;
+    internal bool UseSqlShape;
+    private readonly Dictionary<(string owner, string kind, Guid key), int> _keys = new();
+
+    private T ReadRow<T>(T row, Account account)
+    {
+        if (!UseSqlShape || row is not TaskModel task) return row;
+        var copy = System.Text.Json.JsonSerializer.Deserialize<TaskModel>(
+            System.Text.Json.JsonSerializer.Serialize(task))!;
+        copy.ProjectName = account.Projects.Find(p => p.Id == copy.ProjectId)?.ProjectName!;
+        copy.ContextName = account.Contexts.Find(c => c.Id == copy.ContextId)?.ContextName!;
+        return (T)(object)copy;
+    }
     private HeldReply? _hold;
 
     internal SessionApi() => APIClient = new HttpClient(this, disposeHandler: false)
@@ -503,19 +515,40 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
         List<T> rows, Func<T, int?> id, Action<T, int, DateTimeOffset> initialize,
         Func<T, DateTimeOffset> clientTime, HttpRequestMessage request, string[] path, CancellationToken cancellationToken)
     {
+        var owner = request.Headers.Authorization!.Parameter!;
+        var account = Accounts[owner];
         if (request.Method == HttpMethod.Get)
         {
-            if (path.Length == 4) return Json(rows);
+            if (path.Length == 4) return Json(rows.Select(row => ReadRow(row, account)).ToList());
             var found = rows.SingleOrDefault(r => id(r) == int.Parse(path[4]));
-            return found == null ? new(HttpStatusCode.NoContent) : Json(found);
+            return found == null ? new(HttpStatusCode.NoContent) : Json(ReadRow(found, account));
         }
         var sent = (await request.Content!.ReadFromJsonAsync<T>(cancellationToken))!;
+        if (request.Method == HttpMethod.Post &&
+            request.Headers.TryGetValues("Idempotency-Key", out var keys))
+        {
+            var key = (owner, path[2], Guid.Parse(keys.Single()));
+            if (_keys.TryGetValue(key, out int prior) && rows.Find(row => id(row) == prior) is { } hit)
+                return Json(hit);
+            if (!ValidParents(sent)) return new(HttpStatusCode.BadRequest);
+            initialize(sent, ++_nextId, clientTime(sent).AddTicks(1));
+            _keys[key] = _nextId;
+            rows.Add(sent);
+            return Json(sent);
+        }
         if (request.Method == HttpMethod.Post)
         {
+            if (!ValidParents(sent)) return new(HttpStatusCode.BadRequest);
             initialize(sent, ++_nextId, clientTime(sent).AddTicks(1));
             rows.Add(sent);
             return Json(sent);
         }
+
+        if (UseSqlShape && request.Method == HttpMethod.Delete &&
+            (path[2] == "project" && account.Tasks.Exists(task => task.ProjectId == id(sent)) ||
+             path[2] == "context" && account.Tasks.Exists(task => task.ContextId == id(sent))))
+            return new(HttpStatusCode.Conflict);
+        if (request.Method == HttpMethod.Put && !ValidParents(sent)) return new(HttpStatusCode.BadRequest);
 
         rows.RemoveAll(r => id(r) == id(sent));
         if (request.Method == HttpMethod.Put)
@@ -525,6 +558,14 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
             if (sent is TaskModel task) TaskPuts.Add(task.TaskName);
         }
         return new(HttpStatusCode.OK);
+
+        bool ValidParents(T value)
+        {
+            if (!UseSqlShape || value is not TaskModel task) return true;
+            task.ProjectName = task.ContextName = null!;
+            return (!task.ProjectId.HasValue || account.Projects.Exists(p => p.Id == task.ProjectId))
+                && (!task.ContextId.HasValue || account.Contexts.Exists(c => c.Id == task.ContextId));
+        }
     }
 
     private static async Task<HttpResponseMessage> HandleUser(

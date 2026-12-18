@@ -56,8 +56,59 @@ public sealed class RejectedTaskCreateTests
         Assert.Single(f.QueuedWrites(ESyncableDataType.Task));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FinalSaveRetriesTransientTaskCreatesBeforeOfferingTheLeaveChoice(bool badRequestFirst)
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        f.DispatchSyncManually();
+        f.Data.AddTask(new() { TaskName = badRequestFirst ? "Invalid" : "Valid" });
+        f.Data.AddTask(new() { TaskName = badRequestFirst ? "Valid" : "Invalid" });
+        var requests = new List<string>();
+        f.Wire.ReplyBeforeSend = async (request, token) =>
+        {
+            if (request.Method != HttpMethod.Post) return null;
+            var body = JsonSerializer.Deserialize<TaskModel>(await request.Content!.ReadAsStringAsync(token),
+                new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+            requests.Add(body.TaskName);
+            if (body.TaskName == "Invalid") return HttpStatusCode.BadRequest;
+            return requests.Count <= 2 ? HttpStatusCode.ServiceUnavailable : null;
+        };
+        int choices = 0;
+
+        Assert.False(await f.FinalSave(() =>
+        {
+            choices++;
+            Assert.Single(f.Account.Tasks, row => row.TaskName == "Valid");
+            return Task.FromResult(false);
+        }, Task.Delay(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)));
+
+        Assert.Equal(1, choices);
+        Assert.Equal(badRequestFirst ? new[] { "Invalid", "Valid", "Invalid", "Valid" } :
+            new[] { "Valid", "Invalid", "Valid", "Invalid" }, requests);
+        Assert.True(f.Sync.SaveSnapshot.Pending);
+    }
+
     [Fact]
-    public async Task AnUnsavedParentKeepsTheExistingDraftPostBehavior()
+    public async Task FinalSaveOffersTheLeaveChoiceWithoutRetryingWhenEveryCreateReturns400()
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        f.DispatchSyncManually();
+        f.Data.AddTask(new() { TaskName = "First" });
+        f.Data.AddTask(new() { TaskName = "Second" });
+        var wire = new Rejection(f) { RejectEveryPost = true };
+
+        Assert.False(await f.FinalSave(() => Task.FromResult(false), null));
+
+        Assert.Equal(2, wire.Posts.Count);
+        Assert.Equal(2, f.QueuedWrites(ESyncableDataType.Task).Count());
+    }
+
+    [Fact]
+    public async Task FinalSaveCreatesTheParentBeforePostingTheTask()
     {
         using var f = new EditFixture();
         await f.SignIn();
@@ -69,7 +120,7 @@ public sealed class RejectedTaskCreateTests
         Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
 
         var sent = Assert.Single(wire.Posts);
-        Assert.Null(sent.ProjectId);
+        Assert.Equal(f.Account.Projects.Single(row => row.ProjectName == "Pending project").Id, sent.ProjectId);
         Assert.Equal(0, sent.ProjectIndex);
         Assert.Equal(1, sent.ContextId);
         Assert.Null(sent.InboxIndex);
@@ -200,7 +251,7 @@ public sealed class RejectedTaskCreateTests
         AddDraft(f);
         var wire = new Rejection(f) { Override = (path, _) => Task.FromResult<HttpStatusCode?>(path == TaskPost ? status : null) };
 
-        Assert.False(await f.FinalSave(() => Task.FromResult(false), null));
+        Assert.False(await f.Sync.TrySync());
         Assert.Equal(new[] { TaskPost }, wire.Requests);
         Assert.Null(f.Sync.FinalCollectionLoss);
         Assert.Single(f.QueuedWrites(ESyncableDataType.Task));
@@ -266,7 +317,7 @@ public sealed class RejectedTaskCreateTests
 
                 signal.SetResult(null);
                 await respond.Task;
-                return HttpStatusCode.ServiceUnavailable;
+                return outcome == "periodic" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.Forbidden;
             }
         };
 

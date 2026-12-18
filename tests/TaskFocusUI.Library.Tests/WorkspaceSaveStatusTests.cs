@@ -157,7 +157,7 @@ public sealed class WorkspaceSaveStatusTests
     [InlineData("task", "", true)]
     [InlineData("project", "{}", false)]
     [InlineData("context", "{\"id\":-1}", false)]
-    public async Task CreateWithoutUsableIdStaysProtectedUntilThePullCompletes(string kind, string body, bool cancel)
+    public async Task CreateWithoutUsableIdStaysPendingUntilConfirmed(string kind, string body, bool cancel)
     {
         using var f = new EditFixture(new ManualClock());
         await f.SignIn();
@@ -171,25 +171,24 @@ public sealed class WorkspaceSaveStatusTests
         Assert.True(Snapshot(f).Writing);
         if (cancel) DeleteDraft(f, draft);
 
-        using var pull = f.Api.Hold("task", "GetAllTasksForUser");
         post.Release();
-        await pull.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(await sync);
         Assert.True(Pending(f));
         Assert.False(Snapshot(f).Writing);
         Assert.Single(f.Api.Writes);
 
-        pull.Release();
-        Assert.True(await sync);
+        f.Wire.PostReplyBody = null;
+        Assert.True(await f.Sync.TrySync());
         Assert.False(Pending(f));
         Assert.Equal(ESyncStatus.Synchronized, f.Data.GetCurrentSyncStatus());
-        Assert.Single(f.Api.Writes);
+        Assert.Equal(cancel ? 3 : 2, f.Api.Writes.Count);
     }
 
     [Theory]
     [InlineData("task")]
     [InlineData("project")]
     [InlineData("context")]
-    public async Task UnreadableCreateReplyKeepsProtectionUntilTheNextCompletedPull(string kind)
+    public async Task UnreadableCreateReplyLeavesTheDraftPendingForTheNextSync(string kind)
     {
         using var f = new EditFixture(new ManualClock());
         await f.SignIn();
@@ -197,39 +196,56 @@ public sealed class WorkspaceSaveStatusTests
         AddDraft(f, kind);
         f.Wire.PostReplyBody = "{\"id\":\"invalid\"}";
 
-        int choices = 0;
-        Assert.False(await f.FinalSave(() =>
-        {
-            choices++;
-            return Task.FromResult(false);
-        }, null));
-        Assert.Equal(1, choices);
+        Assert.False(await f.Sync.TrySync());
         Assert.Single(f.Api.Writes);
         Assert.Equal(ESyncStatus.SyncFailed, f.Data.GetCurrentSyncStatus());
         Assert.True(Pending(f));
         Assert.False(Snapshot(f).Writing);
 
         f.Wire.PostReplyBody = null;
-        using var pull = f.Api.Hold("task", "GetAllTasksForUser");
-        var sync = f.Sync.TrySync();
-        await pull.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.True(await f.Sync.TrySync());
         Assert.Equal(2, f.Api.Writes.Count);
-        Assert.True(Pending(f));
-        Assert.False(Snapshot(f).Writing);
-
-        pull.Release();
-        Assert.True(await sync);
         Assert.False(Pending(f));
         Assert.Equal(ESyncStatus.Synchronized, f.Data.GetCurrentSyncStatus());
     }
 
     [Theory]
-    [InlineData("task", HttpStatusCode.Unauthorized, false)]
-    [InlineData("project", HttpStatusCode.Unauthorized, false)]
-    [InlineData("context", HttpStatusCode.Forbidden, false)]
+    [InlineData("task")]
+    [InlineData("project")]
+    [InlineData("context")]
+    public async Task FinalSaveRetriesAnUnreadableCreateSuccessWithoutDuplicatingTheRow(string kind)
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        f.DispatchSyncManually();
+        AddDraft(f, kind);
+        int posts = 0;
+        f.Wire.AfterReply = (request, response) =>
+        {
+            if (request.Method != HttpMethod.Post || ++posts != 1) return;
+            response.Content.Dispose();
+            response.Content = new StringContent("{\"id\":\"invalid\"}", System.Text.Encoding.UTF8, "application/json");
+        };
+
+        Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+
+        Assert.Equal(2, posts);
+        Assert.Equal(1, kind switch
+        {
+            "task" => f.Account.Tasks.Count(row => row.Id > 100),
+            "project" => f.Account.Projects.Count(row => row.Id > 100),
+            _ => f.Account.Contexts.Count(row => row.Id > 100)
+        });
+        Assert.False(Pending(f));
+    }
+
+    [Theory]
+    [InlineData("task", HttpStatusCode.Unauthorized, true)]
+    [InlineData("project", HttpStatusCode.Unauthorized, true)]
+    [InlineData("context", HttpStatusCode.Forbidden, true)]
     [InlineData("task", HttpStatusCode.BadRequest, false)]
     [InlineData("task", null, true)]
-    public async Task OnlyAmbiguousCreateFailuresStayPendingAfterDraftDeletion(
+    public async Task DraftDeletionStaysPendingUntilTheCreateOutcomeIsKnown(
         string kind, HttpStatusCode? rejection, bool pendingAfterDeletion)
     {
         using var f = new EditFixture(new ManualClock());

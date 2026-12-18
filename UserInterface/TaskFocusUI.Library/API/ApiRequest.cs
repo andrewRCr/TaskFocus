@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 
@@ -18,6 +19,13 @@ namespace TaskFocusUI.Library.API
 
         public static Task<HttpResponseMessage> SendAsync(Task<HttpResponseMessage> request) =>
             SendAsync(request, accountRequest: false);
+
+        internal static async Task<HttpResponseMessage> PostCreateAsync<T>(HttpClient client, string path, T body, Guid? key)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };
+            if (key.HasValue) request.Headers.Add("Idempotency-Key", key.Value.ToString());
+            return await SendAsync(client.SendAsync(request));
+        }
 
         internal static Task<HttpResponseMessage> SendAccountAsync(Task<HttpResponseMessage> request) =>
             SendAsync(request, accountRequest: true);

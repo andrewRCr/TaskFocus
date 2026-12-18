@@ -59,8 +59,9 @@ namespace TaskFocusAPI.Controllers
         {
             if (newTask.TaskName == null) { return BadRequest(); }
 
+            if (!CreateKeyHeader.TryRead(Request, out var createKey)) return BadRequest();
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var insertedTask = _taskData.AddTask(newTask, userId);
+            var insertedTask = _taskData.AddTask(newTask, userId, createKey);
             return insertedTask == null ? BadRequest() : insertedTask;
         }
 

@@ -41,11 +41,11 @@ namespace TaskFocusUI.Library.API
             }
         }
 
-        public async Task<ContextModel> AddContext(ContextModel newContext, string userId)
+        public async Task<ContextModel> AddContext(ContextModel newContext, string userId, Guid? createKey = null)
         {
             newContext.UserId = userId;
 
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/context/PostWithResult", newContext)))
+            using (HttpResponseMessage response = await ApiRequest.PostCreateAsync(_apiHelper.APIClient, "/api/context/PostWithResult", newContext, createKey))
             {
                 _logger?.LogInformation("API: AddContext request processed successfully.");
                 var result = await response.Content.ReadAsAsync<ContextModel>();

@@ -128,7 +128,7 @@ namespace TaskFocusUI.Library.Data.Services
                     var changedProject = _dataState.GetChangedProjectData().Find(x => x.TempLocalId == workingProject.TempLocalId);
                     if (changedProject != null)
                     {
-                        if (ReferenceEquals(_dataState.GetSession().Creating, changedProject))
+                        if (session.Creates.ContainsKey(changedProject))
                         {
                             changedProject.Deleted = DateTimeOffset.Now;
                             changedProject.ClientLastUpdated = changedProject.Deleted.Value;
