@@ -14,6 +14,7 @@
     CONSTRAINT [FK_Project_ToUser] FOREIGN KEY (UserId) REFERENCES [User](Id), 
     CONSTRAINT [FK_Project_ToContext] FOREIGN KEY (ContextId) REFERENCES Context(Id)
 )
+GO
 
 CREATE UNIQUE INDEX [UX_Project_UserId_CreateKey]
     ON [dbo].[Project] ([UserId], [CreateKey]) WHERE [CreateKey] IS NOT NULL;

@@ -23,6 +23,7 @@
     CONSTRAINT [FK_Task_ToContext] FOREIGN KEY (ContextId) REFERENCES Context(Id)
 
 )
+GO
 
 CREATE UNIQUE INDEX [UX_Task_UserId_CreateKey]
     ON [dbo].[Task] ([UserId], [CreateKey]) WHERE [CreateKey] IS NOT NULL;

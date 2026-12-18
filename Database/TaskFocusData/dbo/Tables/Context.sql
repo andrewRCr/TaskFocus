@@ -9,6 +9,7 @@
     [CreateKey] UNIQUEIDENTIFIER NULL,
     CONSTRAINT [FK_Context_ToUser] FOREIGN KEY (UserId) REFERENCES [User](Id)
 )
+GO
 
 CREATE UNIQUE INDEX [UX_Context_UserId_CreateKey]
     ON [dbo].[Context] ([UserId], [CreateKey]) WHERE [CreateKey] IS NOT NULL;
