@@ -17,7 +17,7 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
     protected override void OnInitialized()
     {
         ToStringFunc = row => row?.Name ?? string.Empty;
-        SearchFunc = text => Task.FromResult(Choices.Where(row =>
+        SearchFunc = (text, _) => Task.FromResult(Choices.Where(row =>
             row.Name.Contains(text?.Trim() ?? string.Empty, StringComparison.InvariantCultureIgnoreCase)));
         CoerceText = false;
         ListItemClass = "pa-0";
@@ -32,33 +32,37 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
 
     private async Task CommitText()
     {
-        IsOpen = false;
-        if (Error || Text == Value?.Name) return;
+        await CloseMenuAsync();
+        if (ErrorState.Value || ReadText == ReadValue?.Name) return;
         var version = SaveKey == null ? 0 : SaveGuard.Capture(SaveKey);
-        if (CollectionNames.ResolvePickerText(Choices, Text, IsProject) is { } row)
+        if (CollectionNames.ResolvePickerText(Choices, ReadText, IsProject) is { } row)
         {
-            var unchanged = Equals(row, Value);
-            await SetValueAsync(row);
+            var unchanged = Equals(row, ReadValue);
+            await SetValueAndUpdateTextAsync(row);
+            if (unchanged) await SetTextAndUpdateValueAsync(row.Name, updateValue: false);
             if (unchanged && SaveKey != null) SaveGuard.Finish(SaveKey, version, row.Name);
         }
         else
         {
-            await SetTextAsync(Value?.Name ?? string.Empty, updateValue: false);
-            if (SaveKey != null) SaveGuard.Finish(SaveKey, version, Value?.Name ?? "");
+            await SetTextAndUpdateValueAsync(ReadValue?.Name ?? string.Empty, updateValue: false);
+            if (SaveKey != null) SaveGuard.Finish(SaveKey, version, ReadValue?.Name ?? "");
         }
     }
 
-    protected override async Task SetTextAsync(string text, bool updateValue = true)
+    protected override async Task SetTextAndUpdateValueAsync(string? text, bool updateValue = true)
     {
-        ErrorText = CollectionNames.LengthError(text, IsProject);
-        Error = ErrorText != null;
+        var error = CollectionNames.LengthError(text, IsProject);
+        await ErrorTextState.SetValueAsync(error);
+        await ErrorState.SetValueAsync(error != null);
         SelectValueOnTab = false;
-        if (Error) IsOpen = false;
-        await base.SetTextAsync(text, updateValue);
-        if (!updateValue && SaveKey != null) SaveGuard.ReconcileBaselineText(SaveKey, text);
+
+        // keep rejected text visible without searching on it
+        await base.SetTextAndUpdateValueAsync(text, updateValue && error == null);
+        if (error != null) await CloseMenuAsync();
+        if (!updateValue && SaveKey != null) SaveGuard.ReconcileBaselineText(SaveKey, text ?? string.Empty);
     }
 
     // a parent render can reapply the selected value while the input holds rejected text
     protected override Task UpdateTextPropertyAsync(bool updateValue) =>
-        Error ? Task.CompletedTask : base.UpdateTextPropertyAsync(updateValue);
+        ErrorState.Value ? Task.CompletedTask : base.UpdateTextPropertyAsync(updateValue);
 }

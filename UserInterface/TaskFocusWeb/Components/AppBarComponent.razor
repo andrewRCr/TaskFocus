@@ -52,7 +52,7 @@ Elevation="0" >
 
 </MudAppBar>
 
-<MudDialog @bind-IsVisible=_newTaskInputsVisible 
+<MudDialog @bind-Visible=_newTaskInputsVisible
 Options="dialogOptions"
 Style="background-color: #27272f" >
 
@@ -88,7 +88,7 @@ Style="background-color: #27272f" >
                                 Margin="Margin.Dense"
                                 Required="true"
                                 RequiredError=" "
-                                AutoGrow 
+                                Sizing="InputSizing.Auto"
                                 AutoFocus="false" />
                             </MudItem>
 
@@ -105,11 +105,12 @@ Style="background-color: #27272f" >
                                 Dense="true"
                                 Placeholder="Project"
                                 Disabled="@(_projects.Length == 0)"
-                                AnchorOrigin="Origin.BottomCenter"
+                                AnchorOrigin="Origin.BottomLeft"
+                                TransformOrigin="Origin.TopLeft"
                                 Clearable="true"
                                 OnClearButtonClick="@(() => SetDraftAssignment(true, null))"
                                 Strict="false"
-                                SelectOnClick="true">
+                                SelectOnActivation="true">
                                     <ItemTemplate Context="row">
                                         <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                                     </ItemTemplate>
@@ -129,11 +130,12 @@ Style="background-color: #27272f" >
                                 Dense="true"
                                 Placeholder="Context"
                                 Disabled="@(_contexts.Length == 0)"
-                                AnchorOrigin="Origin.BottomCenter"
+                                AnchorOrigin="Origin.BottomLeft"
+                                TransformOrigin="Origin.TopLeft"
                                 Clearable="true"
                                 OnClearButtonClick="@(() => SetDraftAssignment(false, null))"
                                 Strict="false"
-                                SelectOnClick="true">
+                                SelectOnActivation="true">
                                     <ItemTemplate Context="row">
                                         <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
                                     </ItemTemplate>
@@ -143,23 +145,24 @@ Style="background-color: #27272f" >
                             <!-- due date input -->
                             <MudItem xs="8" sm="5" md="2" lg="2" xl="2">
 
-                                <div data-save-editor="@(_draftEditor + "-date")">
-                                <MudDatePicker @ref="_datePicker"
+                                <div data-save-editor="@(_draftEditor + "-date")" data-confirm-date-on-space="true">
+                                <TaskDueDatePicker @ref="_datePicker"
                                 Date="_newTask.DueDate" DateChanged="SetDraftDate"
                                 TextChanged="@(text => SaveGuard.ReconcileBaselineText(_draftEditor + "-date", text))"
                                 OnClick="()=> _datePicker.SelectAsync()"
                                 Placeholder="Due"
+                                AdornmentAriaLabel="Open Date Picker"
                                 Margin="Margin.Dense"
-                                DisableToolbar="true"
+                                ShowToolbar="false"
                                 Editable="true"
                                 AutoClose="false">
 
                                     <PickerActions>
-                                        <MudButton Class="mr-auto align-self-start" OnClick="@(() => _datePicker.Clear())">Clear</MudButton>
-                                        <MudButton OnClick="@(() => _datePicker.Close(false))">Cancel</MudButton>
-                                        <MudButton Color="Color.Primary" OnClick="@(() => _datePicker.Close())">Ok</MudButton>
+                                        <MudButton Class="mr-auto align-self-start" OnClick="@(() => _datePicker.ClearAsync())">Clear</MudButton>
+                                        <MudButton OnClick="@(() => _datePicker.CloseAsync(false))">Cancel</MudButton>
+                                        <MudButton Color="Color.Primary" OnClick="_datePicker.Confirm">Ok</MudButton>
                                     </PickerActions>
-                                </MudDatePicker>
+                                </TaskDueDatePicker>
                                 </div>
                             </MudItem>
                         }
@@ -201,7 +204,7 @@ Style="background-color: #27272f" >
 
     private CollectionAutocomplete _projectSelectInput = default!;
     private CollectionAutocomplete _contextSelectInput = default!;
-    private MudDatePicker _datePicker = default!;
+    private TaskDueDatePicker _datePicker = default!;
 
     private DialogOptions dialogOptions = new() {
             FullWidth = true,
@@ -277,8 +280,8 @@ Style="background-color: #27272f" >
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
-        if (_projectSelectInput.Error || _contextSelectInput.Error) return;
-        await _newTaskForm.Validate();
+        if (_projectSelectInput.GetState(x => x.Error) || _contextSelectInput.GetState(x => x.Error)) return;
+        await _newTaskForm.ValidateAsync();
         if (_newTaskForm.IsValid)
         {
             _newTaskInputsVisible = false;

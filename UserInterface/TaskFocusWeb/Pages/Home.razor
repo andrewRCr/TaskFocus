@@ -12,15 +12,7 @@
     </div>
 }
 
-<MudLoading @bind-Loading="_loading">
-
-    <LoaderContent>
-        <div class="mx-auto text-center mt-3">
-            <MudProgressLinear Class="mb-3" Color="Color.Primary" Indeterminate="true" />
-            <MudText Typo="Typo.button" Class="mt-3">Processing</MudText>
-        </div>
-    </LoaderContent>
-
+<ProcessingOverlay Visible="_loading">
     <ChildContent>
 
         @if (!_isAuthenticated)
@@ -85,7 +77,7 @@
         }
 
     </ChildContent>
-</MudLoading>
+</ProcessingOverlay>
 
 @code {
     private bool _loading = false;
@@ -148,7 +140,7 @@
         _loading = true;
         try
         {
-            await _forgotPasswordForm.Validate();
+            await _forgotPasswordForm.ValidateAsync();
             if (!_forgotPasswordForm.IsValid)
             {
                 return;

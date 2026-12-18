@@ -8,7 +8,7 @@
 {
     if (_completedTasks!.Count() > 0)
     {
-        <MudTreeView T="TaskContainerComponent" Width="100%">
+        <MudTreeView ReadOnly T="TaskContainerComponent" Width="100%">
 
             <MudTreeViewItem T="TaskContainerComponent"
             Expanded="true"
@@ -27,7 +27,7 @@
     }
     else
     {
-        <MudTreeView T="MudContainer" Width="75%">
+        <MudTreeView ReadOnly T="MudContainer" Width="75%">
 
             <MudTreeViewItem T="MudContainer"
             Expanded="true"

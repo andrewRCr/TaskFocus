@@ -5,9 +5,7 @@
 
 <MudStack Row="true" 
           Class="@_stackClass"
-          Spacing="0" 
-          @onmouseover="()=> ShowHideItemEditMenuButton(true)" 
-          @onfocusout="CloseItemEditMenu">
+          Spacing="0">
 
     <MudNavLink OnClick="@SetFocusedItemIdStr" 
                 Icon="@_iconStr" 
@@ -27,33 +25,28 @@
     <MudMenu @ref="_itemEditMenu"
              Icon="@Icons.Material.Filled.MoreVert"
              Class=""
+             AnchorOrigin="Origin.TopLeft"
              Dense="true" 
              Size="Size.Medium">
 
-        <div @onmousedown=OnItemMouseDown>
+        <MudMenuItem OnClick="OpenRenameDialog"
+                     AutoClose="false"
+                     Icon="@Icons.Material.Filled.Edit">
+            <MudText Typo="Typo.button" Class="ml-1">Rename</MudText>
+        </MudMenuItem>
 
-            <MudMenuItem OnClick="RenameItem" 
-                         OnTouch="RenameItemTouch" 
-                         Icon="@Icons.Material.Filled.Edit" 
-                         IconSize="Size.Medium">
-                            <MudText Typo="Typo.button" Class="ml-n4">Rename</MudText>
-                        </MudMenuItem>
-
-            <MudMenuItem OnClick="DeleteItem" 
-                         OnTouch="DeleteItemTouch" 
-                         Icon="@Icons.Material.Filled.DeleteForever" 
-                         IconSize="Size.Medium">
-                            <MudText Typo="Typo.button" Class="ml-n4">Delete</MudText>
-            </MudMenuItem>
-
-        </div>
+        <MudMenuItem OnClick="OpenDeleteDialog"
+                     AutoClose="false"
+                     Icon="@Icons.Material.Filled.DeleteForever">
+            <MudText Typo="Typo.button" Class="ml-1">Delete</MudText>
+        </MudMenuItem>
     </MudMenu>
 
 </MudStack>
 
 <!-- rename dialog -->
 <MudDialog @ref="_renameDialog"
-            @bind-IsVisible="_renameDialogVisible"
+            @bind-Visible="_renameDialogVisible"
             Options="dialogOptions" 
             Style="background-color: #27272f">
 
@@ -83,14 +76,14 @@
     </DialogContent>
 
     <DialogActions>
-        <MudButton OnClick="()=>_renameDialog.Close(DialogResult.Cancel())" Class="px-0">Cancel</MudButton>
+        <MudButton OnClick="()=>_renameDialog.CloseAsync(DialogResult.Cancel())" Class="px-0">Cancel</MudButton>
         <MudButton Color="Color.Primary" OnClick="SubmitRename" Class="px-0">Save</MudButton>
     </DialogActions>
 </MudDialog>
 
 <!-- delete dialog -->
 <MudDialog @ref="_deleteDialog"
-@bind-IsVisible="_deleteDialogVisible"
+@bind-Visible="_deleteDialogVisible"
 Options="dialogOptions" 
 Style="background-color: #27272f">
 
@@ -113,7 +106,7 @@ Style="background-color: #27272f">
     </DialogContent>
 
     <DialogActions>
-        <MudButton OnClick="()=>_deleteDialog.Close(DialogResult.Cancel())" Class="px-0">Cancel</MudButton>
+        <MudButton OnClick="()=>_deleteDialog.CloseAsync(DialogResult.Cancel())" Class="px-0">Cancel</MudButton>
         <MudButton Color="Color.Error" OnClick="SubmitDelete" Class="px-0">Delete</MudButton>
     </DialogActions>
 </MudDialog>
@@ -134,20 +127,20 @@ Style="background-color: #27272f">
     private MudMenu _itemEditMenu = default!;
     private MudDialog _renameDialog = default!;
     private MudDialog _deleteDialog = default!;
-    private string _editMenuClassStr = "invisible";
     private string _stackClass = string.Empty;
     private MudBlazor.Color _linkColor = Color.Inherit;
     private string _iconStr = Icons.Material.Filled.List;
 
-    private bool _itemClicked = false;
     private string _renameEditor = "";
     private string? _initialName;
     private bool _renameDialogVisible = false;
     private bool _deleteDialogVisible = false;
     private DialogOptions dialogOptions = new() { FullWidth = true };
 
-    private void OpenRenameDialog()
+    private async Task OpenRenameDialog()
     {
+        // the menu returns focus to its button before the dialog takes focus
+        await _itemEditMenu.CloseAllMenusAsync();
         if (!CanUseSession) return;
         SetDialogTarget();
         _renameEditor = Guid.NewGuid().ToString("N");
@@ -155,8 +148,9 @@ Style="background-color: #27272f">
         _renameDialogVisible = true;
     }
 
-    private void OpenDeleteDialog()
+    private async Task OpenDeleteDialog()
     {
+        await _itemEditMenu.CloseAllMenusAsync();
         if (!CanUseSession) return;
         SetDialogTarget();
         _deleteDialogVisible = true;
@@ -250,26 +244,6 @@ Style="background-color: #27272f">
         _linkColor = (isValid && relevantCollection.Id == integerFocusedCollectionId) ? Color.Primary : Color.Inherit;
     }
 
-    private void CloseItemEditMenu()
-    {
-        if (!_itemClicked && _itemEditMenu.IsOpen)
-        {
-            _itemEditMenu.CloseMenu();
-            ShowHideItemEditMenuButton(false);
-        }
-        _itemClicked = false; // reset for future clicks
-    }
-
-    private void OnItemMouseDown()
-    {
-        _itemClicked = true;
-    }
-
-    private void ShowHideItemEditMenuButton(bool newShow)
-    {
-        _editMenuClassStr = newShow ? "" : "invisible";
-    }
-
     private void SetFocusedItemIdStr()
     {
         if (IsProjectsSubMenu && ProjectParam != null)
@@ -280,11 +254,6 @@ Style="background-color: #27272f">
 
     private Task RenameEnterKeyPressed(KeyboardEventArgs e) =>
         e.Code is "Enter" or "NumpadEnter" ? SubmitRename() : Task.CompletedTask;
-
-    private void RenameItem(MouseEventArgs args) => OpenRenameDialog();
-    private void RenameItemTouch(TouchEventArgs args) => OpenRenameDialog();
-    private void DeleteItem(MouseEventArgs args) => OpenDeleteDialog();
-    private void DeleteItemTouch(TouchEventArgs args) => OpenDeleteDialog();
 
     protected override bool HandleAppStateChanged(String propertyName, AppState state)
     {

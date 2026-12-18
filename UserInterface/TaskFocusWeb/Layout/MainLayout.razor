@@ -10,6 +10,7 @@
 @inject ISnackbar Snackbar
 
 <MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="_customTheme" />
+<MudPopoverProvider />
 <MudDialogProvider @ref="AppState.DialogProvider" />
 <MudSnackbarProvider />
 
@@ -72,8 +73,8 @@
                 Elevation="25" 
                 Width="360px" 
                 Variant="@DrawerVariant.Responsive" 
-                Breakpoint="Breakpoint.Md" 
-                PreserveOpenState="true">
+                Breakpoint="DrawerBreakpoint"
+                OnBreakpointChanged="RestoreDesktopDrawer">
 
                     <MudDrawerHeader Class="d-flex align-center">
                         <a href="/" class="taskfocus-title ml-n3" @onclick="CloseDrawerForHomeAsync">
@@ -202,7 +203,10 @@
 
     private void LogoutChanged() => _ = InvokeAsync(StateHasChanged);
 
+    private const Breakpoint DrawerBreakpoint = Breakpoint.Md;
     protected bool _drawerOpen = true;
+    private bool _drawerIsDesktop;
+    private bool _desktopDrawerOpen = true;
     private bool _isDarkMode = true;
     private CancellationToken? _loadingSession;
     private bool _retrying;
@@ -220,6 +224,13 @@
     protected void DrawerToggle()
     {
         _drawerOpen = !_drawerOpen;
+        if (_drawerIsDesktop) _desktopDrawerOpen = _drawerOpen;
+    }
+
+    private void RestoreDesktopDrawer(Breakpoint breakpoint)
+    {
+        _drawerIsDesktop = breakpoint >= DrawerBreakpoint;
+        if (_drawerIsDesktop) _drawerOpen = _desktopDrawerOpen;
     }
 
     private async Task CloseDrawerForHomeAsync(MouseEventArgs click)

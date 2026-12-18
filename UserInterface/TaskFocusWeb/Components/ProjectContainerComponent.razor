@@ -1,7 +1,7 @@
 ﻿@inherits _ComponentStateAwareBase
 @inject IDataService DataService
 
-<MudExpansionPanels DisableBorders="true" 
+<MudExpansionPanels Outlined="false"
                     MultiExpansion="true"
                     Elevation="0">
 
@@ -13,7 +13,7 @@
 
             @foreach (ProjectDisplayModel project in ContainerProjectItemsParam)
             {
-                <MudTreeView T="string">
+                <MudTreeView ReadOnly T="string">
                     <MudTreeViewItem Value="@project.ProjectName" 
                                      TextTypo="Typo.button" 
                                      Expanded="true" 

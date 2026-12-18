@@ -13,19 +13,11 @@
 
 @if (LocalCurrentUser != null)
 {
-    <MudLoading @bind-Loading="_loading">
-
-        <LoaderContent>
-            <div class="mx-auto text-center mt-3">
-                <MudProgressLinear Class="mb-3" Color="Color.Primary" Indeterminate="true" />
-                <MudText Typo="Typo.button" Class="mt-3">Processing</MudText>
-            </div>
-        </LoaderContent>
-
+    <ProcessingOverlay Visible="_loading">
         <ChildContent>
 
             <!-- user app preferences -->
-            <MudTreeView T="MudContainer" Width="100%">
+            <MudTreeView ReadOnly T="MudContainer" Width="100%">
 
                 <MudTreeViewItem T="MudContainer" 
                 Expanded="true"
@@ -59,7 +51,7 @@
                                                      data-save-number=""
                                     Class="ml-2 d-flex align-start pb-3"
                                     HideSpinButtons="false"
-                                    DisableUnderLine="true"
+                                    Underline="false"
                                     Variant="Variant.Text"
                                     Min="1"
                                     Max="90"
@@ -87,7 +79,7 @@
                                                  data-save-number=""
                                 Class="ml-6 d-flex align-start pb-3"
                                 HideSpinButtons="false"
-                                DisableUnderLine="true"
+                                Underline="false"
                                 Variant="Variant.Text"
                                 Min="1"
                                 Max="90"
@@ -106,7 +98,7 @@
             </MudTreeView>
 
             <!-- user profile info / settings -->
-            <MudTreeView T="MudContainer" Width="100%">
+            <MudTreeView ReadOnly T="MudContainer" Width="100%">
 
                 <MudTreeViewItem T="MudContainer" 
                 Expanded="true"
@@ -177,7 +169,7 @@
             </MudTreeView>
 
             <!-- data sync info -->
-            <MudTreeView T="MudContainer" Width="100%" Class="mt-5">
+            <MudTreeView ReadOnly T="MudContainer" Width="100%" Class="mt-5">
 
                 <MudTreeViewItem T="MudContainer"
                 Expanded="true"
@@ -217,10 +209,10 @@
             </MudContainer>
 
         </ChildContent>
-    </MudLoading>
+    </ProcessingOverlay>
 
     <!-- updateEmail dialog -->
-    <MudDialog @bind-IsVisible="_updateEmailDialogVisible" 
+    <MudDialog @bind-Visible="_updateEmailDialogVisible"
     @ref="_updateEmailDialog"
     Options="dialogOptions"
     Style="background-color: #27272f">
@@ -273,7 +265,7 @@
     </MudDialog>
 
     <!-- updatePassword dialog -->
-    <MudDialog @bind-IsVisible="_updatePasswordDialogVisible" 
+    <MudDialog @bind-Visible="_updatePasswordDialogVisible"
     Options="dialogOptions"
     Style="background-color: #27272f">
 
@@ -461,7 +453,7 @@
         try
         {
             await VerifyAuthAndRedirectIfExpired();
-            await _updateEmailForm.Validate();
+            await _updateEmailForm.ValidateAsync();
             if (!CanUseSession || !_isAuthenticated || !_updateEmailForm.IsValid)
             {
                 return;
@@ -552,7 +544,7 @@
             if (!CanUseSession || !_isAuthenticated || !AuthProvider.IsCurrent(generation)) return;
             if (!_useCurrentRecoveryEmail)
             {
-                await _updatePasswordForm.Validate();
+                await _updatePasswordForm.ValidateAsync();
                 if (!_updatePasswordForm.IsValid) return;
             }
 

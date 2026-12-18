@@ -3,7 +3,7 @@
 @inherits _ComponentStateAwareBase
 @inject NavigationManager NavManager
 @inject IDataService DataService
-@inject Blazored.LocalStorage.ILocalStorageService LocalStorage
+@inject IJSRuntime JS
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -15,15 +15,7 @@
     </div>
 }
 
-<MudLoading @bind-Loading="_loading">
-
-    <LoaderContent>
-        <div class="mx-auto text-center mt-3">
-            <MudProgressLinear Class="mb-3" Color="Color.Primary" Indeterminate="true" />
-            <MudText Typo="Typo.button" Class="mt-3">Processing</MudText>
-        </div>
-    </LoaderContent>
-
+<ProcessingOverlay Visible="_loading">
     <ChildContent>
 
         @if (!_isConfirmed)
@@ -66,7 +58,7 @@
             </MudContainer>
         }
     </ChildContent>
-</MudLoading>
+</ProcessingOverlay>
 
 @code {
     private bool _loading = false;
@@ -120,7 +112,7 @@
             if (returnUrl is null && !string.IsNullOrWhiteSpace(_confirmEmailModel.Email))
             {
                 var confirmationKey = SignInRedirect.ConfirmationStorageKey(_confirmEmailModel.Email);
-                var storedReturnUrl = await LocalStorage.GetItemAsStringAsync(confirmationKey);
+                var storedReturnUrl = await JS.InvokeAsync<string?>("localStorage.getItem", confirmationKey);
                 returnUrl = SignInRedirect.ValidateReturnUrl(NavManager, storedReturnUrl);
             }
             AppState.AlertSeverity = Severity.Success;
