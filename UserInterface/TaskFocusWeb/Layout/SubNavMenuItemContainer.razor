@@ -1,52 +1,28 @@
 ﻿@inherits _ComponentStateAwareBase
 @inject IDataService DataService
 
-@if (IsProjectsSubMenu)
-{
-    <MudDropContainer @ref=_projectContainer 
-    T="ProjectDisplayModel"
-    Items="@ContainerProjectsParam"
-    ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="() => OnItemPicked(_projectContainer, ContainerProjectsParam)"
-    ItemDropped="OnProjectItemDropped"
-    @ontouchcancel="() => _projectContainer.CancelTransaction()">
+<MudDropContainer @ref=_container
+T="CollectionDropItem"
+Items="@_dropItems"
+ItemsSelector="@((item, dropzone) => true)"
+ItemPicked="OnItemPicked"
+ItemDropped="OnItemDropped"
+@ontouchcancel="() => _container.CancelTransaction()">
 
-        <ChildContent>
-            <MudDropZone T="ProjectDisplayModel"
-            Identifier="@ContainerIdentifierParam"
-            AllowReorder="true"
-            Class="rounded mud-background-gray px-0 py-0 ma-0" />
-        </ChildContent>
+    <ChildContent>
+        <MudDropZone T="CollectionDropItem"
+        Identifier="@ContainerIdentifierParam"
+        AllowReorder="true"
+        Class="rounded mud-background-gray px-0 py-0 ma-0" />
+    </ChildContent>
 
-        <ItemRenderer>
-            <SubNavMenuItem IsProjectsSubMenu="IsProjectsSubMenu" ProjectParam="@context" />
-        </ItemRenderer>
+    <ItemRenderer>
+        <SubNavMenuItem IsProjectsSubMenu="IsProjectsSubMenu"
+        ProjectParam="@((context.Row as ProjectDisplayModel)!)"
+        ContextParam="@((context.Row as ContextDisplayModel)!)" />
+    </ItemRenderer>
 
-    </MudDropContainer>
-}
-else
-{
-    <MudDropContainer @ref=_contextContainer
-    T="ContextDisplayModel"
-    Items="@ContainerContextsParam"
-    ItemsSelector="@((item, dropzone) => true)"
-    ItemPicked="() => OnItemPicked(_contextContainer, ContainerContextsParam)"
-    ItemDropped="OnContextItemDropped"
-    @ontouchcancel="() => _contextContainer.CancelTransaction()">
-
-        <ChildContent>
-            <MudDropZone T="ContextDisplayModel"
-            Identifier="@ContainerIdentifierParam"
-            AllowReorder="true"
-            Class="rounded mud-background-gray px-0 py-0 ma-0" />
-        </ChildContent>
-
-        <ItemRenderer>
-            <SubNavMenuItem IsProjectsSubMenu="IsProjectsSubMenu" ContextParam="@context" />
-        </ItemRenderer>
-
-    </MudDropContainer>
-}
+</MudDropContainer>
 
 @code {
     [Parameter]
@@ -61,21 +37,50 @@ else
     [Parameter]
     public List<ContextDisplayModel> ContainerContextsParam { get; set; } = default!;
 
-    private MudDropContainer<ProjectDisplayModel> _projectContainer = default!;
-    private MudDropContainer<ContextDisplayModel> _contextContainer = default!;
+    private sealed class CollectionDropItem(ICollectionDisplayModel row)
+    {
+        public ICollectionDisplayModel Row { get; set; } = row;
+    }
+
+    private MudDropContainer<CollectionDropItem> _container = default!;
+    private List<CollectionDropItem> _dropItems = [];
     private bool _refreshItems;
     private Action? _endDrag;
-    private Dictionary<ICollectionDisplayModel, Func<ICollectionDisplayModel?>>? _dragTargets;
+    private Dictionary<CollectionDropItem, Func<ICollectionDisplayModel?>>? _dragTargets;
+
+    private IEnumerable<ICollectionDisplayModel> Rows => IsProjectsSubMenu
+        ? ContainerProjectsParam.OrderBy(row => row.OrderIndex)
+        : ContainerContextsParam.OrderBy(row => row.OrderIndex);
+
+    protected override void OnParametersSet()
+    {
+        // a parent redraw passes the same rows again
+        if (!Rows.SequenceEqual(_dropItems.Select(item => item.Row))) UpdateDropItems();
+    }
+
+    private void UpdateDropItems()
+    {
+        // MudBlazor keys the rendered rows by item hash, so keep the item (and any dialog open on its row) when a pull replaces its model
+        var previous = _dropItems.ToLookup(item => (item.Row.Id, item.Row.TempLocalId));
+        _dropItems = Rows.Select(row =>
+        {
+            var item = previous[(row.Id, row.TempLocalId)].FirstOrDefault() ?? new CollectionDropItem(row);
+            item.Row = row;
+            return item;
+        }).ToList();
+        _refreshItems = true;
+    }
 
     // MudBlazor ends every drag through TransactionEnded, except a touch the browser cancels (ontouchcancel above)
-    private void OnItemPicked<T>(MudDropContainer<T> container, List<T> rows) where T : ICollectionDisplayModel
+    private void OnItemPicked()
     {
         if (!CanUseSession || !AppState.CanRefresh) return;
 
+        var container = _container;
         // a pull can replace the working rows while the drop zone still holds its original items
-        _dragTargets = rows.ToDictionary(row => (ICollectionDisplayModel)row, row => DataService.CaptureCollectionTarget(row));
+        _dragTargets = _dropItems.ToDictionary(item => item, item => DataService.CaptureCollectionTarget(item.Row));
 
-        void EndDrag(object? sender, MudDragAndDropTransactionFinishedEventArgs<T>? e)
+        void EndDrag(object? sender, MudDragAndDropTransactionFinishedEventArgs<CollectionDropItem>? e)
         {
             container.TransactionEnded -= EndDrag;
             _endDrag = null;
@@ -96,43 +101,29 @@ else
         _endDrag?.Invoke();
     }
 
-    private void OnProjectItemDropped(MudItemDropInfo<ProjectDisplayModel> dropItem)
-    {
-        if (!CanUseSession) return;
-        UpdateLocalOrder(dropItem, ContainerProjectsParam);
-    }
-
-    private void OnContextItemDropped(MudItemDropInfo<ContextDisplayModel> dropItem)
-    {
-        if (!CanUseSession) return;
-        UpdateLocalOrder(dropItem, ContainerContextsParam);
-    }
-
     protected override void OnAfterRender(bool firstRender)
     {
         if (!_refreshItems) return;
 
         // Refresh the drop zone after the container has received its latest Items parameter.
         _refreshItems = false;
-        if (IsProjectsSubMenu) _projectContainer.Refresh();
-        else _contextContainer.Refresh();
+        _container.Refresh();
     }
 
-    private void UpdateLocalOrder<T>(MudItemDropInfo<T> reorderedDropItem, List<T> ContainerCollectionParam) where T: ICollectionDisplayModel
+    private void OnItemDropped(MudItemDropInfo<CollectionDropItem> dropItem)
     {
-        int oldIndex = ContainerCollectionParam.IndexOf(reorderedDropItem.Item!);
-        var newIndex = reorderedDropItem.IndexInZone;
+        if (!CanUseSession) return;
+        var moved = dropItem.Item!;
+        int oldIndex = _dropItems.IndexOf(moved);
+        int newIndex = dropItem.IndexInZone;
 
-        if (_dragTargets is not { } targets || oldIndex < 0 || newIndex < 0 ||
-            newIndex >= ContainerCollectionParam.Count || newIndex == oldIndex) return;
+        if (_dragTargets is not { } targets || oldIndex < 0 || newIndex < 0 || newIndex >= _dropItems.Count || newIndex == oldIndex) return;
+        if (targets.GetValueOrDefault(moved)?.Invoke() == null) return;
 
-        var oldItem = ContainerCollectionParam[oldIndex];
-        if (targets.GetValueOrDefault(oldItem)?.Invoke() == null) return;
-
-        ContainerCollectionParam.RemoveAt(oldIndex);
-        ContainerCollectionParam.Insert(newIndex, oldItem);
-        DataService.SaveCollectionOrder(ContainerCollectionParam
-            .Select(row => targets.GetValueOrDefault(row)?.Invoke())
+        _dropItems.RemoveAt(oldIndex);
+        _dropItems.Insert(newIndex, moved);
+        DataService.SaveCollectionOrder(_dropItems
+            .Select(item => targets.GetValueOrDefault(item)?.Invoke())
             .OfType<ICollectionDisplayModel>()
             .Select((row, i) => (row, i)));
     }
@@ -147,15 +138,7 @@ else
 
         if (!CanRefreshCollection(propertyName)) return false;
 
-        if (IsProjectsSubMenu)
-        {
-            ContainerProjectsParam = ContainerProjectsParam.OrderBy(x => x.OrderIndex).ToList();
-        }
-        else
-        {
-            ContainerContextsParam = ContainerContextsParam.OrderBy(x => x.OrderIndex).ToList();
-        }
-        _refreshItems = true;
+        UpdateDropItems();
         return true;
     }
 }
