@@ -168,6 +168,14 @@ Style="background-color: #27272f">
         Snackbar.Add($"{_collectionTypeName} is no longer available.", Severity.Warning);
     }
 
+    public override void Dispose()
+    {
+        // an open dialog outlives a row deleted on another device, and its buttons would do nothing
+        bool unavailable = (_renameDialogVisible || _deleteDialogVisible) && CanUseSession && _dialogTarget?.Invoke() == null;
+        base.Dispose();
+        if (unavailable) DismissUnavailableTarget();
+    }
+
     protected override void CustomAuthenticatedOnInit()
     {
         SetLinkColor();
@@ -228,9 +236,7 @@ Style="background-color: #27272f">
         _iconStr = IsProjectsSubMenu ?
         Icons.Material.Filled.List : Icons.Material.Filled.AlternateEmail;
 
-        if (IsProjectsSubMenu && ProjectParam.OrderIndex == 0 ||
-            !IsProjectsSubMenu && ContextParam.OrderIndex == 0)
-        { _stackClass = "pt-1"; }
+        _stackClass = (IsProjectsSubMenu ? ProjectParam.OrderIndex : ContextParam.OrderIndex) == 0 ? "pt-1" : string.Empty;
     }
 
     private void SetLinkColor()
