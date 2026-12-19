@@ -134,7 +134,11 @@ namespace TaskFocusUI.Library.Data.Services
                             changedProject.ClientLastUpdated = changedProject.Deleted.Value;
                             session.Restamp(changedProject);
                         }
-                        else _dataState.GetChangedProjectData().Remove(changedProject);
+                        else
+                        {
+                            _dataState.GetChangedProjectData().Remove(changedProject);
+                            session.WriteRevision++;
+                        }
                     }
                     _dataState.GetWorkingProjects()!.Remove(workingProject);
                 }
