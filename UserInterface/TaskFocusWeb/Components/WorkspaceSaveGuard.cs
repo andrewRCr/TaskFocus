@@ -12,12 +12,18 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
 
     public event Action? Changed;
 
-    public string Status => sync.SaveSnapshot switch
+    public string Status
     {
-        { Writing: true } => "Saving…",
-        { Pending: true } => "Not saved yet",
-        _ => _module?.Invoke<bool>("hasEditorChanges") == true ? "Not saved yet" : "Saved"
-    };
+        get
+        {
+            var snapshot = sync.SaveSnapshot;
+            var schedule = sync.SaveSchedule;
+            if (snapshot.Writing) return "Saving…";
+            if (schedule.Retrying) return "Not saved. Trying again…";
+            if (snapshot.Pending && schedule.Saving) return "Saving…";
+            return snapshot.Pending || _module?.Invoke<bool>("hasEditorChanges") == true ? "Not saved yet" : "Saved";
+        }
+    }
 
     public Task Initialize() => _initialization ??= LoadModule();
 

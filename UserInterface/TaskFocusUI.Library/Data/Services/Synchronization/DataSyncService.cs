@@ -21,6 +21,31 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         public event Action<CancellationToken, string>? CollectionEditLost;
         public string? FinalCollectionLoss => _dataState.GetSession().FinalCollectionLoss;
         private bool _hasLoadedSession;
+        private readonly AsyncLocal<ClientSession?> _requestSession = new();
+        private static readonly double[] RetrySeconds = [1, 4, 15, 30];
+
+        public bool SaveImmediately { get; }
+
+        public (bool Saving, bool Retrying) SaveSchedule
+        {
+            get
+            {
+                if (!SaveImmediately) return default;
+                var session = _dataState.GetSession();
+                return (session.ActiveSync != null || session.SendDelay != null, session.RetryScheduled);
+            }
+        }
+
+        public TimeSpan? RequestHeaderTimeout
+        {
+            get
+            {
+                var session = _requestSession.Value;
+                return session != null && session.ActiveSync != null && session == _dataState.GetSession()
+                    && _dataState.GetLastSync() != DateTimeOffset.MinValue
+                    ? TimeSpan.FromSeconds(session.Leaving ? 5 : 10) : null;
+            }
+        }
 
         internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
@@ -32,7 +57,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                                IProjectEndpoint projectEndpoint,
                                IContextEndpoint contextEndpoint,
                                ILogger<DataSyncService> logger,                          
-                               IDataService dataService) : base(mapper, dataHelper, dataState, userEndpoint, taskEndpoint, projectEndpoint, contextEndpoint)
+                               IDataService dataService, bool saveImmediately = false) : base(mapper, dataHelper, dataState, userEndpoint, taskEndpoint, projectEndpoint, contextEndpoint)
         {
 
             _mapper = mapper;
@@ -43,10 +68,15 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _projectEndpoint = projectEndpoint;
             _contextEndpoint = contextEndpoint;
 
+            SaveImmediately = saveImmediately;
             _logger = logger;
             _dataService = dataService;
 
             ((IDataStateInternal)_dataState).SaveSnapshotChanged += () => SaveSnapshotChanged?.Invoke();
+            ((IDataStateInternal)_dataState).SaveRequested += session =>
+            {
+                if (SaveImmediately && session.ActiveSync == null) ScheduleSend(session, retry: false);
+            };
             _dataService.SyncRequestHandler += DataService_SyncRequested;
             ((IDataStateInternal)_dataState).TaskEditLost += (token, notice) => CollectionEditLost?.Invoke(token, notice);
         }
@@ -68,6 +98,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
         private async void DataService_SyncRequested(object? sender, string source)
         {
+            if (SaveImmediately && source is nameof(DataService.AddProject) or nameof(DataService.AddContext)) return;
             var session = _dataState.GetSession();
             var success = await TrySync();
             if (session.Token.IsCancellationRequested) return;
@@ -85,24 +116,35 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
         private async Task<bool> SyncAfter(ClientSession session, Task<bool> running, Action<Exception>? onFailure)
         {
-            try { await Task.Delay(1000, session.Token); }
-            catch (OperationCanceledException) { return false; }
+            if (!SaveImmediately)
+            {
+                try { await Task.Delay(1000, session.Token); }
+                catch (OperationCanceledException) { return false; }
+            }
             if (session.Leaving) return false;
 
             await running;
             return !session.Token.IsCancellationRequested && !session.Leaving && await TrySync(onFailure);
         }
 
-        private static Task<bool> StartSync(ClientSession session, Func<Task<bool>> run)
+        private Task<bool> StartSync(ClientSession session, Func<Task<bool>> run, bool drain = false)
         {
             var completion = new TaskCompletionSource<bool>();
             session.ActiveSync = completion.Task;
+            var revision = session.WriteRevision;
+            if (SaveImmediately)
+            {
+                session.RetryBlocked = false;
+                CancelSendDelay(session);
+                SaveSnapshotChanged?.Invoke();
+            }
             _ = CompleteSync();
             return completion.Task;
 
             async Task CompleteSync()
             {
                 bool saved;
+                if (SaveImmediately) _requestSession.Value = session;
                 try { saved = await run(); }
                 catch (Exception ex)
                 {
@@ -111,11 +153,84 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 }
                 finally
                 {
-                    if (session.ActiveSync == completion.Task) session.ActiveSync = null;
+                    if (session.ActiveSync == completion.Task)
+                    {
+                        session.ActiveSync = null;
+                        if (SaveImmediately && session.Leaving) SaveSnapshotChanged?.Invoke();
+                        else if (SaveImmediately) ScheduleSend(session, retry: drain || session.WriteRevision == revision);
+                    }
                 }
                 completion.SetResult(saved);
             }
         }
+
+        private static void CancelSendDelay(ClientSession session)
+        {
+            var delay = session.SendDelay;
+            session.SendDelay = null;
+            session.RetryScheduled = false;
+            delay?.Cancel();
+        }
+
+        private void ScheduleSend(ClientSession session, bool retry)
+        {
+            if (session.Token.IsCancellationRequested || session.Leaving || session.ActiveSync != null) return;
+            bool pending = HasPendingChanges(session);
+            if (pending && !retry && session.SendDelay != null && !session.RetryScheduled) return;
+            CancelSendDelay(session);
+            if (pending && (!retry || !session.RetryBlocked) && _dataState.GetLastSync() != DateTimeOffset.MinValue)
+            {
+                session.RetryScheduled = retry;
+                var seconds = retry ? RetrySeconds[session.RetryStep] : .25;
+                if (retry && session.RetryStep < RetrySeconds.Length - 1) session.RetryStep++;
+                var delay = session.SendDelay = CancellationTokenSource.CreateLinkedTokenSource(session.Token);
+                _ = SendAfterDelay(session, delay, seconds);
+            }
+            SaveSnapshotChanged?.Invoke();
+        }
+
+        private async Task SendAfterDelay(ClientSession session, CancellationTokenSource delay, double seconds)
+        {
+            using (delay)
+            {
+                try { await Task.Delay(TimeSpan.FromSeconds(seconds), Clock, delay.Token); }
+                catch (OperationCanceledException) { return; }
+                if (session.SendDelay != delay) return;
+                session.SendDelay = null;
+                session.RetryScheduled = false;
+                if (session == _dataState.GetSession() && !session.Token.IsCancellationRequested && !session.Leaving &&
+                    session.ActiveSync == null && HasPendingChanges(session))
+                    await StartSync(session, () => SendPending(session), drain: true);
+            }
+        }
+
+        private async Task<bool> SendPending(ClientSession session)
+        {
+            while (!session.Token.IsCancellationRequested && !session.Leaving && HasPendingChanges(session))
+            {
+                var revision = session.WriteRevision;
+                try
+                {
+                    var result = await PushSync(session);
+                    if (!_dataHelper.SyncChangesDetected(result) && revision == session.WriteRevision) break;
+                }
+                catch (Exception ex)
+                {
+                    if (session.Token.IsCancellationRequested) return false;
+                    LogError(ex.Message);
+                    if (!session.Leaving && revision != session.WriteRevision) continue;
+                    session.RetryBlocked = BlocksRetry(ex);
+                    return false;
+                }
+            }
+            return !session.Token.IsCancellationRequested && !HasPendingChanges(session);
+        }
+
+        private static bool BlocksRetry(Exception ex) => ex is HttpRequestException
+        {
+            StatusCode: HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
+                or HttpStatusCode.NotFound or HttpStatusCode.Conflict
+        };
 
         private async Task<bool> TrySyncCore(ClientSession session, Action<Exception>? onFailure)
         {
@@ -136,6 +251,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     LogError($"Sync retry attempt {i + 1}: Exception : {ex.Message}");
                     if (!initial || i == 2)
                     {
+                        if (SaveImmediately) session.RetryBlocked = BlocksRetry(ex);
                         _dataState.SetCurrentSyncStatus(ESyncStatus.SyncFailed);
                         onFailure?.Invoke(ex);
                         return false;
@@ -186,7 +302,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 timeout.Cancel();
                 // an accepted transition holds admission until its caller ends the session or closes
-                if (!accepted) session.Leaving = false;
+                if (!accepted)
+                {
+                    session.Leaving = false;
+                    if (SaveImmediately) ScheduleSend(session, retry: true);
+                }
             }
         }
 
@@ -231,6 +351,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 if (!session.Token.IsCancellationRequested)
                 {
                     LogError(ex.Message);
+                    if (SaveImmediately) session.RetryBlocked = BlocksRetry(ex);
                     _dataState.SetCurrentSyncStatus(ESyncStatus.SyncFailed);
                 }
                 return false;
@@ -281,6 +402,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             if (_dataState.GetCurrentSyncStatus() == ESyncStatus.SyncInProgress) throw new Exception("Sync already in progress; operation aborted.");
 
+            session.PushedUser = session.PushedSettings = false;
+            var active = session.ActiveSync;
+            bool PullInterrupted() => session.Leaving || session.ActiveSync != active;
             var previousUserPageValues = GetUserPageValues();
             _dataState.SetCurrentSyncStatus(ESyncStatus.SyncInProgress);
             LogInformation($"Starting synchronization... (LastSync prior: {_dataState.GetLastSync()})");
@@ -294,13 +418,13 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             session.Check();
             // pull all records that have changed since last sync...
             // and update the local client data with any changes (inserts, deletions, updates)
-            if (session.Leaving)
+            DataSyncResult pullResult = await PullSync(session, PullInterrupted);
+            if (PullInterrupted())
             {
                 _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
                 return;
             }
 
-            DataSyncResult pullResult = await PullSync(session);
             lock (session.Gate)
             {
                 session.Check();
@@ -386,6 +510,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
             // pulling now could show a stored task beside its unconfirmed draft
             if (skipped != null) throw skipped;
+            if (SaveImmediately && (_dataHelper.SyncChangesDetected(result) || !HasPendingChanges(session))) session.RetryStep = 0;
             return result;
         }
 
@@ -416,7 +541,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     if (!queue.Contains(queued)) return default;
                     replay = session.Creates.GetValueOrDefault(queued);
                     bool needsCreate = queued.Id == null && (!queued.Deleted.HasValue || replay != null);
-                    if (creates != needsCreate) return default;
+                    if (creates != needsCreate || queued.Id.HasValue && queued.Deleted.HasValue && HasPendingTaskWrites(session))
+                        return default;
                     // the reply can confirm only the body and snapshot from the earlier send
                     sent = replay?.Sent is T original ? original : clone(queued);
                     if (replay != null)
@@ -449,6 +575,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 lock (session.Gate)
                 {
                     session.Check();
+                    if (sent.Id.HasValue && sent.Deleted.HasValue && pushed.NumRowsDeleted == 0) return pushed;
                     if (IsSameRevision(queued, sent) && (revision == null || session.RevisionOf(queued) == revision))
                         queue.Remove(queued);
                     else
@@ -456,6 +583,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 }
                 return pushed;
             }
+        }
+
+        private bool HasPendingTaskWrites(ClientSession session)
+        {
+            lock (session.Gate) return _dataState.GetChangedTaskData().Exists(task => task.Id.HasValue);
         }
 
         private static bool IsSameRevision(ISyncableData queued, ISyncableData sent) =>
@@ -630,6 +762,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                         ProjectModel? serverProject = await _projectEndpoint.GetProjectById((int)data.Id);
                         session.Check();
+                        if (HasPendingTaskWrites(session)) return (result, revision);
                         if (serverProject != null)
                         {
                             saving.Start();
@@ -642,6 +775,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                         ContextModel? serverContext = await _contextEndpoint.GetContextById((int)data.Id);
                         session.Check();
+                        if (HasPendingTaskWrites(session)) return (result, revision);
                         if (serverContext != null)
                         {
                             saving.Start();
@@ -942,6 +1076,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         if (!queued.Deleted.HasValue && session.TaskRow(body.Id!.Value)?.Fields.Count is not > 0)
                             queue.Remove(queued);
                     }
+                    if (SaveImmediately && id == null && !queued.Deleted.HasValue)
+                        _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
                     saving.Stop();
                     if (sendCompletion || attempt?.Body != null) result = _dataHelper.CombineSyncResults(result, await PushTasks(session, queued));
                 }
@@ -1193,6 +1329,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
                 sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
             }
+            if (SaveImmediately && !queued.Deleted.HasValue) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
         }
 
         private static void AcknowledgeNewProject(ProjectDisplayModel? row, ProjectModel acknowledged, bool keepRevision)
@@ -1237,6 +1374,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
                 if (acknowledged.Id is int createdId) session.CreatedContextIds.Add(createdId);
             }
+            if (SaveImmediately && !queued.Deleted.HasValue) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
         }
 
         private static void AcknowledgeNewContext(ContextDisplayModel? row, ContextModel acknowledged, bool keepRevision)
@@ -1252,31 +1390,36 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
         // PULLSYNC(): gets all records that have changed since LastSync
         // updates local client data with any changes (inserts, deletions, updates)
-        private async Task<DataSyncResult> PullSync(ClientSession session)
+        private async Task<DataSyncResult> PullSync(ClientSession session, Func<bool> interrupted)
         {
             DataSyncResult pullResult = new();
 
             // user data
+            if (interrupted()) return pullResult;
             UserModel serverUser = await _userEndpoint.GetCurrentUserData();
             session.Check();
             if (serverUser.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
             {
+                if (interrupted()) return pullResult;
                 await PullSyncableUserData(session, serverUser);
                 session.Check();
             }
             session.PushedUser = false; // no longer needed for reference
 
             // settings data
+            if (interrupted()) return pullResult;
             UserSettingsModel serverSettings = await _userEndpoint.GetCurrentUserSettings();
             session.Check();
             if (serverSettings.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
             {
+                if (interrupted()) return pullResult;
                 await PullSyncableUserData(session, serverSettings);
                 session.Check();
             }
             session.PushedSettings = false; // no longer needed for reference
 
             // task data
+            if (interrupted()) return pullResult;
             var serverTasks = await _taskEndpoint.GetAllTasksForUser();
             lock (session.Gate)
             {
@@ -1308,6 +1451,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // project data
             DataSyncResult projectsPullResult = new();
             bool projectsChanged = false;
+            if (interrupted()) return pullResult;
             List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
             session.Check();
             var changedRemoteProjectRows = serverProjects.Where(
@@ -1321,6 +1465,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
 
             // handle local deletions (originating from another client)
+            if (interrupted()) return pullResult;
             DataSyncResult projectDeletionResult = await PullServerDataDeletions(session, ESyncableDataType.Project);
             session.Check();
             projectsPullResult = _dataHelper.CombineSyncResults(projectsPullResult, projectDeletionResult);
@@ -1335,6 +1480,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // context data
             DataSyncResult contextsPullResult = new();
             bool contextsChanged = false;
+            if (interrupted()) return pullResult;
             List<ContextModel> serverContexts = await _contextEndpoint.GetAllContextsForUser();
             session.Check();
             // a retried create can carry a timestamp from before the current sign-in
@@ -1350,6 +1496,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
 
             // handle local deletions (originating from another client)
+            if (interrupted()) return pullResult;
             DataSyncResult contextDeletionResult = await PullServerDataDeletions(session, ESyncableDataType.Context);
             session.Check();
             contextsPullResult = _dataHelper.CombineSyncResults(contextsPullResult, contextDeletionResult);
@@ -1380,8 +1527,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (serverData.ServerLastUpdated >= _dataState.GetLastSync())
             {
                 // only pull if we didn't just push the change
-                if (userData.DataType == ESyncableUserDataType.User && !session.PushedUser ||
-                    userData.DataType == ESyncableUserDataType.Settings && !session.PushedSettings)
+                if (userData.DataType == ESyncableUserDataType.User && !session.PushedUser && _dataState.GetChangedUserData() == null ||
+                    userData.DataType == ESyncableUserDataType.Settings && !session.PushedSettings && _dataState.GetChangedSettingsData() == null)
                 {
                     // update local data store (with the row's own timestamps, which the next push compares)
                     switch (userData.DataType)

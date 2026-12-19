@@ -90,10 +90,10 @@ namespace TaskFocusUI.Library.Data.Services
             Session.ProjectTask(EditIdentity(basis) ?? basis, basis, task);
             if (task.ProjectId is int project)
                 task.ProjectName = Session.RenameStamps.GetValueOrDefault((typeof(ProjectDisplayModel), project))?.Name.Value as string
-                    ?? task.ProjectName ?? _dataState.GetProjects()?.Find(row => row.Id == project)?.ProjectName;
+                    ?? _dataState.GetProjects()?.Find(row => row.Id == project)?.ProjectName ?? task.ProjectName;
             if (task.ContextId is int context)
                 task.ContextName = Session.RenameStamps.GetValueOrDefault((typeof(ContextDisplayModel), context))?.Name.Value as string
-                    ?? task.ContextName ?? _dataState.GetContexts()?.Find(row => row.Id == context)?.ContextName;
+                    ?? _dataState.GetContexts()?.Find(row => row.Id == context)?.ContextName ?? task.ContextName;
             ScalarChange.ClearChanges(task);
             return task;
         }
@@ -515,7 +515,11 @@ namespace TaskFocusUI.Library.Data.Services
                             changedTask.ClientLastUpdated = changedTask.Deleted.Value;
                             session.Restamp(changedTask);
                         }
-                        else _dataState.GetChangedTaskData().Remove(changedTask);
+                        else
+                        {
+                            _dataState.GetChangedTaskData().Remove(changedTask);
+                            session.WriteRevision++;
+                        }
                     }
                     _dataState.GetWorkingTasks()!.Remove(workingTask);
                 }
