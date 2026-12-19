@@ -41,11 +41,11 @@ namespace TaskFocusUI.Library.API
             }
         }
 
-        public async Task<ProjectModel> AddProject(ProjectModel newProject, string userId)
+        public async Task<ProjectModel> AddProject(ProjectModel newProject, string userId, Guid? createKey = null)
         {
             newProject.UserId = userId;
 
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/project/post", newProject)))
+            using (HttpResponseMessage response = await ApiRequest.PostCreateAsync(_apiHelper.APIClient, "/api/project/post", newProject, createKey))
             {
                 _logger?.LogInformation("API: AddProject request processed successfully.");
                 var result = await response.Content.ReadAsAsync<ProjectModel>();

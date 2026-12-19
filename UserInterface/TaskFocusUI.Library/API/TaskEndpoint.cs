@@ -73,11 +73,11 @@ namespace TaskFocusUI.Library.API
             }
         }
 
-        public async Task<TaskModel> AddTask(TaskModel task, string userId)
+        public async Task<TaskModel> AddTask(TaskModel task, string userId, Guid? createKey = null)
         {
             task.UserId = userId;
 
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.PostAsJsonAsync("/api/task/post", task)))
+            using (HttpResponseMessage response = await ApiRequest.PostCreateAsync(_apiHelper.APIClient, "/api/task/post", task, createKey))
             {
                 _logger?.LogInformation("API: AddTask request processed successfully.");
                 var result = await response.Content.ReadAsAsync<TaskModel>();

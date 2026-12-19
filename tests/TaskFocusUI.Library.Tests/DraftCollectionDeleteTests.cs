@@ -60,8 +60,10 @@ public sealed class DraftCollectionDeleteTests
         var own = Assignment(Task(2));
         var unassigned = Assignment(Task(3));
         var otherWrites = f.QueuedWrites(ESyncableDataType.Task).Where(row => row.Id == 1).ToArray();
-        Assert.Equal((null, "Other"), (other.Id, other.Name));
-        Assert.Equal((null, "Target"), (own.Id, own.Name));
+        var otherParent = Collections(f, context).Single(row => row.Name == "Other");
+        var targetParent = Collections(f, context).Single(row => row.Name == "Target");
+        Assert.Equal((otherParent.Id, "Other"), (other.Id, other.Name));
+        Assert.Equal((targetParent.Id, "Target"), (own.Id, own.Name));
         Assert.Equal((null, null), (unassigned.Id, unassigned.Name));
 
         if (context) f.Data.DeleteContext(f.Data.GetDataStateContexts()!.Single(row => row.ContextName == "Target"));
@@ -94,6 +96,17 @@ public sealed class DraftCollectionDeleteTests
         using var f = new EditFixture();
         await f.SignIn();
         f.DispatchSyncManually();
+        using var held = saveInFlight ? f.Api.Hold("task", "put") : HoldCreate(f, context);
+        Task<bool>? saving = null;
+        if (saveInFlight)
+        {
+            var earlier = f.Data.GetDataStateTasks()!.Single(row => row.Id == 2);
+            earlier.TaskName = "Earlier write";
+            f.Data.UpdateTaskData(earlier);
+            saving = f.Sync.TrySync();
+            await held.Arrived;
+        }
+
         var draft = AddDraft(f, context);
         var task = f.Task();
         Assign(f, task, context);
@@ -101,16 +114,15 @@ public sealed class DraftCollectionDeleteTests
         else task.ProjectIndex = 4;
         f.Data.UpdateTaskData(task);
 
-        using var held = saveInFlight ? f.Api.Hold("task", "put") : HoldCreate(f, context);
-        var saving = f.Sync.TrySync();
+        saving ??= f.Sync.TrySync();
         await held.Arrived;
 
         using var rename = f.Save(draft, "Renamed");
         var renamed = Assignment(task, context);
-        var queuedRename = f.State.GetChangedTaskData().Select(row => Assignment(row, context)).ToArray();
+        var queuedRename = f.State.GetChangedTaskData().Where(row => row.Id == task.Id).Select(row => Assignment(row, context)).ToArray();
         Delete(f, draft);
         var cleared = Assignment(task, context);
-        var queuedDelete = f.State.GetChangedTaskData().Select(row => Assignment(row, context)).ToArray();
+        var queuedDelete = f.State.GetChangedTaskData().Where(row => row.Id == task.Id).Select(row => Assignment(row, context)).ToArray();
         held.Release();
         Assert.True(await saving);
         Assert.True(await f.Sync.TrySync());
@@ -126,7 +138,7 @@ public sealed class DraftCollectionDeleteTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task DeletingJustCreatedCollectionLeavesNameOnlyAssignment(bool context)
+    public async Task DeletingJustCreatedCollectionClearsItsConfirmedAssignment(bool context)
     {
         using var f = new EditFixture();
         await f.SignIn();
@@ -141,12 +153,11 @@ public sealed class DraftCollectionDeleteTests
         Assert.True(await saving);
         var created = Collections(f, context).Single(row => row.Id != 1);
         Assert.NotNull(created.Id);
-        var assignment = Assignment(f.Task(), context);
-        Assert.Equal((null, "Draft", 0), assignment);
+        Assert.Equal((created.Id, "Draft", 0), Assignment(f.Task(), context));
         Delete(f, created);
-        Assert.Equal(assignment, Assignment(f.Task(), context));
+        Assert.Equal((null, null, null), Assignment(f.Task(), context));
         Assert.True(await f.Sync.TrySync());
-        Assert.Equal(assignment, StoredAssignment(f, context));
+        Assert.Equal((null, null, null), StoredAssignment(f, context));
     }
 
     [Theory]
@@ -159,17 +170,9 @@ public sealed class DraftCollectionDeleteTests
         using var f = new EditFixture();
         await f.SignIn();
         f.DispatchSyncManually();
-        using var create = HoldCreate(f, context);
         AddDraft(f, context);
-        var creating = f.Sync.TrySync();
-        await create.Arrived;
-        Assign(f, f.Task(), context);
-        create.Release();
-        Assert.True(await creating);
+        Assert.True(await f.Sync.TrySync());
 
-        using var taskSave = f.Api.Hold("task", "put");
-        var saving = f.Sync.TrySync();
-        await taskSave.Arrived;
         var changed = DateTimeOffset.Now;
         if (context)
         {
@@ -181,9 +184,10 @@ public sealed class DraftCollectionDeleteTests
             var remote = f.Account.Projects.Single(row => row.ProjectName == "Draft");
             (remote.ProjectName, remote.ServerLastUpdated, remote.ClientLastUpdated) = ("Remote", changed, changed);
         }
-        taskSave.Release();
-        Assert.True(await saving);
+        Assert.True(await f.Sync.TrySync());
         Assert.Contains(Collections(f, context), row => row.Id != 1 && CollectionName(row) == "Remote");
+        Assign(f, f.Task(), context);
+        Assert.True(await f.Sync.TrySync());
         var assignment = Assignment(f.Task(), context);
         Assert.Equal((null, "Draft", 0), assignment);
 
@@ -238,6 +242,88 @@ public sealed class DraftCollectionDeleteTests
         Assert.NotNull(worker);
         Assert.True(await worker.WaitAsync(TimeSpan.FromSeconds(10), cancellation));
         Assert.True(completedInCallback);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RenamingAndDeletingADraftWhileItsChildIsSendingKeepsTheChildEdit(bool context)
+    {
+        using var f = new EditFixture();
+        f.Api.UseSqlShape = true;
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var child = f.Task();
+        child.TaskName = "Sending child";
+        f.Data.UpdateTaskData(child);
+        using var held = f.Api.Hold("task", "put");
+        var saving = f.Sync.TrySync();
+        await held.Arrived.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal("Sending child", f.Account.Tasks.Single(task => task.Id == child.Id).TaskName);
+
+        var draft = AddDraft(f, context);
+        Assign(f, child, context);
+        if (context) child.ContextIndex = 4;
+        else child.ProjectIndex = 4;
+        f.Data.UpdateTaskData(child);
+        using var rename = f.Save(draft, "Renamed");
+        Assert.Equal((null, "Renamed", 4), Assignment(child, context));
+        Delete(f, draft);
+        Assert.Equal((null, null, null), Assignment(child, context));
+        held.Release();
+
+        Assert.True(await saving);
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal((null, null, null), StoredAssignment(f, context));
+        Assert.Equal("Sending child", f.Account.Tasks.Single(task => task.Id == child.Id).TaskName);
+        Assert.False(f.Sync.SaveSnapshot.Pending);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReusingANameFreedByRemoteRenameDoesNotChangeTheAssignedParent(bool context, bool delete)
+    {
+        using var f = new EditFixture();
+        f.Api.UseSqlShape = true;
+        await f.SignIn();
+        f.DispatchSyncManually();
+        AddDraft(f, context);
+        Assign(f, f.Task(), context);
+        Assert.True(await f.Sync.TrySync());
+        var original = Assignment(f.Task(), context);
+        Assert.NotNull(original.Id);
+        Assert.Equal(original.Id, StoredAssignment(f, context).Id);
+
+        var changed = DateTimeOffset.Now;
+        if (context)
+        {
+            var remote = f.Account.Contexts.Single(row => row.Id == original.Id);
+            (remote.ContextName, remote.ServerLastUpdated, remote.ClientLastUpdated) = ("Remote", changed, changed);
+        }
+        else
+        {
+            var remote = f.Account.Projects.Single(row => row.Id == original.Id);
+            (remote.ProjectName, remote.ServerLastUpdated, remote.ClientLastUpdated) = ("Remote", changed, changed);
+        }
+        Assert.True(await f.Sync.TrySync());
+        var expected = (original.Id, "Remote", original.Index);
+        Assert.Equal(expected, Assignment(f.Task(), context));
+
+        var puts = new List<TaskModel>();
+        f.Api.RecordPut = body => { if (body is TaskModel task) puts.Add(task); };
+        using var reuse = f.Save(f.Collection(context), "Draft");
+        Assert.Equal(expected, Assignment(f.Task(), context));
+        if (delete) Delete(f, f.Collection(context));
+        else f.Save(f.Collection(context), "Different")?.Dispose();
+
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal(expected, Assignment(f.Task(), context));
+        var stored = StoredAssignment(f, context);
+        Assert.Equal((original.Id, original.Index), (stored.Id, stored.Index));
+        Assert.Empty(puts);
     }
 
     private static ICollectionDisplayModel AddDraft(EditFixture f, bool context)

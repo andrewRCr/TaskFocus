@@ -429,8 +429,10 @@ public sealed class TaskPickerTests
             Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
             var added = Assert.Single(f.Account.Tasks, task => task.TaskName == "Pending assignment");
             var existing = Assert.Single(f.Account.Tasks, task => task.Id == row.Id);
-            Assert.Null(project ? added.ProjectId : added.ContextId);
-            Assert.Null(project ? existing.ProjectId : existing.ContextId);
+            var parentId = project ? f.Account.Projects.Single(parent => parent.ProjectName == "Pending").Id
+                : f.Account.Contexts.Single(parent => parent.ContextName == "Pending").Id;
+            Assert.Equal(parentId, project ? added.ProjectId : added.ContextId);
+            Assert.Equal(parentId, project ? existing.ProjectId : existing.ContextId);
         }
         finally
         {
@@ -462,7 +464,7 @@ public sealed class TaskPickerTests
                     ServerLastUpdated = timestamp, ClientLastUpdated = timestamp });
             return Task.FromResult<System.Net.HttpStatusCode?>(System.Net.HttpStatusCode.ServiceUnavailable);
         };
-        Assert.False(await f.FinalSave(() => Task.FromResult(false), null));
+        Assert.False(await f.Sync.TrySync());
         f.Wire.ReplyBeforeSend = null;
         Assert.True(await f.Sync.TrySync());
         f.Data.ResetDataStateOnLogout();

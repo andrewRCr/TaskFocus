@@ -44,8 +44,9 @@ namespace TaskFocusAPI.Controllers
                 return BadRequest();
             }
 
+            if (!CreateKeyHeader.TryRead(Request, out var createKey)) return BadRequest();
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var insertedProject = _projectData.AddProject(newProject, userId);
+            var insertedProject = _projectData.AddProject(newProject, userId, createKey);
             return insertedProject == null ? BadRequest() : insertedProject;
         }
 

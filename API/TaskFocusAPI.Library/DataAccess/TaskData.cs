@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dapper;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
@@ -54,13 +55,15 @@ namespace TaskFocusAPI.Library.DataAccess
             return allContextTasks;
         }
 
-        public TaskModel AddTask(TaskModel newTask, string userId)
+        public TaskModel AddTask(TaskModel newTask, string userId, Guid? createKey = null)
         {
             newTask.UserId = userId;
             // completion dates are UTC, which clients use to count the days a completed task is kept
             if (newTask.Completed) { newTask.DateCompleted = DateTime.UtcNow; }
 
-            var insertedRow = _sqlDataAccess.SaveDataAndLoadInsertedRow("dbo.spTask_InsertForUser", newTask, "TaskFocusData");
+            var parameters = new DynamicParameters(newTask);
+            parameters.Add("CreateKey", createKey);
+            var insertedRow = _sqlDataAccess.LoadData<TaskModel, DynamicParameters>("dbo.spTask_InsertForUser", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
 

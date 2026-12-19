@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using Dapper;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
@@ -30,12 +31,14 @@ namespace TaskFocusAPI.Library.DataAccess
             return projects;
         }
 
-        public ProjectModel AddProject(ProjectModel newProject, string userId)
+        public ProjectModel AddProject(ProjectModel newProject, string userId, Guid? createKey = null)
         {
             newProject.UserId = userId;
             if (newProject.Completed) { newProject.DateCompleted = DateTime.Now; }
 
-            var insertedRow = _sqlDataAccess.SaveDataAndLoadInsertedRow("dbo.spProject_InsertForUser", newProject, "TaskFocusData");
+            var parameters = new DynamicParameters(newProject);
+            parameters.Add("CreateKey", createKey);
+            var insertedRow = _sqlDataAccess.LoadData<ProjectModel, DynamicParameters>("dbo.spProject_InsertForUser", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
         public ResourceUpdateResult UpdateProjectData(ProjectModel frontEndProject, string userId)
