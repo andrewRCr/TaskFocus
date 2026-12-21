@@ -33,7 +33,8 @@ internal sealed class WorkspaceSessionHandler(IServiceProvider services) : Deleg
         async Task NotifyAsync()
         {
             await Task.Yield();
-            logout.ObserveSignInRequired(generation, session);
+            // a refusal of a login this tab has since replaced says nothing about the current one
+            if (auth.OwnsBearer(request.Headers.Authorization?.Parameter)) logout.ObserveSignInRequired(generation, session);
         }
     }
 }

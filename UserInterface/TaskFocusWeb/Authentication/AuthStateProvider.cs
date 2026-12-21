@@ -115,6 +115,30 @@ namespace TaskFocusWeb.Authentication
             NotifyAuthenticationStateChanged(Task.FromResult(authState));
         }
 
+        // swaps the credentials inside the running session, so the workspace and its unsent changes stay
+        internal async Task<SignInAgainResult> ReplaceLoginAsync(string token, Func<bool> canReplace)
+        {
+            int generation = _generation;
+            var previous = _login;
+            var login = NewLogin(token);
+            var authState = ParseState(token);
+            if (!canReplace()) return SignInAgainResult.Abandoned;
+            if (AccountId(authState) is not { Length: > 0 } account || account != AccountId(_currentState))
+                return SignInAgainResult.OtherAccount;
+            if (!await _apiHelper.GetLoggedInUserInfoAsync(token, () => Task.FromResult(canReplace())) || !IsCurrent(generation))
+                return SignInAgainResult.Abandoned;
+
+            _login = login;
+            _currentState = authState;
+            _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
+            NotifyAuthenticationStateChanged(Task.FromResult(authState));
+            // stored last, so a sign-out from here on clears the new login. another tab may have stored its own
+            await StoreAsync(login, previous);
+            return SignInAgainResult.SignedIn;
+        }
+
+        private static string? AccountId(AuthenticationState state) => state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
         private async Task<bool> AcceptLoginAsync(int generation, Login login, Login? expected = null, bool write = true)
         {
             if (!IsCurrent(generation) || !write) return IsCurrent(generation);

@@ -3,6 +3,7 @@ using Microsoft.JSInterop;
 using MudBlazor;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.Services.Synchronization;
+using TaskFocusWeb.Models;
 
 namespace TaskFocusWeb.Authentication;
 
@@ -10,6 +11,7 @@ public sealed class SessionLogout(
     IDataService data,
     IDataSyncService sync,
     AuthStateProvider auth,
+    IAuthenticationService authentication,
     AppState app,
     NavigationManager navigation,
     IJSRuntime js)
@@ -24,7 +26,6 @@ public sealed class SessionLogout(
     public bool IsSaving => IsActive && !IsChoosing;
     public bool IsChoosing => _choice != null;
     public string? Notice => IsCurrent(_noticeOwner.Generation, _noticeOwner.Session) ? _notice : null;
-    public bool OfferStay { get; private set; }
 
     internal bool IsCurrent(int generation, CancellationToken session) =>
         auth.IsCurrent(generation) && session == data.SessionToken && !session.IsCancellationRequested;
@@ -57,14 +58,19 @@ public sealed class SessionLogout(
     {
         _notice = notice;
         _noticeOwner = (generation, session);
-        OfferStay = true;
         Changed?.Invoke();
     }
 
-    public void Stay()
+    public async Task<SignInAgainResult> SignInAgainAsync(AuthenticationUserModel user, Func<bool> isWanted)
     {
-        OfferStay = false;
-        Changed?.Invoke();
+        var (generation, session) = _noticeOwner;
+        var result = await authentication.SignInAgainAsync(user, () => isWanted() && !IsActive && IsCurrent(generation, session));
+        if (result == SignInAgainResult.SignedIn && IsCurrent(generation, session))
+        {
+            _notice = null;
+            Changed?.Invoke();
+        }
+        return result;
     }
 
     public Task RequireLoginAsync(string notice)
