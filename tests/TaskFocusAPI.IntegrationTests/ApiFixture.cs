@@ -116,7 +116,7 @@ namespace TaskFocusAPI.IntegrationTests
         }
 
         internal async Task<IdentityUser> CreateUserAsync(bool confirmed = true, string? email = null, string? profileEmail = null,
-                                                          bool createProfile = true, bool twoFactorEnabled = false)
+                                                          bool createProfile = true, bool twoFactorEnabled = false, string? id = null)
         {
             await using var scope = _factory!.Services.CreateAsyncScope();
             var users = scope.ServiceProvider.GetRequiredService<UserManager<IdentityUser>>();
@@ -128,6 +128,7 @@ namespace TaskFocusAPI.IntegrationTests
                 TwoFactorEnabled = twoFactorEnabled
             };
 
+            if (id is not null) user.Id = id;
             EnsureIdentitySuccess(await users.CreateAsync(user, Password));
             if (createProfile)
             {

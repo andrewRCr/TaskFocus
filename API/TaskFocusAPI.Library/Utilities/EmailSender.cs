@@ -29,7 +29,8 @@ namespace TaskFocusAPI.Library.Utilities
 
         public Task SendEmailAsync(UserModel recipientUser, string subject, string message)
         {
-            return SendMessageAsync(CreateMessage(recipientUser, subject, message));
+            return IsDemoAddress(recipientUser) ? Task.CompletedTask :
+                SendMessageAsync(CreateMessage(recipientUser, subject, message));
         }
 
         protected virtual async Task SendMessageAsync(MimeMessage message)
@@ -46,8 +47,12 @@ namespace TaskFocusAPI.Library.Utilities
 
         public Task Execute(string emailAuthKey, UserModel recipientUser, string subject, string message)
         {
-            return Execute(emailAuthKey, CreateMessage(recipientUser, subject, message));
+            return IsDemoAddress(recipientUser) ? Task.CompletedTask :
+                Execute(emailAuthKey, CreateMessage(recipientUser, subject, message));
         }
+
+        private static bool IsDemoAddress(UserModel user) =>
+            user.Email?.EndsWith("@demo.invalid", StringComparison.OrdinalIgnoreCase) == true;
 
         private MimeMessage CreateMessage(UserModel recipientUser, string subject, string message)
         {

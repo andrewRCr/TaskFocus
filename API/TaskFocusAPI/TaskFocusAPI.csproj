@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <None Remove=".env" />
+    <EmbeddedResource Include="demo-seed.json" />
     <InternalsVisibleTo Include="TaskFocusAPI.IntegrationTests" />
   </ItemGroup>
 
