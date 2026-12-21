@@ -1,0 +1,111 @@
+@inject SessionLogout Logout
+@inject ILoggedInUserModel SignedInUser
+
+<MudDialog @bind-Visible="_visible"
+Options="_options"
+Style="background-color: #27272f">
+
+    <TitleContent>
+        <MudIcon Icon="@Icons.Material.Filled.Login" Class="mr-1 mb-1" />
+        <MudText Typo="Typo.button">Sign in again</MudText>
+    </TitleContent>
+
+    <DialogContent>
+        <MudPaper Outlined
+        Style="background-color: #373740;"
+        Class="pa-2 ma-0 mb-1"
+        Elevation="3">
+
+            <MudTextField T="string"
+            Label="Email Address"
+            @bind-Value="_login.Email"
+            Immediate="true"
+            Margin="Margin.Dense"
+            InputType="InputType.Email"
+            OnKeyUp="SubmitOnEnter" />
+
+            <MudTextField T="string"
+            Label="Password"
+            @bind-Value="_login.Password"
+            Immediate="true"
+            AutoFocus="true"
+            Margin="Margin.Dense"
+            InputType="InputType.Password"
+            OnKeyUp="SubmitOnEnter" />
+        </MudPaper>
+
+        @if (_error is { } error)
+        {
+            <MudAlert Severity="error.Severity">@error.Message</MudAlert>
+        }
+    </DialogContent>
+
+    <DialogActions>
+        <MudButton OnClick="@(() => _visible = false)" Class="px-0">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Disabled="@(!CanSubmit)" OnClick="SubmitAsync" Class="px-0">Sign in</MudButton>
+    </DialogActions>
+
+</MudDialog>
+
+@code {
+    [Parameter]
+    public EventCallback OnSignedIn { get; set; }
+
+    private AuthenticationUserModel _login = new();
+    private (string Message, Severity Severity)? _error;
+    private bool _visible;
+    private bool _working;
+    private DialogOptions _options = new() { FullWidth = true, MaxWidth = MaxWidth.ExtraSmall, DefaultFocus = DefaultFocus.None };
+
+    private bool CanSubmit => !_working && !string.IsNullOrWhiteSpace(_login.Email) && !string.IsNullOrWhiteSpace(_login.Password);
+
+    public void Open()
+    {
+        _login = new() { Email = SignedInUser.Email };
+        _error = null;
+        _working = false;
+        _visible = true;
+        StateHasChanged();
+    }
+
+    private Task SubmitOnEnter(KeyboardEventArgs e) =>
+        e.Code is "Enter" or "NumpadEnter" && CanSubmit ? SubmitAsync() : Task.CompletedTask;
+
+    private async Task SubmitAsync()
+    {
+        // opening the dialog again starts over, so a late answer to an earlier try is ignored
+        var login = _login;
+        bool IsWanted() => _visible && ReferenceEquals(login, _login);
+
+        _working = true;
+        _error = null;
+        SignInAgainResult result;
+        try
+        {
+            result = await Logout.SignInAgainAsync(login, IsWanted);
+        }
+        catch (Exception ex)
+        {
+            if (!IsWanted()) return;
+            _error = AuthenticationService.DescribeFailure(ex);
+            _working = false;
+            return;
+        }
+
+        if (result == SignInAgainResult.SignedIn)
+        {
+            _visible = false;
+            _login = new();
+            StateHasChanged(); // close before the sync, which can take a while
+            await OnSignedIn.InvokeAsync();
+            return;
+        }
+        if (!IsWanted()) return;
+
+        _working = false;
+        if (result == SignInAgainResult.Abandoned) _visible = false;
+        else if (result == SignInAgainResult.OtherAccount)
+            _error = ("That's a different account. To switch accounts, cancel and sign out.", Severity.Warning);
+        else _error = (AuthenticationService.RefusedMessage, Severity.Error);
+    }
+}

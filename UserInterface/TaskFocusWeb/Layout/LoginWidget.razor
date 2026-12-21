@@ -205,20 +205,10 @@
                 ShowLoginError();
             }
         }
-        catch (HttpRequestException ex) when (AuthStateProvider.CredentialsRejected(ex))
+        catch (Exception ex)
         {
-            ShowLoginError("Your sign-in session was rejected. Please log in again.", Severity.Warning);
-        }
-        catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex)
-            || ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
-        {
-            ShowLoginError(ApiRequest.IsServiceFailure(ex)
-                ? ApiRequest.ServiceUnavailableMessage
-                : ApiRequest.TooManyRequestsMessage, Severity.Warning);
-        }
-        catch (Exception)
-        {
-            ShowLoginError("Could not complete sign-in. Please try again.");
+            var (message, severity) = AuthenticationService.DescribeFailure(ex);
+            ShowLoginError(message, severity);
         }
         finally
         {
@@ -227,7 +217,7 @@
         }
     }
 
-    private void ShowLoginError(string message = "There was an error when attempting to log in. Please try again.",
+    private void ShowLoginError(string message = AuthenticationService.RefusedMessage,
                                 Severity severity = Severity.Error)
     {
         if (_attemptCanShowError)

@@ -108,10 +108,7 @@
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
                     @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
-                    @if (Logout.OfferStay)
-                    {
-                        <MudButton OnClick="Logout.Stay">Stay</MudButton>
-                    }
+                    <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton>
                     <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
                 </MudAlert>
             }
@@ -152,6 +149,9 @@
     </MudStack>
 
 </MudLayout>
+
+<!-- outside the notice, so hiding the notice can't leave the dialog open without its component -->
+<SignInAgainDialog @ref="_signInAgain" OnSignedIn="ResumeAsync" />
 
 @if (Logout.IsChoosing)
 {
@@ -211,6 +211,7 @@
     private CancellationToken? _loadingSession;
     private bool _retrying;
     private string? _initialLoadError;
+    private SignInAgainDialog _signInAgain = default!;
     private AuthStateProvider AuthProvider => (AuthStateProvider)AuthenticationProvider;
 
     private MudTheme _customTheme = new MudTheme()
@@ -287,6 +288,13 @@
         {
             if (_loadingSession == session) _loadingSession = null;
         }
+    }
+
+    private async Task ResumeAsync()
+    {
+        if (_initialLoadError is not null) await RetryAsync();
+        // a first load still running on the old login can report its failure meanwhile
+        else if (await DataSyncService.TrySync()) _initialLoadError = null;
     }
 
     private async Task RetryAsync()
