@@ -287,9 +287,9 @@ public sealed class ScalarEditTests
     }
 }
 
-internal sealed class EditFixture(TimeProvider? clock = null) : IDisposable
+internal sealed class EditFixture(TimeProvider? clock = null, bool saveImmediately = false) : IDisposable
 {
-    private readonly ClientWriteRevisionTests.Fixture _fixture = new(clock);
+    private readonly ClientWriteRevisionTests.Fixture _fixture = new(clock, saveImmediately);
     internal DataService Data => _fixture.Data;
     internal DataState State => _fixture.State;
     internal Data.Utilities.IDataHelper Helper => _fixture.Helper;

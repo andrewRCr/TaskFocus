@@ -75,7 +75,7 @@
         if (DataService.IsDataStateLoaded())
         {
             List<TaskDisplayModel> unorderedInboxTasks = DataService.GetDataStateTasks()!.Where(
-                x => (x.ProjectId == null || x.ContextId == null) && !x.CleanedUp).ToList();
+                x => ((x.ProjectId == null && x.ProjectName == null) || (x.ContextId == null && x.ContextName == null)) && !x.CleanedUp).ToList();
 
             _inboxTasks = unorderedInboxTasks.OrderBy(x => x.InboxIndex).ToList();
         }

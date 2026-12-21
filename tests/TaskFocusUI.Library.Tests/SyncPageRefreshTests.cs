@@ -359,7 +359,7 @@ public sealed class SyncPageRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task ATaskPullShowsTheRenamedProjectOnTheTask()
+    public async Task APulledTaskUsesItsCurrentParentName()
     {
         _api.Add(1);
         AddCollections();
@@ -369,7 +369,8 @@ public sealed class SyncPageRefreshTests : IDisposable
         remote.ServerLastUpdated = DateTimeOffset.Now.AddMinutes(-2);
         await Load();
         SetCursor(remote.ServerLastUpdated);
-        remote.ProjectName = "Renamed";
+        _api.Projects[0].ProjectName = "Renamed";
+        _api.Projects[0].ServerLastUpdated = remote.ServerLastUpdated;
         var lists = (Tasks, Projects, Contexts);
 
         await Sync();

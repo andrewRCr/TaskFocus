@@ -81,6 +81,7 @@ namespace TaskFocusUI.Library.Data.State
         }
 
         Action<System.Threading.CancellationToken, string>? IDataStateInternal.TaskEditLost { get; set; }
+        Action<ClientSession>? IDataStateInternal.SaveRequested { get; set; }
         Action? IDataStateInternal.SaveSnapshotChanged { get; set; }
         ClientSession IDataStateInternal.Session { get; set; } = new();
 

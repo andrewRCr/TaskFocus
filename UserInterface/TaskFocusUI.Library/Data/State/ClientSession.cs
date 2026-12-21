@@ -28,6 +28,12 @@ namespace TaskFocusUI.Library.Data.State
         internal int Writing;
         internal bool SavePending;
         internal bool SaveWriting;
+        internal long WriteRevision;
+        internal long PublishedWriteRevision;
+        internal CancellationTokenSource? SendDelay;
+        internal bool RetryScheduled;
+        internal bool RetryBlocked;
+        internal int RetryStep;
         internal Dictionary<ISyncableData, CreateAttempt> Creates { get; } = new(ReferenceEqualityComparer.Instance);
         internal sealed record CreateAttempt(Guid Key, object? Body, ClientWrite Write, ISyncableData? Sent = null);
         internal int AccountRequest;
@@ -69,7 +75,11 @@ namespace TaskFocusUI.Library.Data.State
             internal long Revision;
         }
 
-        internal void Restamp(object queued) => _queueVersions.GetOrCreateValue(queued).Revision++;
+        internal void Restamp(object queued)
+        {
+            _queueVersions.GetOrCreateValue(queued).Revision++;
+            WriteRevision++;
+        }
 
         internal long RevisionOf(object queued) =>
             _queueVersions.TryGetValue(queued, out var version) ? version.Revision : 0;
@@ -298,16 +308,21 @@ namespace TaskFocusUI.Library.Data.State
         {
             // callers that batch admissions publish after releasing their outer session lock
             if (Monitor.IsEntered(session.Gate)) return;
+            var events = (IDataStateInternal)state;
+            bool changed, requested;
             lock (session.Gate)
             {
                 if (state.GetSession() != session || session.Token.IsCancellationRequested) return;
                 bool writing = session.Writing > 0;
                 bool pending = writing || session.Creates.Count > 0 ||
                     state.HasQueuedWrites(forSnapshot: true);
-                if ((pending, writing) == (session.SavePending, session.SaveWriting)) return;
+                changed = (pending, writing) != (session.SavePending, session.SaveWriting);
                 (session.SavePending, session.SaveWriting) = (pending, writing);
+                requested = session.PublishedWriteRevision != session.WriteRevision;
+                session.PublishedWriteRevision = session.WriteRevision;
             }
-            ((IDataStateInternal)state).SaveSnapshotChanged?.Invoke();
+            if (requested) events.SaveRequested?.Invoke(session);
+            if (changed) events.SaveSnapshotChanged?.Invoke();
         }
     }
 

@@ -56,7 +56,7 @@ namespace TaskFocusWeb
             builder.Services.AddSingleton<IDataState, DataState>();
             builder.Services.AddSingleton<IDataHelper, DataHelper>();
             builder.Services.AddScoped<IDataService, DataService>();
-            builder.Services.AddScoped<IDataSyncService, DataSyncService>();
+            builder.Services.AddScoped<IDataSyncService>(sp => ActivatorUtilities.CreateInstance<DataSyncService>(sp, true));
 
             IMapper ConfigureAutomapper()
             {
