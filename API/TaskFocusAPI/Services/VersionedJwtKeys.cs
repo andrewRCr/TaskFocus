@@ -9,44 +9,51 @@ using System.Text;
 
 namespace TaskFocusAPI.Services;
 
-internal sealed class VersionedJwtKeys(IConfiguration configuration, TimeProvider clock, ILogger<VersionedJwtKeys> logger)
+internal sealed class VersionedJwtKeys(IConfiguration configuration, TimeProvider clock, ILogger<VersionedJwtKeys> logger) : BackgroundService
 {
     internal const string Algorithm = SecurityAlgorithms.HmacSha256;
     private readonly KeySpec[] _specs = ReadSpecs(configuration.GetSection("SessionValidation"));
-    private readonly object _lock = new();
-    private KeyEntry[]? _keys;
-    private long? _failedAt;
+    private volatile KeyEntry[]? _keys;
 
-    internal bool IsAvailable => Load() is not null;
+    internal bool IsAvailable => _keys is not null;
+
+    internal void WarmUp() => TryLoad(TimeSpan.FromSeconds(5), CancellationToken.None);
 
     internal string Issue(IEnumerable<Claim> claims, DateTimeOffset? expires = null)
     {
         var now = clock.GetUtcNow();
-        return WriteToken(Load()![0].Key, claims, now, expires ?? now.AddHours(24));
+        return WriteToken(_keys![0].Key, claims, now, expires ?? now.AddHours(24));
     }
 
-    internal IEnumerable<SecurityKey> Resolve(string? id) => Load()?
+    internal IEnumerable<SecurityKey> Resolve(string? id) => _keys?
         .Where(entry => entry.Key.KeyId == id && (entry.RetiresUtc is null || clock.GetUtcNow() < entry.RetiresUtc))
         .Select(entry => entry.Key) ?? [];
 
-    private KeyEntry[]? Load()
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        lock (_lock)
+        while (!IsAvailable)
         {
-            if (_keys is not null) return _keys;
-            if (_failedAt is long failed && clock.GetElapsedTime(failed) < TimeSpan.FromSeconds(30)) return null;
+            await Task.Delay(TimeSpan.FromSeconds(5), clock, stoppingToken);
+            if (TryLoad(TimeSpan.FromSeconds(15), stoppingToken, retry: true))
+                logger.LogWarning("The JWT signing key set is now available.");
+        }
+    }
 
-            try
-            {
-                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                return _keys = _specs.Select(spec => ReadKey(spec, deadline.Token)).ToArray();
-            }
-            catch (Exception error) when (IsLoadFailure(error))
-            {
-                _failedAt = clock.GetTimestamp();
-                logger.LogError(error, "Could not prepare the JWT signing key set.");
-                return null;
-            }
+    private bool TryLoad(TimeSpan timeout, CancellationToken stoppingToken, bool retry = false)
+    {
+        try
+        {
+            using var deadline = new CancellationTokenSource(timeout, clock);
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, deadline.Token);
+            _keys = _specs.Select(spec => ReadKey(spec, cancellation.Token)).ToArray();
+            return true;
+        }
+        catch (Exception error) when (retry || IsLoadFailure(error))
+        {
+            stoppingToken.ThrowIfCancellationRequested();
+            if (IsLoadFailure(error)) logger.LogError(error, "Could not prepare the JWT signing key set.");
+            else logger.LogError("Could not prepare the JWT signing key set ({FailureType}).", error.GetType().Name);
+            return false;
         }
     }
 

@@ -120,7 +120,7 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     public async Task UnavailableKeySetKeepsLivenessAndBlocksWritesUntilRecovery()
     {
         var user = await fixture.CreateUserAsync();
-        var clock = new TestClock();
+        var clock = new SigningKeyTestClock();
         var settings = Ring("old");
         settings["SessionValidation:KeyMaterial:old-version"] = null;
         await using var healthy = fixture.CreateFactory(settings: Ring("old"));
@@ -141,9 +141,9 @@ public sealed class SessionValidationTests(ApiFixture fixture)
         await ExpectGet(blocked, "/ready", HttpStatusCode.ServiceUnavailable);
 
         timed.Services.GetRequiredService<IConfiguration>()["SessionValidation:KeyMaterial:old-version"] = OldSecret;
-        clock.Advance(TimeSpan.FromSeconds(29));
         await ExpectGet(blocked, Profile, HttpStatusCode.ServiceUnavailable);
-        clock.Advance(TimeSpan.FromSeconds(1));
+        await clock.FireRetry();
+        await SigningKeyAvailabilityTests.KeyWorker(timed).WaitAsync(TimeSpan.FromSeconds(5), Ct);
         await ExpectGet(blocked, "/ready", HttpStatusCode.OK);
         await ExpectGet(blocked, Profile, HttpStatusCode.OK);
     }
