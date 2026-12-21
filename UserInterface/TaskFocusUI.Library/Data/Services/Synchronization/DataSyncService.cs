@@ -471,8 +471,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private bool PageRowsNeedRefresh(ClientSession session, DateTime today)
         {
             var previousDate = session.LastPageDecisionDate ?? _dataState.GetLastSync().Date;
-            return !SyncRowComparison.SameRows(_dataState.GetProjects()!, _dataState.GetWorkingProjects()!, SyncRowComparison.SameValues) ||
-                   !SyncRowComparison.SameRows(_dataState.GetContexts()!, _dataState.GetWorkingContexts()!, SyncRowComparison.SameValues) ||
+            return !SyncRowComparison.KeepRows(_dataState.GetProjects()!, _dataState.GetWorkingProjects()!, SyncRowComparison.SameContent) ||
+                   !SyncRowComparison.KeepRows(_dataState.GetContexts()!, _dataState.GetWorkingContexts()!, SyncRowComparison.SameContent) ||
                    (previousDate != today && _dataState.GetWorkingTasks()!.Any(task => task.DueDate is DateTime due &&
                        DuePresentation(due, previousDate) != DuePresentation(due, today)));
         }
@@ -1569,11 +1569,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             {
                 case ESyncableDataType.Project:
                     return PullCollection(session, (ProjectDisplayModel)data, _dataState.GetProjects()!,
-                        _dataState.GetChangedProjectData(), SyncRowComparison.SameValues, ref changed);
+                        _dataState.GetChangedProjectData(), SyncRowComparison.SameValues, SyncRowComparison.SameContent, ref changed);
 
                 case ESyncableDataType.Context:
                     return PullCollection(session, (ContextDisplayModel)data, _dataState.GetContexts()!,
-                        _dataState.GetChangedContextData(), SyncRowComparison.SameValues, ref changed);
+                        _dataState.GetChangedContextData(), SyncRowComparison.SameValues, SyncRowComparison.SameContent, ref changed);
                 default:
                     break;
             }
@@ -1582,7 +1582,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         }
 
         private DataSyncResult PullCollection<T>(ClientSession session, T row, List<T> saved, List<T> queue,
-            Func<T, T, bool> same, ref bool changed) where T : class, ISyncableData
+            Func<T, T, bool> same, Func<T, T, bool> sameContent, ref bool changed) where T : class, ISyncableData
         {
             lock (session.Gate)
             {
@@ -1597,7 +1597,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     return new() { NumRowsInserted = 1 };
                 }
                 bool updated = !same(saved[index], row);
-                changed |= updated;
+                changed |= !sameContent(saved[index], row);
                 saved[index] = row;
                 return new() { NumRowsUpdated = updated || row.ServerLastUpdated == _dataState.GetLastSync() ? 1 : 0 };
             }

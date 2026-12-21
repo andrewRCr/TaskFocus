@@ -404,22 +404,72 @@ public sealed class SyncPageRefreshTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ChangingOnlyATimestampRefreshesThePageRow(bool server)
+    public async Task NewTimestampsReachTheRowsAlreadyOnThePage(bool server)
     {
         _api.Add(1);
-        var remote = _api.Tasks[0];
-        remote.ServerLastUpdated = DateTimeOffset.Now.AddMinutes(-2);
+        AddCollections();
         await Load();
-        SetCursor(remote.ServerLastUpdated);
-        var lists = (Tasks, Projects, Contexts);
-        if (server) remote.ServerLastUpdated = remote.ServerLastUpdated.AddSeconds(1);
-        else remote.ClientLastUpdated = remote.ServerLastUpdated.AddSeconds(-1);
+        DateTimeOffset[] stamps = [_cursor.AddSeconds(1), _cursor.AddSeconds(2), _cursor.AddSeconds(3)];
+        if (server) (_api.Tasks[0].ServerLastUpdated, _api.Projects[0].ServerLastUpdated, _api.Contexts[0].ServerLastUpdated) = (stamps[0], stamps[1], stamps[2]);
+        else (_api.Tasks[0].ClientLastUpdated, _api.Projects[0].ClientLastUpdated, _api.Contexts[0].ClientLastUpdated) = (stamps[0], stamps[1], stamps[2]);
+        if (!server) _api.Projects[0].ServerLastUpdated = _api.Contexts[0].ServerLastUpdated = _cursor;
+        var (task, project, context) = (Tasks[0], Projects[0], Contexts[0]);
 
         await Sync();
 
-        AssertRebuilt(lists);
-        var task = Assert.Single(Tasks);
-        Assert.Equal((remote.ServerLastUpdated, remote.ClientLastUpdated), (task.ServerLastUpdated, task.ClientLastUpdated));
+        Assert.Empty(_events);
+        Assert.Same(task, Tasks[0]);
+        Assert.Same(project, Projects[0]);
+        Assert.Same(context, Contexts[0]);
+        Assert.Equal(stamps, server
+            ? [task.ServerLastUpdated, project.ServerLastUpdated, context.ServerLastUpdated]
+            : [task.ClientLastUpdated, project.ClientLastUpdated, context.ClientLastUpdated]);
+
+        using var rename = _data.CaptureTaskField(task, nameof(TaskModel.TaskName), "Later");
+        _data.AdmitEdit(rename);
+        await Sync();
+        Assert.Equal("Later", Assert.Single(_api.Tasks).TaskName);
+    }
+
+    [Fact]
+    public async Task ACompletedRowTakesTheServersCompletionTimeInPlace()
+    {
+        _api.Add(1);
+        await Load();
+        var row = Assert.Single(Tasks);
+        using var complete = _data.CaptureTaskField(row, nameof(TaskModel.Completed), true);
+        _data.AdmitEdit(complete);
+
+        await Sync();
+
+        Assert.Same(row, Assert.Single(Tasks));
+        Assert.NotNull(row.DateCompleted);
+        Assert.Equal(Assert.Single(_api.Tasks).DateCompleted, row.DateCompleted);
+    }
+
+    [Fact]
+    public async Task AnEditMadeDuringTheFetchStaysOnTheRowAndIsSentNext()
+    {
+        _api.Add(1);
+        _api.Tasks[0].ServerLastUpdated = DateTimeOffset.Now;
+        await Load();
+        var row = Assert.Single(Tasks);
+        _api.OnPull = () =>
+        {
+            using var rename = _data.CaptureTaskField(row, nameof(TaskModel.TaskName), "During");
+            _data.AdmitEdit(rename);
+        };
+
+        await Sync();
+
+        Assert.Same(row, Assert.Single(Tasks));
+        Assert.Equal("During", row.TaskName);
+        Assert.Equal("Task 1", Assert.Single(_api.Tasks).TaskName);
+
+        await Sync();
+
+        Assert.Same(row, Assert.Single(Tasks));
+        Assert.Equal("During", Assert.Single(_api.Tasks).TaskName);
     }
 
     [Fact]
