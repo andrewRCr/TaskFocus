@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Controllers;
+using Microsoft.Data.SqlClient;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
@@ -48,6 +49,7 @@ namespace TaskFocusAPI
             {
                 builder.Services.AddSingleton(TimeProvider.System);
                 builder.Services.AddSingleton<VersionedJwtKeys>();
+                builder.Services.AddHostedService(services => services.GetRequiredService<VersionedJwtKeys>());
                 builder.Services.AddScoped<AccountSessions>();
                 builder.Services.AddScoped<SessionBearerEvents>();
                 builder.Services.AddScoped<EmailChangeService>();
@@ -155,7 +157,7 @@ namespace TaskFocusAPI
             if (signInEnabled)
             {
                 var keys = app.Services.GetRequiredService<VersionedJwtKeys>();
-                _ = keys.IsAvailable;
+                keys.WarmUp();
                 var readinessKey = Encoding.UTF8.GetBytes(builder.Configuration["SessionValidation:ReadinessKey"] ?? "");
                 app.MapGet("/ready", (HttpRequest request) =>
                 {
@@ -178,7 +180,8 @@ namespace TaskFocusAPI
                 catch (Exception ex) when (action is { ControllerName: "User" or "Token" }
                     && !(ex is OperationCanceledException && context.RequestAborted.IsCancellationRequested))
                 {
-                    throw new InvalidOperationException($"Account action {action.ActionName} failed for user {context.User.FindFirstValue(ClaimTypes.NameIdentifier)} ({ex.GetType().Name}).");
+                    var number = FindSqlException(ex) is { } sql ? $", SQL {sql.Number}" : "";
+                    throw new InvalidOperationException($"Account action {action.ActionName} failed for user {context.User.FindFirstValue(ClaimTypes.NameIdentifier)} ({ex.GetType().Name}{number}).");
                 }
             });
 
@@ -213,6 +216,13 @@ namespace TaskFocusAPI
                 pattern: "{controller=Home}/{action=Index}/{id?}");
 
             app.Run();
+        }
+
+        private static SqlException? FindSqlException(Exception? error)
+        {
+            while (error is not null and not SqlException)
+                error = error.InnerException;
+            return error as SqlException;
         }
     }
 }
