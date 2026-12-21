@@ -1,5 +1,4 @@
 ﻿@inherits _ComponentStateAwareBase
-@using Microsoft.AspNetCore.Components.Sections
 @inject IAuthenticationService AuthService
 @inject AuthStateProvider AuthProvider
 @inject IDataService DataService
@@ -16,75 +15,64 @@
 @bind-IsValid="@_success" 
 @bind-Errors="@_errors" >
 
-    <MudGrid Spacing="3">
-        <MudStack Row="true" Class="mt-2" AlignItems="AlignItems.Center">
+    <div @onpaste="MarkEmailAsEntered">
 
-            <MudItem Class="col-auto" @onpaste="MarkEmailAsEntered">
+        <MudTextField @bind-Value="userModel.Email"
+        @bind-Value:after="MarkEmailAsEntered"
+        Immediate="@(!string.IsNullOrWhiteSpace(PrefillEmail))"
+        Variant="Variant.Outlined"
+        Margin="Margin.Dense"
+        Placeholder="Email Address"
+        InputType="InputType.Email"
+        autocomplete="username"
+        ErrorText=" "
+        OnlyValidateIfDirty="false"
+        Required="true"
+        RequiredError=" "
+        OnKeyUp="EnterKeyPressed"
+        Validation="@(new EmailAddressAttribute() {ErrorMessage = " "})" />
+    </div>
 
-                <MudTextField @bind-Value="userModel.Email"
-                @bind-Value:after="MarkEmailAsEntered"
-                Immediate="@(!string.IsNullOrWhiteSpace(PrefillEmail))"
-                Variant="Variant.Outlined" 
-                Margin="Margin.Dense"
-                Style="width: 235px"
-                Placeholder="Email Address" 
-                ErrorText=" " 
-                OnlyValidateIfDirty="false"
-                Required="true"
-                RequiredError=" "
-                OnKeyUp="EnterKeyPressed"
-                Validation="@(new EmailAddressAttribute() {ErrorMessage = " "})" />
-            </MudItem>
+    <MudTextField @bind-Value="userModel.Password"
+    @ref="_passwordField"
+    Variant="Variant.Outlined"
+    Margin="Margin.Dense"
+    Placeholder="Password"
+    Class="mt-3"
+    autocomplete="current-password"
+    ErrorText=" "
+    InputType="@_passwordInput"
+    TextChanged="SetAdornment"
+    Adornment="_passwordAdornment"
+    AdornmentIcon="@_passwordInputIcon"
+    OnAdornmentClick="ToggleShowPassword"
+    AdornmentAriaLabel="Show Password"
+    OnlyValidateIfDirty="false"
+    Required="true"
+    RequiredError=" "
+    OnKeyUp="EnterKeyPressed"
+    Validation="@(new Func<string, string?>(PasswordValidator))" />
 
-            <MudItem Class="col-auto">
-
-                <MudTextField @bind-Value="userModel.Password"
-                @ref="_passwordField"
-                Variant="Variant.Outlined"
-                Margin="Margin.Dense"
-                Placeholder="Password"
-                Style="width: 235px"
-                ErrorText=" "
-                InputType="@_passwordInput"
-                TextChanged="SetAdornment"
-                Adornment="_passwordAdornment"
-                AdornmentIcon="@_passwordInputIcon"
-                OnAdornmentClick="ToggleShowPassword"
-                AdornmentAriaLabel="Show Password"
-                OnlyValidateIfDirty="false"
-                Required="true"         
-                RequiredError=" "
-                OnKeyUp="EnterKeyPressed"
-                Validation="@(new Func<string, string?>(PasswordValidator))" />
-            </MudItem>
-
-            <MudItem Class="col-auto mr-2">
-
-                <MudButton Disabled="_working"
-                Variant="Variant.Filled"
-                Color="Color.Primary"
-                OnClick="ValidateAndExecute">
-                    @if (_working)
-                    {
-                        <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" />
-                    }
-                    Login
-                </MudButton>
-
-            </MudItem>
-
-        </MudStack>
-    </MudGrid>
+    <MudButton Disabled="_working"
+    Class="mt-4"
+    FullWidth="true"
+    Variant="Variant.Filled"
+    Color="Color.Primary"
+    OnClick="ValidateAndExecute">
+        @if (_working)
+        {
+            <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" />
+        }
+        Login
+    </MudButton>
 
 </MudForm>
 
 @if (!string.IsNullOrEmpty(_authenticationError))
 {
-    <SectionContent SectionName="SignInWarning">
-        <div class="sign-in-warning mx-3 mt-3">
-            <MudAlert Severity="_authenticationErrorSeverity">@_authenticationError</MudAlert>
-        </div>
-    </SectionContent>
+    <div class="sign-in-warning mt-4">
+        <MudAlert Severity="_authenticationErrorSeverity">@_authenticationError</MudAlert>
+    </div>
 }
 
 @code {
@@ -238,6 +226,8 @@
         else
         {
             bool confirmed = await DataService.CheckUserEmailConfirmed(attemptLoginUserModel);
+            // leaving the page gives the attempt up; going on could replace a newer sign-in
+            if (_disposed) return;
             if (!confirmed)
             {
                 bool passwordValid = await DataService.CheckPasswordValid(new CheckPasswordModel
@@ -245,6 +235,7 @@
                     Email = email,
                     Password = userModel.Password
                 });
+                if (_disposed) return;
                 if (passwordValid)
                 {
                     var confirmationUrl = QueryHelpers.AddQueryString("/unconfirmedemail", "email", email);

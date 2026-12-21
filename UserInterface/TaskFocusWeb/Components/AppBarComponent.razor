@@ -5,50 +5,32 @@
 
 <MudAppBar Bottom="true" 
 Fixed="true" 
-Color="Color.Transparent" 
 Elevation="0" >
 
+    @if (!InitialLoadFailed && DataService.IsDataStateLoaded())
+    {
+        <MudIconButton Class="rounded-circle ml-sm-n3"
+        Icon="@Icons.Material.Filled.Add"
+        Color="Color.Primary"
+        Variant="Variant.Filled"
+        Size="Size.Large"
+        OnClick="ShowNewTaskInput" />
+    }
 
-        <MudGrid Justify="Justify.Center">
+    <MudSpacer />
 
-            <MudItem xs="1" Class="mt-2">
-
-            @if (!InitialLoadFailed && DataService.IsDataStateLoaded())
-            {
-                <MudIconButton Class="rounded-circle"
-                Icon="@Icons.Material.Filled.Add"
-                Color="Color.Primary"
-                Variant="Variant.Filled"
-                Size="Size.Large"
-                Edge="Edge.Start"
-                OnClick="ShowNewTaskInput" />
-            }
-
-            </MudItem>
-
-            <MudItem xs="10">
-                <MudSpacer />
-            </MudItem>
-
-            <MudItem xs="1" Class="mt-2">
-                <MudStack Row="true" Justify="Justify.FlexEnd">
-                    @if (InitialLoadFailed)
-                    {
-                        <MudText>Initialization failed</MudText>
-                    }
-                    else if (DataService.IsDataStateLoaded())
-                    {
-                        <WorkspaceSaveStatus />
-                    }
-                    else
-                    {
-                        <MudText>Initializing...</MudText>
-                    }
-                </MudStack>
-            </MudItem>
-
-        </MudGrid>
-    
+    @if (InitialLoadFailed)
+    {
+        <MudText>Initialization failed</MudText>
+    }
+    else if (DataService.IsDataStateLoaded())
+    {
+        <WorkspaceSaveStatus />
+    }
+    else
+    {
+        <MudText>Initializing...</MudText>
+    }
 
 </MudAppBar>
 

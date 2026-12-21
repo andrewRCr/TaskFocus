@@ -2,6 +2,7 @@
 @inherits _ComponentStateAwareBase
 @inject NavigationManager NavManager
 @inject IDataService DataService
+@inject IScrollManager ScrollManager
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -12,32 +13,29 @@
     </div>
 }
 
-<ProcessingOverlay Visible="_loading">
-    <ChildContent>
+<AuthorizeView>
+    <NotAuthorized>
+        <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="mt-6">
 
-        @if (!_isAuthenticated)
-        {
-            <MudContainer MaxWidth="MaxWidth.ExtraSmall" Class="mt-6">
+            @if (!string.IsNullOrEmpty(_alertMessage))
+            {
+                <MudAlert Class="mb-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
+            }
 
-                <MudText Typo="Typo.button" Color="Color.Primary">
-                    Not Authenticated
-                </MudText>
+            <MudText Typo="Typo.button" Color="Color.Primary">
+                Sign in
+            </MudText>
 
-                <MudPaper Elevation="25" Class="mt-2">
-                    <MudText Class="pt-4 px-4 text-center">
-                        Please log in to continue.
-                    </MudText>
+            <MudPaper Elevation="25" Class="mt-2 pa-4">
+                <LoginWidget />
 
-                    <MudText Class="pb-4 px-4 text-center">
-                        New user? Click <MudLink Href="/register">here</MudLink> to register.
-                    </MudText>
-
-                </MudPaper>
-
-                <MudText Class="mt-5 pb-2 px-4 text-center">
+                <div class="d-flex justify-space-between mt-4">
                     <MudLink Color="Color.Inherit" OnClick="ToggleForgotPasswordForm">Forgot password?</MudLink>
-                </MudText>
+                    <MudLink Href="/register">Register</MudLink>
+                </div>
+            </MudPaper>
 
+            <ProcessingOverlay Visible="_loading">
                 @if (_forgotPassword)
                 {
                     <MudPaper Elevation="25" Class="mt-3 px-4">
@@ -50,7 +48,6 @@
                             <MudTextField T="string"
                                           @bind-Value="_userModel.Email"
                                           Label="Email Address"
-                                          Style="width: 350px;"
                                           Margin="Margin.Normal"
                                           Validation="@(new EmailAddressAttribute() {ErrorMessage = "Please provide a valid email address."})"
                                           Class="pa-2" />
@@ -67,17 +64,11 @@
                         </MudForm>
                     </MudPaper>
                 }
+            </ProcessingOverlay>
 
-                @if (!string.IsNullOrEmpty(_alertMessage))
-                {
-                    <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
-                }
-
-            </MudContainer>
-        }
-
-    </ChildContent>
-</ProcessingOverlay>
+        </MudContainer>
+    </NotAuthorized>
+</AuthorizeView>
 
 @code {
     private bool _loading = false;
@@ -167,6 +158,7 @@
         finally
         {
             _loading = false;
+            await ScrollManager.ScrollToTopAsync(null); // where the answer shows
         }
     }
 
