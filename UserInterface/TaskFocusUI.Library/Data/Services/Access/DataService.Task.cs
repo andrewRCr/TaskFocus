@@ -101,7 +101,7 @@ namespace TaskFocusUI.Library.Data.Services
         private bool UpdateWorkingTasksFromDataState(bool force = false)
         {
             var rows = _dataState.GetTasks()!.ConvertAll(ProjectTask);
-            if (!force && _dataState.GetWorkingTasks() is { } current && SyncRowComparison.SameRows(rows, current, SyncRowComparison.SameValues))
+            if (!force && _dataState.GetWorkingTasks() is { } current && SyncRowComparison.KeepRows(rows, current, SyncRowComparison.SameContent))
                 return false;
             _dataState.SetWorkingTasks(rows);
             return true;

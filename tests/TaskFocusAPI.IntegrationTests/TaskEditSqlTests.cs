@@ -82,6 +82,94 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
     }
 
     [Theory]
+    [InlineData("complete")]
+    [InlineData("reopen")]
+    [InlineData("name")]
+    [InlineData("star")]
+    [InlineData("date")]
+    [InlineData("order")]
+    [InlineData("assign")]
+    [InlineData("rename project")]
+    [InlineData("rename context")]
+    [InlineData("order project")]
+    [InlineData("add task")]
+    [InlineData("add linked task")]
+    [InlineData("add project")]
+    [InlineData("add context")]
+    public async Task ASavedChangeKeepsThePageRowsAtTheNextFullSync(string change)
+    {
+        var user = await fixture.CreateUserAsync();
+        using var server = await fixture.CreateAuthenticatedClientAsync(user);
+        var session = new Session(server, user.Id);
+        var time = DateTimeOffset.Now;
+        var project = await new ProjectEndpoint(session).AddProject(new() { ProjectName = "Project", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time }, user.Id);
+        var context = await new ContextEndpoint(session).AddContext(new() { ContextName = "Context", OrderIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time }, user.Id);
+        var tasks = new TaskEndpoint(session);
+        await tasks.AddTask(new() { TaskName = "Linked", ProjectId = project.Id, ContextId = context.Id, ProjectIndex = 0, ContextIndex = 0, Completed = change == "reopen", ClientLastUpdated = time, ServerLastUpdated = time }, user.Id);
+        await tasks.AddTask(new() { TaskName = "Inbox", InboxIndex = 0, ClientLastUpdated = time, ServerLastUpdated = time }, user.Id);
+
+        var (data, sync) = MakeClient(session, saveImmediately: true);
+        try
+        {
+            Assert.True(await sync.TrySync());
+            var linked = data.GetDataStateTasks()!.Single(row => row.TaskName == "Linked");
+            var inbox = data.GetDataStateTasks()!.Single(row => row.TaskName == "Inbox");
+            void Task(TaskDisplayModel row, string field, object? value)
+            {
+                using var edit = data.CaptureTaskField(row, field, value);
+                data.AdmitEdit(edit);
+            }
+            void Rename(ICollectionDisplayModel row, string name)
+            {
+                using var edit = data.CaptureRename(row, name);
+                Assert.Null(data.SaveCollectionRename(edit));
+            }
+            switch (change)
+            {
+                case "complete": Task(linked, nameof(TaskModel.Completed), true); break;
+                case "reopen": Task(linked, nameof(TaskModel.Completed), false); break;
+                case "name": Task(linked, nameof(TaskModel.TaskName), "Renamed"); break;
+                case "star": Task(linked, nameof(TaskModel.Starred), true); break;
+                case "date": Task(linked, nameof(TaskModel.DueDate), DateTime.Now.Date.AddDays(3)); break;
+                case "order": Task(inbox, nameof(TaskModel.InboxIndex), 5); break;
+                case "assign": Task(inbox, nameof(TaskModel.ProjectId), project.Id); break;
+                case "rename project": Rename(data.GetDataStateProjects()!.Single(), "Renamed"); break;
+                case "rename context": Rename(data.GetDataStateContexts()!.Single(), "Renamed"); break;
+                case "order project": data.SaveCollectionOrder([(data.GetDataStateProjects()!.Single(), 3)]); break;
+                case "add task": data.AddTask(new() { TaskName = "New" }); break;
+                case "add linked task": data.AddTask(new() { TaskName = "New", ProjectId = project.Id, ProjectName = "Project" }); break;
+                case "add project": Assert.NotNull(data.AddProject(new() { ProjectName = "New" })); break;
+                case "add context": Assert.NotNull(data.AddContext(new() { ContextName = "New" })); break;
+            }
+            Assert.True(sync.SaveSnapshot.Pending);
+            for (int i = 0; i < 100 && (sync.SaveSnapshot.Pending || sync.SaveSnapshot.Writing || sync.SaveSchedule.Saving); i++)
+                await System.Threading.Tasks.Task.Delay(100, TestContext.Current.CancellationToken);
+            Assert.False(sync.SaveSnapshot.Pending);
+            var pageTasks = data.GetDataStateTasks()!.ToArray();
+            var pageProjects = data.GetDataStateProjects()!.ToArray();
+            var pageContexts = data.GetDataStateContexts()!.ToArray();
+
+            Assert.True(await sync.TrySync());
+
+            Assert.Equal<TaskDisplayModel>(pageTasks, data.GetDataStateTasks()!, ReferenceEqualityComparer.Instance);
+            Assert.Equal<ProjectDisplayModel>(pageProjects, data.GetDataStateProjects()!, ReferenceEqualityComparer.Instance);
+            Assert.Equal<ContextDisplayModel>(pageContexts, data.GetDataStateContexts()!, ReferenceEqualityComparer.Instance);
+            foreach (var stored in await tasks.GetAllTasksForUser())
+            {
+                var row = pageTasks.Single(row => row.Id == stored.Id);
+                Assert.Equal((stored.TaskName, stored.Completed, stored.Starred, stored.DueDate, stored.ProjectName, stored.ContextName),
+                    (row.TaskName, row.Completed, row.Starred, row.DueDate, row.ProjectName, row.ContextName));
+                Assert.Equal((stored.ServerLastUpdated, stored.ClientLastUpdated, stored.DateCompleted),
+                    (row.ServerLastUpdated, row.ClientLastUpdated, row.DateCompleted));
+            }
+        }
+        finally
+        {
+            data.ResetDataStateOnLogout();
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task FinalSaveStoresARejectedNewTaskWithoutItsDeletedParent(bool projectMissing)
@@ -233,7 +321,7 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         data.AdmitEdit(edit);
     }
 
-    private static (DataService Data, DataSyncService Sync) MakeClient(IAPIHelper api)
+    private static (DataService Data, DataSyncService Sync) MakeClient(IAPIHelper api, bool saveImmediately = false)
     {
         var mapper = new MapperConfiguration(m =>
         {
@@ -251,7 +339,7 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         var contexts = new ContextEndpoint(api);
         var data = new DataService(mapper, helper, state, users, tasks, projects, contexts, NullLogger<DataService>.Instance);
         return (data, new DataSyncService(mapper, helper, state, users, tasks, projects, contexts,
-            NullLogger<DataSyncService>.Instance, data));
+            NullLogger<DataSyncService>.Instance, data, saveImmediately: saveImmediately));
     }
 
     private sealed class Session(HttpClient client, string userId) : IAPIHelper
