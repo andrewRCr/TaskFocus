@@ -38,6 +38,7 @@ namespace TaskFocusWeb
             // dependency injection
             builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
             builder.Services.AddScoped<SessionLogout>();
+            builder.Services.AddScoped<DemoSignIn>();
             builder.Services.AddScoped<WorkspaceSaveGuard>();
             builder.Services.AddAuthorizationCore();
             builder.Services.AddCascadingAuthenticationState();

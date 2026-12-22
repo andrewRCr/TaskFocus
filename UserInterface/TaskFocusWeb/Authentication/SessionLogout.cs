@@ -13,6 +13,7 @@ public sealed class SessionLogout(
     AuthStateProvider auth,
     IAuthenticationService authentication,
     AppState app,
+    TaskFocusUI.Library.Models.ILoggedInUserModel user,
     NavigationManager navigation,
     IJSRuntime js)
 {
@@ -51,7 +52,7 @@ public sealed class SessionLogout(
     internal void ObserveSignInRequired(int generation, CancellationToken session)
     {
         if (!IsActive && Notice is null && IsCurrent(generation, session))
-            SetNotice("Sign in again to resume syncing.", generation, session);
+            SetNotice(DemoSignIn.IsDemo(user.Id) ? "The demo has ended." : "Sign in again to resume syncing.", generation, session);
     }
 
     private void SetNotice(string notice, int generation, CancellationToken session)

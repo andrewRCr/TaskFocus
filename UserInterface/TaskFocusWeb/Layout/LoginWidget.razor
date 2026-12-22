@@ -4,6 +4,7 @@
 @inject IDataService DataService
 @inject NavigationManager NavManager
 @inject IJSRuntime JS
+@inject DemoSignIn Demo
 
 @if (_working)
 {
@@ -59,11 +60,16 @@
     Variant="Variant.Filled"
     Color="Color.Primary"
     OnClick="ValidateAndExecute">
-        @if (_working)
+        @if (_working && !_startingDemo)
         {
             <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" />
         }
         Login
+    </MudButton>
+
+    <MudButton Disabled="_working" Class="mt-2" FullWidth="true" Variant="Variant.Outlined" Color="Color.Primary" OnClick="StartDemoAsync">
+        @if (_startingDemo) { <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" /> }
+        Try the demo
     </MudButton>
 
 </MudForm>
@@ -98,6 +104,7 @@
     private MudBlazor.Adornment _passwordAdornment = Adornment.None;
 
     private bool _working = false;
+    private bool _startingDemo;
 
     protected override void OnInitialized()
     {
@@ -158,6 +165,8 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // asked for by an ended demo's notice
+        if (firstRender && Demo.StartRequested) { Demo.StartRequested = false; await StartDemoAsync(); }
         if (_focusPassword)
         {
             _focusPassword = false;
@@ -203,6 +212,24 @@
             _working = false;
             StateHasChanged();
         }
+    }
+
+    private async Task StartDemoAsync(MouseEventArgs? click = null)
+    {
+        // a double click's second click would use up another start after a quick failure
+        if (_working || click?.Detail > 1) return;
+        int generation = AuthProvider.Generation;
+        _authenticationError = string.Empty;
+        _attemptCanShowError = _working = _startingDemo = true;
+        StateHasChanged();
+        try
+        {
+            var failure = await Demo.StartAsync(() => !_disposed && AuthProvider.IsCurrent(generation));
+            if (failure is null && !_disposed) { AppState.ClearAlertMessage(); NavManager.NavigateTo("/inbox"); }
+            else if (failure is { Length: > 0 }) ShowLoginError(failure, Severity.Warning);
+        }
+        catch (Exception ex) { var (message, severity) = AuthenticationService.DescribeFailure(ex); ShowLoginError(message, severity); }
+        finally { _working = _startingDemo = false; StateHasChanged(); }
     }
 
     private void ShowLoginError(string message = AuthenticationService.RefusedMessage,
