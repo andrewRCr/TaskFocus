@@ -2,12 +2,12 @@
 @implements IDisposable
 @inject SessionLogout Logout
 @inject WorkspaceSaveGuard SaveGuard
-@using Microsoft.AspNetCore.Components.Sections
 @inject IDataService DataService
 @inject IDataSyncService DataSyncService
 @inject AuthenticationStateProvider AuthenticationProvider
 @inject IBrowserViewportService BrowserViewport
 @inject ISnackbar Snackbar
+@inject NavigationManager Navigation
 
 <MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="_customTheme" />
 <MudPopoverProvider />
@@ -16,13 +16,13 @@
 
 <MudLayout Class="@(AuthState.IsCompletedSuccessfully ? "app-ready" : "app-loading")">
 
-    <!-- top app bar; logo + menu drawer toggle (if authenticated); login or auth widget -->
+    <!-- top app bar; logo + menu drawer toggle (if authenticated); auth widget or sign-in link -->
     <MudAppBar Elevation="0" >
         <AuthorizeView>
             <Authorized>
                 <MudIconButton Icon="@Icons.Material.Filled.Menu" 
                 Color="Color.Inherit" 
-                Class="ml-n5" 
+                Class="ml-n3 ml-sm-n5"
                 OnClick="@((e) => DrawerToggle())" />
             </Authorized>
             <NotAuthorized>
@@ -48,26 +48,28 @@
             <NotAuthorized>
                 @if (!AuthProvider.SessionRestoreFailed)
                 {
-                    <LoginWidget />
+                    var onStartPage = new Uri(Navigation.Uri).AbsolutePath == "/";
+                    <MudButton Color="Color.Primary" Href="@(onStartPage ? "/register" : SignInUrl())">@(onStartPage ? "Register" : "Sign in")</MudButton>
                 }
             </NotAuthorized>
         </AuthorizeView>
 
     </MudAppBar>
 
-    <MudStack Row="true">
+    <MudStack Row="true" Spacing="0">
 
         <!-- nav menu drawer; only visible if authenticated-->
         <AuthorizeView>
             <Authorized>
 
-                <!-- behind-drawer mini nav menu (for when drawer collpased) -->
-                <MudStack>
-                    <div class="mt-6 mb-6"/>
-                    <NavMenuMini ShowBorderHighlight="true" />
-                </MudStack>
-
-                <MudDivider Vertical />
+                <!-- mini nav menu for when the drawer is collapsed; phones use the drawer only -->
+                <div class="nav-rail d-none d-sm-flex">
+                    <MudStack>
+                        <div class="mt-6 mb-6"/>
+                        <NavMenuMini ShowBorderHighlight="true" />
+                    </MudStack>
+                    <MudDivider Vertical />
+                </div>
 
                 <MudDrawer @bind-Open="@_drawerOpen" 
                 Elevation="25" 
@@ -98,8 +100,7 @@
         </AuthorizeView>
 
         <!-- body positioning; different if drawer visible (offset) -->
-        <MudMainContent>
-            <SectionOutlet SectionName="SignInWarning" />
+        <MudMainContent Style="min-width: 0;">
             @if (Logout.IsSaving)
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</MudAlert>
@@ -122,9 +123,10 @@
 
             <AuthorizeView>
                 <Authorized>
-                    <div class="col-12  col-xxl-10" style="margin-left: 8px;" inert="@Logout.IsActive">
+                    <!-- the bottom padding lets the last row scroll clear of the bottom bar -->
+                    <MudContainer MaxWidth="MaxWidth.Large" Gutters="false" Class="ml-0 px-2 pb-16" inert="@Logout.IsActive">
                         @Body
-                    </div>
+                    </MudContainer>
                 </Authorized>
 
                 <NotAuthorized>
@@ -220,7 +222,15 @@
             {
                 Background = "#27272f"
         },
+            ZIndex = new ZIndex { AppBar = 1150 } // below calendars and lists, which would open behind the bars
     };
+
+    private string SignInUrl()
+    {
+        var (returnUrl, confirmationEmail) = SignInRedirect.GetLoginReturnUrl(Navigation);
+        var email = SignInRedirect.ConfirmationQuery(new Uri(Navigation.Uri)).GetValueOrDefault("email");
+        return SignInRedirect.LoginUrl(returnUrl, confirmationEmail, email);
+    }
 
     protected void DrawerToggle()
     {

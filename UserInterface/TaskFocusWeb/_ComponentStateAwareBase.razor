@@ -14,7 +14,7 @@
     public Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private CancellationToken _session;
-    private bool _disposed;
+    protected bool _disposed;
     protected bool SessionIsCurrent => !_session.IsCancellationRequested;
     protected bool CanUseSession => !_disposed && SessionIsCurrent && DataService.CanEdit;
     protected bool _isAuthenticated = false;
