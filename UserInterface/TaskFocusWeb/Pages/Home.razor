@@ -30,7 +30,9 @@
                 <LoginWidget />
 
                 <div class="d-flex justify-space-between mt-4">
-                    <MudLink Color="Color.Inherit" OnClick="ToggleForgotPasswordForm">Forgot password?</MudLink>
+                    <!-- a link without an address gets no tab stop of its own -->
+                    <MudLink Color="Color.Inherit" OnClick="ToggleForgotPasswordForm" tabindex="0"
+                             @onkeydown="@(args => { if (args.Key is "Enter" or " ") ToggleForgotPasswordForm(); })">Forgot password?</MudLink>
                     <MudLink Href="/register">Register</MudLink>
                 </div>
             </MudPaper>

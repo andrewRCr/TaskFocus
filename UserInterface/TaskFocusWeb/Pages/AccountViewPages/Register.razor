@@ -52,31 +52,28 @@
                             <MudForm @ref="_registerForm" 
                                      @bind-IsValid="@_success" 
                                      @bind-Errors="@_errors" 
-                                     Model="userModel">
+                                     Model="userModel"
+                                     Style="width: 350px; max-width: 100%;">
 
                                 <MudTextField T="string"
                                               @bind-Value="userModel.FirstName"
                                               Label="First Name"
-                                              Style="width: 350px;"
                                               Validation="@(new Func<string, IEnumerable<string>>(FirstNameValidator))" />
 
                                 <MudTextField T="string"
                                               @bind-Value="userModel.LastName"
                                               Label="Last Name"
-                                              Style="width: 350px;"
                                               Validation="@(new Func<string, IEnumerable<string>>(LastNameValidator))" />
 
                                 <MudTextField T="string"
                                               @bind-Value="userModel.Email"
                                               Label="Email address"
-                                              Style="width: 350px;"
                                               Validation="@(new EmailAddressAttribute() {ErrorMessage = "Please provide a valid email address."})" />
 
                                 <MudTextField T="string"
                                               Label="Password"
                                               @bind-Value="userModel.Password"
                                               @ref="_pwField1"
-                                              Style="width: 350px;"
                                               InputType="@_passwordInput"
                                               Adornment="Adornment.End"
                                               AdornmentIcon="@_passwordInputIcon"
@@ -88,7 +85,6 @@
                                               Label="Confirm Password"
                                               @bind-Value="userModel.ConfirmPassword"
                                               InputType="@_passwordInput"
-                                              Style="width: 350px;"
                                               Adornment="Adornment.End"
                                               AdornmentIcon="@_passwordInputIcon"
                                               OnAdornmentClick="ToggleShowPassword"

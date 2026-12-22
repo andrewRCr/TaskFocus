@@ -108,43 +108,33 @@
 
                     <MudContainer MaxWidth="MaxWidth.Medium">
 
-                        <MudGrid>
-                            <MudStack Class="mt-3 mb-3 ml-7" 
-                            Row="true" 
-                            AlignItems="AlignItems.Center" 
-                            Spacing="4">
+                        <!-- the names share a line where there is room -->
+                        <div class="mt-3 ml-4" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); max-width: 370px; column-gap: 16px;">
+                            <MudTextField MaxLength="50"
+                            Variant="Variant.Text"
+                            Margin="Margin.Dense"
+                            HelperText="First Name"
+                            data-save-editor="@EditorKey(nameof(LocalCurrentUser.FirstName))"
+                            data-save-baseline="@LocalCurrentUser.FirstName"
+                            @bind-Value="LocalCurrentUser.FirstName" />
 
-                                <MudItem xs="5">
-                                    <MudTextField MaxLength="50" 
-                                    Variant="Variant.Text" 
-                                    Margin="Margin.Dense" 
-                                    HelperText="First Name" 
-                                    data-save-editor="@EditorKey(nameof(LocalCurrentUser.FirstName))"
-                                    data-save-baseline="@LocalCurrentUser.FirstName"
-                                    @bind-Value="LocalCurrentUser.FirstName" />
-                                </MudItem>
+                            <MudTextField MaxLength="50"
+                            Variant="Variant.Text"
+                            Margin="Margin.Dense"
+                            HelperText="Last Name"
+                            data-save-editor="@EditorKey(nameof(LocalCurrentUser.LastName))"
+                            data-save-baseline="@LocalCurrentUser.LastName"
+                            @bind-Value="LocalCurrentUser.LastName" />
 
-                                <MudItem xs="5">
-                                    <MudTextField MaxLength="50" 
-                                    Variant="Variant.Text" 
-                                    Margin="Margin.Dense" 
-                                    HelperText="Last Name" 
-                                    data-save-editor="@EditorKey(nameof(LocalCurrentUser.LastName))"
-                                    data-save-baseline="@LocalCurrentUser.LastName"
-                                    @bind-Value="LocalCurrentUser.LastName" />
-                                </MudItem>
-
-                            </MudStack>
-                        </MudGrid>
-
-                        <!-- disabled email address display -->
-                        <MudTextField Class="ml-4"
-                        Style="width:370px;"
-                        Disabled="true"
-                        Variant="Variant.Text"
-                        Margin="Margin.Dense"
-                        HelperText="Email Address"
-                        @bind-Value="LocalCurrentUser.Email" />
+                            <!-- disabled email address display -->
+                            <div class="mt-3" style="grid-column: 1 / -1;">
+                                <MudTextField Disabled="true"
+                                Variant="Variant.Text"
+                                Margin="Margin.Dense"
+                                HelperText="Email Address"
+                                @bind-Value="LocalCurrentUser.Email" />
+                            </div>
+                        </div>
 
                         <!-- email/password update buttons (open dialogs) -->
                         <MudButton Class="mt-5 ml-4"
@@ -241,7 +231,6 @@
                     Margin="Margin.Dense"
                     @bind-Value="_userModel.Email"
                     Disabled="@_loading"
-                    Style="width: 350px;"
                     Validation="@(new EmailAddressAttribute() {ErrorMessage = "Please provide a valid email address."})" />
                 </MudForm>
             </MudPaper>
@@ -285,7 +274,7 @@
             {
                 <MudPaper Outlined Style="background-color: #373740;" Class="pa-2 ma-0 mb-1" Elevation="3">
                     <MudForm @ref="_updatePasswordForm" @bind-IsValid="_passwordFormIsValid">
-                        <MudTextField T="string" Label="Recovery email" @bind-Value="_recoveryEmail"
+                        <MudTextField T="string" Label="Recovery email" ShrinkLabel="true" Margin="Margin.Dense" Class="mb-2" @bind-Value="_recoveryEmail"
                                       InputType="InputType.Email" Required="true" Disabled="_loading"
                                       Validation="@(new EmailAddressAttribute { ErrorMessage = "Enter a valid email address." })" />
                     </MudForm>
