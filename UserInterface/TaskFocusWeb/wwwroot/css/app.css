@@ -53,6 +53,17 @@ a, .btn-link {
     }
 }
 
+/* a touch puts this drop target in the list before the drag begins; without room of its own it can't move the rows out from under a tap */
+.mud-drop-item-preview-start {
+    position: relative !important;
+    margin: -4px 0 -16px;
+}
+
+/* a finger drags a task by its handle and scrolls anywhere else */
+.mud-main-content .mud-drop-item[draggable=true] {
+    touch-action: manipulation;
+}
+
 @media (max-width: 599.98px) {
     .mud-main-content .mud-treeview-group {
         margin-left: 0;

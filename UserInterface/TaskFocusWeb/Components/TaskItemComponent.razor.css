@@ -1,0 +1,142 @@
+.task-row {
+    container-type: inline-size;
+    display: flex;
+    align-items: start;
+    padding: 2px 4px;
+}
+
+.task-handle {
+    flex: none;
+    padding: 6px 0;
+    color: #77777f;
+}
+
+/* a finger drags a task by its handle, in a list that can be reordered */
+[draggable=true] .task-handle {
+    touch-action: none;
+}
+
+/* the negative margins keep the full tap area and level the icons with the name's first line */
+.task-row ::deep .task-done {
+    flex: none;
+    margin: -4px 0;
+}
+
+.task-star {
+    margin: -6px 0;
+}
+
+.task-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    flex: 1;
+    min-width: 0;
+    outline: none;
+}
+
+.task-main ::deep .mud-input-control {
+    margin: 0;
+}
+
+.task-name {
+    padding-top: 6px;
+}
+
+.task-name ::deep .mud-input-clear-button {
+    margin: 0;
+    padding: 0;
+}
+
+.task-star:not(.starred) {
+    visibility: hidden;
+}
+
+.task-summary, .task-fields {
+    grid-column: 1 / -1;
+}
+
+.task-summary:empty {
+    display: none;
+}
+
+.task-summary {
+    margin-top: -3px;
+    padding-bottom: 6px;
+    color: #9a9aa4;
+    font: 14px/20px var(--mud-typography-default-family);
+    overflow-wrap: anywhere;
+}
+
+.task-summary span + span::before {
+    content: "·";
+    padding: 0 8px;
+    color: #84848d;
+}
+
+.task-row .overdue, .overdue ::deep input {
+    color: #ff6f80;
+}
+
+.task-row .due-today, .due-today ::deep input {
+    color: #6fcf7c;
+}
+
+.completed .task-summary {
+    font-style: italic;
+    opacity: .6;
+}
+
+.task-fields {
+    display: flex;
+    align-items: center;
+    gap: 0 8px;
+    padding: 4px 0;
+}
+
+.task-due {
+    flex: 0 1 150px;
+}
+
+.task-list {
+    flex: 0 1 200px;
+}
+
+.task-fields ::deep .task-delete {
+    margin: 0 4px 0 auto;
+}
+
+/* closed: the name and what is set; a row with an error to correct stays open */
+.task-main:not(:focus-within, .in-use, [data-held], :has(.mud-input-error)) .task-fields {
+    display: none;
+}
+
+.task-main:not(:focus-within, .in-use, [data-held], :has(.mud-input-error)) .task-name ::deep .mud-input-clear-button,
+.task-main:not(:focus-within, .in-use, [data-held], :has(.mud-input-error)) .task-name ::deep .mud-input::before {
+    visibility: hidden;
+}
+
+/* open: the fields instead of the summary */
+.task-main:is(:focus-within, .in-use, [data-held], :has(.mud-input-error)) .task-summary {
+    display: none;
+}
+
+.task-main:is(:focus-within, .in-use, [data-held], :has(.mud-input-error)) .task-star {
+    visibility: visible;
+}
+
+@media (hover: hover) {
+    .task-row:not(.completed):hover .task-star {
+        visibility: visible;
+    }
+}
+
+/* by the row's own width, because the open menu narrows it as much as a smaller screen does */
+@container (max-width: 639.98px) {
+    .task-fields {
+        flex-wrap: wrap;
+    }
+
+    .task-due, .task-list {
+        flex: 1 1 40%;
+    }
+}

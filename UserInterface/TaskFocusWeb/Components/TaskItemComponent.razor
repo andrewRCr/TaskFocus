@@ -1,45 +1,27 @@
 ﻿@inherits _ComponentStateAwareBase
-@implements IBrowserViewportObserver
-@implements IAsyncDisposable
 @inject IDataService DataService
 @inject ISnackbar Snackbar
 @inject WorkspaceSaveGuard SaveGuard
 
 @if (TaskParam != null)
 {
-    <MudStack Row="true"
-    @onmouseover="()=> SetElementsActive(true)" 
-    @onmouseleave="()=> SetElementsActive(false)">
+    <div class="task-row @(TaskParam.Completed ? "completed" : "")">
 
-        <div class="d-flex align-center ml-1">
-            <!-- drag indicator icon -->
-            <MudIcon Icon="@Icons.Material.Filled.DragIndicator" Style="@_dragIndicatorStyleStr" />
-            <div class="ml-n1">
-
-                <!-- starred/today input -->
-                <MudCheckBox Class="@_starredClassStr" 
-                Value="TaskParam.Starred" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Starred), value))"
-                Size="Size.Medium" 
-                Color="Color.Default"
-                Disabled="TaskParam.Completed"
-                CheckedIcon="@Icons.Material.Filled.Star" 
-                UncheckedIcon="@Icons.Material.Filled.StarOutline" />
-            </div>
-            <div class="ml-n3">
-
-                <!-- completed input -->
-                <MudCheckBox Value="TaskParam.Completed" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Completed), value))"
-                Size="Size.Small" />
-            </div>
+        <div class="task-handle" @onclick="@(() => _main.FocusAsync())">
+            <MudIcon Icon="@Icons.Material.Filled.DragIndicator" />
         </div>
 
-        <MudGrid Class="pb-3" Spacing="@(_gridSpacing)">
+        <!-- completed input -->
+        <MudCheckBox Value="TaskParam.Completed" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Completed), value))"
+        Class="task-done"
+        Size="Size.Small" />
+
+        <!-- open while the focus is inside, or in a calendar, list or dialog that belongs to it -->
+        <div class="task-main @(_calendarOpen || _projectsOpen || _contextsOpen || _deleteDialogVisible ? "in-use" : "")"
+             @ref="_main" tabindex="@(TaskParam.Completed ? null : "-1")">
 
             <!-- taskName input -->
-            <MudItem xs="8" sm="5" md="3" lg="3" xl="3" 
-            @onmouseenter="()=> SetIsTaskNameClearable(true)"
-            @onmouseleave="()=> SetIsTaskNameClearable(false)">
-
+            <div class="task-name">
                 <MudTextField @ref="_nameInput" @bind-Value="_name" Immediate="true"
                 data-save-editor="@(_editor + "-name")" data-save-baseline="@_savedName"
                 OnClearButtonClick="@(() => SaveGuard.Mark(_editor + "-name", ""))"
@@ -47,131 +29,131 @@
                 Placeholder="Task" 
                 Variant="Variant.Text" 
                 Margin="Margin.Dense"
-                Clearable=@_isTaskNameClearable
+                Clearable="true"
                 Sizing="InputSizing.Auto"
                 Disabled="TaskParam.Completed"
-                Style="@_inputStyleStr"
-                @onmouseenter="()=> SetIsTaskNameClearable(true)" />
-            </MudItem>
+                Style="@_inputStyleStr" />
+            </div>
 
-            <!-- projectName input-->
-            <MudItem xs="9" sm="5" md="3" lg="3" xl="3"
-            @onmouseenter="()=> SetIsProjectNameClearable(true)"
-            @onmouseleave="()=> SetIsProjectNameClearable(false)">
-
-                <CollectionAutocomplete IsProject="true"
-                SaveKey="@(_editor + "-project")" data-save-editor="@(_editor + "-project")"
-                data-save-baseline="@TaskParam.ProjectName"
-                Choices="ProjectsParam"
-                Value="@ProjectsParam.Find(row => row.Id == TaskParam.ProjectId && (row.Id != null || row.ProjectName == TaskParam.ProjectName))"
-                ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(true, row))"
-                Margin="Margin.Dense"
-                Dense="true"
-                Clearable="@_isProjectNameClearable"
-                Placeholder="Project"
-                AnchorOrigin="Origin.BottomLeft"
-                TransformOrigin="Origin.TopLeft"
-                Strict="false"
-                SelectOnActivation="true"
-                Style="@_inputStyleStr"
+            <!-- starred/today input -->
+            <div class="task-star @(TaskParam.Starred ? "starred" : "")">
+                <MudCheckBox Value="TaskParam.Starred" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Starred), value))"
+                Size="Size.Medium"
+                Color="Color.Default"
                 Disabled="TaskParam.Completed"
-                OnClearButtonClick="() => SelectAssignment(true, null)">
-                    <ItemTemplate Context="row">
-                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
-                    </ItemTemplate>
-                </CollectionAutocomplete>
-            </MudItem>
+                CheckedIcon="@Icons.Material.Filled.Star"
+                UncheckedIcon="@Icons.Material.Filled.StarOutline" />
+            </div>
 
-            <!-- contextName input-->
-            <MudItem xs="9" sm="5" md="3" lg="3" xl="3"
-            @onmouseenter="()=> SetIsContextNameClearable(true)"
-            @onmouseleave="()=> SetIsContextNameClearable(false)">
+            <div class="task-summary">
+                @if (TaskParam.DueDate != null)
+                {
+                    <span class="@DueLabel.Class">@DueLabel.Text</span>
+                }
+                @if (Project != null)
+                {
+                    <span>@Project.ProjectName</span>
+                }
+                @if (Context != null)
+                {
+                    <span>@Context.ContextName</span>
+                }
+            </div>
 
-                <CollectionAutocomplete
-                SaveKey="@(_editor + "-context")" data-save-editor="@(_editor + "-context")"
-                data-save-baseline="@TaskParam.ContextName"
-                Choices="ContextsParam"
-                Value="@ContextsParam.Find(row => row.Id == TaskParam.ContextId && (row.Id != null || row.ContextName == TaskParam.ContextName))"
-                ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(false, row))"
-                Margin="Margin.Dense"
-                Dense="true"
-                Clearable="@_isContextNameClearable"
-                Placeholder="Context"
-                AnchorOrigin="Origin.BottomLeft"
-                TransformOrigin="Origin.TopLeft"
-                Strict="false"
-                SelectOnActivation="true"
-                Style="@_inputStyleStr"
-                Disabled="TaskParam.Completed"
-                OnClearButtonClick="() => SelectAssignment(false, null)">
-                    <ItemTemplate Context="row">
-                        <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
-                    </ItemTemplate>
-                </CollectionAutocomplete>
-            </MudItem>
+            <div class="task-fields">
 
-            <!-- due date input -->
-            <MudItem xs="8" sm="5" md="2" lg="2" xl="2"
-            @onmouseover="()=>HideDateText()"
-            @onmouseleave="()=>ShowDateText()"
-            @onfocusin="()=>HideDateText()" 
-            @onfocusout="()=>ShowDateText()">
-
-                <div style="position: relative;" data-save-editor="@(_editor + "-date")"
+                <!-- due date input -->
+                <div class="task-due @DueLabel.Class" data-save-editor="@(_editor + "-date")"
                      data-save-baseline="@(TaskParam.DueDate?.ToShortDateString())">
-
                     <TaskDueDatePicker @ref="_datePicker"
                     Date="TaskParam.DueDate" DateCommitted="CommitDate"
                     OnClick="()=> _datePicker.SelectAsync()" 
                     Placeholder="Due"
                     AdornmentAriaLabel="Open Date Picker"
-                    AnchorOrigin="Origin.BottomRight"
-                    TransformOrigin="Origin.TopRight"
                     Margin="Margin.Dense" 
                     ShowToolbar="false"
                     Editable="false"
                     AutoClose="false"
                     Disabled="TaskParam.Completed" 
-                    Style="@_dateStyleStr"
+                    PickerOpened="@(() => _calendarOpen = true)"
+                    PickerClosed="@(() => _calendarOpen = false)"
                     @onmousedown="OnItemMouseDown"
                     @onmouseup="OnItemMouseUp"
                     @onfocusout="DatePickerClose">
 
                         <PickerActions>
-                            <MudButton Class="mr-auto align-self-start" OnClick="ClearDate">Clear</MudButton>
-                            <MudButton OnClick="@(() => _datePicker.CloseAsync(false))">Cancel</MudButton>
-                            <MudButton Color="Color.Primary" OnClick="_datePicker.Confirm">Ok</MudButton>
+                            <!-- the focus stays in the field, so the row stays open -->
+                            <div class="d-flex flex-grow-1" @onmousedown:preventDefault>
+                                <MudButton Class="mr-auto" OnClick="ClearDate">Clear</MudButton>
+                                <MudButton OnClick="@(() => _datePicker.CloseAsync(false))">Cancel</MudButton>
+                                <MudButton Color="Color.Primary" OnClick="_datePicker.Confirm">Ok</MudButton>
+                            </div>
                         </PickerActions>
 
                     </TaskDueDatePicker>
-
-                    <span hidden="@_dateTextHidden" style="position: absolute; bottom: 0px; left: 0px; pointer-events: none;">
-
-                        <MudTextField Margin="Margin.Dense"
-                        Underline="false"
-                        ReadOnly 
-                        @bind-Value=@_dateTextStr 
-                        Style="@_dateTextStyleStr"
-                        Variant="Variant.Text" />
-                    </span>
-
                 </div>
 
-            </MudItem>
+                <!-- projectName input-->
+                <div class="task-list">
+                    <CollectionAutocomplete IsProject="true"
+                    SaveKey="@(_editor + "-project")" data-save-editor="@(_editor + "-project")"
+                    data-save-baseline="@TaskParam.ProjectName"
+                    Choices="ProjectsParam"
+                    Value="@Project"
+                    ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(true, row))"
+                    Margin="Margin.Dense"
+                    Dense="true"
+                    Clearable="true"
+                    Placeholder="Project"
+                    AnchorOrigin="Origin.BottomLeft"
+                    TransformOrigin="Origin.TopLeft"
+                    Strict="false"
+                    OpenChanged="@(open => _projectsOpen = open)"
+                    SelectOnActivation="true"
+                    Style="@_inputStyleStr"
+                    Disabled="TaskParam.Completed"
+                    OnClearButtonClick="() => SelectAssignment(true, null)">
+                        <ItemTemplate Context="row">
+                            <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
+                        </ItemTemplate>
+                    </CollectionAutocomplete>
+                </div>
 
-            <!-- delete task button  -->
-            <MudItem xs="1" sm="1" md="1" lg="1" 
-            Class="@_deleteGridItemClassStr">
+                <!-- contextName input-->
+                <div class="task-list">
+                    <CollectionAutocomplete
+                    SaveKey="@(_editor + "-context")" data-save-editor="@(_editor + "-context")"
+                    data-save-baseline="@TaskParam.ContextName"
+                    Choices="ContextsParam"
+                    Value="@Context"
+                    ValueChanged="@(row => row == null ? Task.CompletedTask : SelectAssignment(false, row))"
+                    Margin="Margin.Dense"
+                    Dense="true"
+                    Clearable="true"
+                    Placeholder="Context"
+                    AnchorOrigin="Origin.BottomLeft"
+                    TransformOrigin="Origin.TopLeft"
+                    Strict="false"
+                    OpenChanged="@(open => _contextsOpen = open)"
+                    SelectOnActivation="true"
+                    Style="@_inputStyleStr"
+                    Disabled="TaskParam.Completed"
+                    OnClearButtonClick="() => SelectAssignment(false, null)">
+                        <ItemTemplate Context="row">
+                            <div class="px-4 py-2 my-n1" @onmousedown:preventDefault><MudText>@row.Name</MudText></div>
+                        </ItemTemplate>
+                    </CollectionAutocomplete>
+                </div>
 
-                <MudIconButton Class=@_deleteClassStr
+                <!-- delete task button  -->
+                <MudIconButton Class="task-delete pa-2"
                 OnClick=OpenDeleteDialog
-                Variant="Variant.Text" 
-                Icon="@Icons.Material.Filled.DeleteForever" 
+                Variant="Variant.Text"
+                Icon="@Icons.Material.Filled.DeleteForever"
                 Color="Color.Error" />
-            </MudItem>
-
-        </MudGrid>
-    </MudStack>
+            </div>
+        </div>
+    </div>
 }
 
 <!-- delete task dialog -->
@@ -201,17 +183,7 @@ Style="background-color: #27272f">
     </DialogActions>
 </MudDialog>
 
-<style>
-    .mud-icon-button {
-    height: fit-content;
-    align-self: center;  
-    }
-</style>
-
 @code {
-    [Inject]
-    private IBrowserViewportService BrowserViewportService { get; set; } = default!;
-
     [Parameter]
     public TaskDisplayModel TaskParam { get; set; } = default!;
 
@@ -221,7 +193,6 @@ Style="background-color: #27272f">
     [Parameter]
     public List<ContextDisplayModel> ContextsParam { get; set; } = default!;
 
-    private int _gridSpacing = 3;
     private bool _itemClicked = false;
 
     private readonly string _editor = Guid.NewGuid().ToString("N");
@@ -232,29 +203,24 @@ Style="background-color: #27272f">
     private string _committedName = string.Empty;
     private string? _projectedName;
     private TaskDueDatePicker _datePicker = default!;
-    private string _dateTextStr = string.Empty;
-    private string _dateTextStyleStr = string.Empty;
-    private bool _dateTextHidden = true;
-    private string _dateStyleStr = string.Empty;
     private string _inputStyleStr = string.Empty;
 
+    private ElementReference _main;
+    private bool _calendarOpen;
+    private bool _projectsOpen;
+    private bool _contextsOpen;
 
-    private bool _isTaskNameClearable = false;
-    private bool _isProjectNameClearable = false;
-    private bool _isContextNameClearable = false;
-    private bool _isDueDateClearable = false;
+    private ProjectDisplayModel? Project => ProjectsParam.Find(row => row.Id == TaskParam.ProjectId && (row.Id != null || row.ProjectName == TaskParam.ProjectName));
+    private ContextDisplayModel? Context => ContextsParam.Find(row => row.Id == TaskParam.ContextId && (row.Id != null || row.ContextName == TaskParam.ContextName));
 
-    private string _dragIndicatorStyleStr = string.Empty;
-    private string _starredClassStr = "invisible";
-    private string _deleteClassStr = "invisible ";
-    private string _deleteClassStrBase = "invisible ";
-    private string _deleteClassStrSpacing = "mb-n4 ml-n3";
-    private string _deleteGridItemClassStr = "d-flex align-content-center pl-6";
-
-    private void SetIsTaskNameClearable(bool newClearable) { _isTaskNameClearable = newClearable; }
-    private void SetIsProjectNameClearable(bool newClearable) { _isProjectNameClearable = newClearable; }
-    private void SetIsContextNameClearable(bool newClearable) { _isContextNameClearable = newClearable; }
-    private void SetIsDueDateClearable(bool newClearable) { _isDueDateClearable = newClearable; }
+    private (string Text, string Class) DueLabel => TaskParam.DueDate is not { } due ? ("", "") : (due.Date - DateTime.Today).Days switch
+    {
+        0 => ("Today", "due-today"),
+        1 => ("Tomorrow", ""),
+        -1 => ("Yesterday", "overdue"),
+        < 0 => (due.ToShortDateString(), "overdue"),
+        _ => (due.ToShortDateString(), "")
+    };
 
     private bool _deleteDialogVisible = false;
     private void OpenDeleteDialog() => _deleteDialogVisible = CanUseSession;
@@ -272,33 +238,6 @@ Style="background-color: #27272f">
         AppState.DialogProvider.DismissAll();
     }
 
-    private void SetElementsActive(bool newActive)
-    {
-        if (newActive && !TaskParam.Completed) 
-        { 
-            _starredClassStr = string.Empty;
-            _deleteClassStr = string.Empty;
-            _deleteClassStr = _deleteClassStrSpacing;
-        }
-        else
-        {
-            if (!TaskParam.Starred) { _starredClassStr = "invisible"; }
-            _deleteClassStr = _deleteClassStrBase + _deleteClassStrSpacing;
-        }
-    }
-
-    private void HideDateText() 
-    {     
-        _dateTextHidden = true; 
-        _dateStyleStr = string.Empty;
-    }
-
-    private void ShowDateText()
-    {
-        _dateTextHidden = TaskParam.DueDate == null;   
-        _dateStyleStr = _dateTextHidden ? string.Empty : "color: transparent;";
-    }
-
     protected override void OnParametersSet()
     {
         if (_projectedName != TaskParam.TaskName)
@@ -309,39 +248,7 @@ Style="background-color: #27272f">
             _preserveNewerName = false;
         }
         UpdateProjectContextSelectionLists();
-        if (TaskParam.Starred) { _starredClassStr = string.Empty; }
-        if (TaskParam.Completed) { _dateStyleStr = "font-style: italic"; }
         _inputStyleStr = TaskParam.Completed ? "font-style: italic;" : string.Empty;
-        _dragIndicatorStyleStr = TaskParam.Completed ? "color: #5e5e65;" : string.Empty;
-
-        if (TaskParam.DueDate != null)
-        {
-            DateTime dueDateValue = (DateTime)TaskParam.DueDate;
-            if (dueDateValue == DateTime.Now.Date) // green if due today
-            {
-                _dateTextStr = "Today";
-                _dateStyleStr = _dateTextStyleStr = "color: #008000;";
-            }
-            else if (dueDateValue == DateTime.Today.AddDays(1))
-            {
-                _dateTextStr = "Tomorrow";
-                _dateStyleStr = _dateTextStyleStr = string.Empty;
-            }
-            else if (dueDateValue == DateTime.Today.AddDays(-1))
-            {
-                _dateTextStr = "Yesterday";
-                _dateStyleStr = _dateTextStyleStr = "color: #f64e62;";
-            }
-            else // red if overdue
-            {
-                _dateTextStr = dueDateValue.ToShortDateString();
-                _dateStyleStr = _dateTextStyleStr = dueDateValue < DateTime.Now.Date ? "color: #f64e62;" : string.Empty;
-            }
-
-            _dateTextHidden = TaskParam.DueDate == null;
-            _dateStyleStr = _dateTextHidden ? string.Empty : "color: transparent;";
-        }
-        else { HideDateText(); }
     }
 
     private void UpdateProjectContextSelectionLists()
@@ -441,59 +348,6 @@ Style="background-color: #27272f">
     {
         if (!_itemClicked) { await _datePicker.CloseAsync(false); }
         _itemClicked = false;
-    }
-
-    // adjusting element spacing (_gridSpacing, _deleteClassStrSpacing) on viewport size changes
-    //=================================
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender)
-        {
-            await BrowserViewportService.SubscribeAsync(this, fireImmediately: true);
-        }
-
-        await base.OnAfterRenderAsync(firstRender);
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        Dispose();
-        await BrowserViewportService.UnsubscribeAsync(this);
-    }
-
-    Guid IBrowserViewportObserver.Id { get; } = Guid.NewGuid();
-
-    Task IBrowserViewportObserver.NotifyBrowserViewportChangeAsync(BrowserViewportEventArgs browserViewportEventArgs)
-    {
-        int width = browserViewportEventArgs.BrowserWindowSize.Width;
-
-        if (width < 600)
-        {
-            _gridSpacing = 0;
-            _deleteClassStrSpacing = "mt-n16 ml-5";
-            _deleteGridItemClassStr = "d-flex align-content-center pr-3 mt-n16";
-        }
-        else if (width < 960 && width >= 600)
-        {
-            _gridSpacing = 1;
-            _deleteClassStrSpacing = "mt-n8";
-            _deleteGridItemClassStr = "d-flex align-content-center pl-6";
-        }
-        else if (width < 1280 && width >= 960)
-        {
-            _gridSpacing = 2;
-            _deleteClassStrSpacing = "mb-n4 ml-n6";
-            _deleteGridItemClassStr = "d-flex align-content-center pl-6";
-        }
-        else if (width >= 1280)
-        {
-            _gridSpacing = 3;
-            _deleteClassStrSpacing = "mb-n4 ml-n3";
-            _deleteGridItemClassStr = "d-flex align-content-center pl-6";
-        }
-
-        _deleteClassStr = _deleteClassStrBase + _deleteClassStrSpacing;
-        return InvokeAsync(StateHasChanged);
     }
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)

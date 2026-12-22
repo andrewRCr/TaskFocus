@@ -115,6 +115,32 @@
         }
     </script>
     <script>
+        {
+            const open = ".task-main:is(:focus-within, .in-use)";
+            const release = () => document.querySelectorAll(".task-main[data-held]").forEach(row => row.removeAttribute("data-held"));
+            let closing, pressed;
+            // a task row being left stays open, so the rows below don't move under a second press: for a mouse until it moves on (a pointer that jumps
+            // straight to a press, as voice control does, still finds them where they were), for a finger through a double tap
+            addEventListener("pointerdown", event => {
+                clearTimeout(closing);
+                pressed = event;
+                document.querySelector(open)?.setAttribute("data-held", "");
+            }, true);
+            addEventListener("pointerup", event => event.pointerType != "mouse" && (closing = setTimeout(release, 400)), true);
+            addEventListener("pointercancel", () => closing = setTimeout(release, 100), true);
+            addEventListener("pointermove", event => {
+                if (pressed && !event.buttons && Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) > 8) { pressed = null; closing = setTimeout(release, 100); }
+            }, true);
+            // starring a task doesn't open its row; in an open row the press must still leave the field, which saves it
+            addEventListener("mousedown", event => {
+                if (event.target.closest(".task-star") && !event.target.closest(open)) event.preventDefault();
+            }, true);
+            // MudBlazor would drag a task by any part of its row
+            for (const type of ["touchstart", "touchmove", "touchend", "touchcancel"])
+                addEventListener(type, event => event.target.closest(".task-main, .task-done") && event.stopPropagation(), true);
+        }
+    </script>
+    <script>
         const app = document.getElementById('app');
         const overlay = document.getElementById('app-loading');
         const ring = overlay.querySelector('circle:last-child');
