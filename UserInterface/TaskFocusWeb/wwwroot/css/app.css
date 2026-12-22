@@ -69,6 +69,15 @@ a, .btn-link {
         margin-left: 0;
     }
 
+    /* a dialog takes nearly the whole width of a phone */
+    .mud-dialog-width-full {
+        width: calc(100% - 24px);
+    }
+
+    .mud-dialog .mud-dialog-content {
+        padding: 8px 16px;
+    }
+
     /* the calendar is nearly as wide as a phone, so it can't line up with its field */
     .mud-popover:has(.mud-picker-calendar) {
         left: auto !important;
@@ -76,8 +85,8 @@ a, .btn-link {
     }
 }
 
-/* too short for the calendar above or below a field halfway down */
-@media (max-width: 599.98px) and (max-height: 700px) {
+/* too short for the calendar above or below a field halfway down, as is a phone held sideways */
+@media (max-width: 599.98px) and (max-height: 700px), (max-height: 450px) {
     .mud-popover:has(.mud-picker-calendar) {
         position: fixed !important;
         top: auto !important;

@@ -37,12 +37,32 @@
     </div>
     <script src="_framework/blazor.webassembly.js" autostart="false"></script>
     <script>
-        // the open calendar handles Space before it can become part of the typed date
-        document.getElementById("app").addEventListener("keydown", event => {
-            if (event.key === " " && event.target.matches('[data-confirm-date-on-space] input[aria-expanded="true"]')) {
-                event.preventDefault();
-            }
-        }, true);
+        {
+            const app = document.getElementById("app"), openDate = '[data-confirm-date-on-space] input[aria-expanded="true"]';
+            let typedOver;
+            app.addEventListener("keydown", event => {
+                if (event.target.matches(openDate)) {
+                    // the open calendar handles Space before it can become part of the typed date; anything else typed goes into the field, which
+                    // MudBlazor would otherwise block while the calendar is open
+                    typedOver = null;
+                    if (event.key === " ") event.preventDefault();
+                    else if (event.key.length === 1 || event.key === "Backspace" || event.key === "Delete") event.stopPropagation();
+                } else if (event.target === typedOver && (event.key === " " || event.key === "Escape")) {
+                    // meant for the calendar that typing closed, so neither adds a space nor closes the dialog, even held down
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            }, true);
+            // a later Escape closes the dialog as before
+            app.addEventListener("keyup", event => event.key === "Escape" && event.target === typedOver && (typedOver = null), true);
+            // typing closes the calendar, so a day picked there can't replace the typed date and its Cancel can't keep it
+            app.addEventListener("input", event => {
+                if (!event.target.matches(openDate)) return;
+                typedOver = event.target;
+                document.querySelector(".mud-popover-open .calendar-cancel")?.click();
+            }, true);
+            app.addEventListener("focusout", event => event.target === typedOver && (typedOver = null), true);
+        }
     </script>
     <script>
         {
