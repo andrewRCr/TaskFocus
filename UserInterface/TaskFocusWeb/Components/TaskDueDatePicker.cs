@@ -11,8 +11,10 @@ public sealed class TaskDueDatePicker : MudDatePicker
     public async Task Confirm()
     {
         await base.SubmitAsync();
+        // closing redraws the row, which puts its saved date back
+        var chosen = Date;
         await CloseAsync(false);
-        await DateCommitted.InvokeAsync(Date);
+        await DateCommitted.InvokeAsync(chosen);
     }
 
     protected override Task SubmitAsync() => Task.CompletedTask;
