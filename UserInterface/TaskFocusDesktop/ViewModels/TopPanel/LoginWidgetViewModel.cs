@@ -4,11 +4,11 @@ using System.Dynamic;
 using System.Threading.Tasks;
 using System.Windows;
 using TaskFocusDesktop.EventModels;
+using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Models;
-using Windows.Security.Credentials;
 
 namespace TaskFocusDesktop.ViewModels.TopPanel
 {
@@ -20,17 +20,19 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
         protected IWindowManager _window;
         protected IDataService _dataService;
         private string? _errorMessage;
-        private const string _resourceName = "TaskFocus";
+        private readonly ISavedSignIn _savedSignIn;
 
         public LoginWidgetViewModel(IAPIHelper aPIHelper,
                             IWindowManager window,
                             IEventAggregator events,
                             IAppState appState,
-                            IDataService dataService) : base(events, appState)
+                            IDataService dataService,
+                            ISavedSignIn savedSignIn) : base(events, appState)
         {
             _apiHelper = aPIHelper;
             _window = window;
             _dataService = dataService;
+            _savedSignIn = savedSignIn;
         }
 
         private bool _enableLoginFormControls;
@@ -87,43 +89,6 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
             get => !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password);
         }
 
-        private static PasswordCredential? GetCredentialFromLocker()
-        {
-            try
-            {
-                var vault = new PasswordVault();
-                var credentials = vault.FindAllByResource(_resourceName);
-                return credentials.Count > 0 ? credentials[0] : null;
-            }
-            catch (Exception) { return null; }
-        }
-
-        internal static void ForgetSavedSignIn()
-        {
-            RemoveSavedSignIns();
-        }
-
-        private static void RemoveSavedSignIns(string? usernameToKeep = null)
-        {
-            try
-            {
-                var vault = new PasswordVault();
-                foreach (var credential in vault.FindAllByResource(_resourceName))
-                {
-                    try
-                    {
-                        if (usernameToKeep == null ||
-                            !string.Equals(credential.UserName, usernameToKeep, StringComparison.OrdinalIgnoreCase))
-                        {
-                            vault.Remove(credential);
-                        }
-                    }
-                    catch (Exception) { } // one failed removal should still allow the others
-                }
-            }
-            catch (Exception) { } // the locker may be empty or unavailable
-        }
-
         protected override async void OnViewLoaded(object view)
         {
             base.OnViewLoaded(view);
@@ -136,14 +101,9 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
 
             try
             {
-                // check for stored credentials
-                var loginCredential = GetCredentialFromLocker();
-                if (loginCredential != null)
-                {
-                    loginCredential.RetrievePassword();
-                    Username = loginCredential.UserName;
-                    Password = loginCredential.Password;
-                }
+                var loginCredential = _savedSignIn.Read();
+                if (loginCredential is { } credential)
+                    (Username, Password) = credential;
                 if (loginCredential != null && CanLogIn) { await LogIn(); }
                 else { EnableLoginFormControls = true; }
             }
@@ -208,10 +168,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
 
                             if (session.IsCancellationRequested) return;
 
-                            // save the credential to the credential manager
-                            var vault = new PasswordVault();
-                            vault.Add(new PasswordCredential(_resourceName, Username, Password));
-                            RemoveSavedSignIns(Username);
+                            _savedSignIn.Save(Username, Password);
 
                             // raise auth status log on event for shell view to handle
                             await _events.PublishOnUIThreadAsync(new AuthStatusChangedEvent(true, session));

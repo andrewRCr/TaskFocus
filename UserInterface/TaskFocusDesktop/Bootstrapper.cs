@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Controls;
 using TaskFocusDesktop.Utilities;
@@ -100,7 +101,8 @@ namespace TaskFocusDesktop
             // ====================
 
             _container.Instance(ConfigureAutomapper());
-            _container.RegisterInstance(typeof(IConfiguration), "IConfiguration", AddConfiguration());
+            var configuration = AddConfiguration();
+            _container.RegisterInstance(typeof(IConfiguration), "IConfiguration", configuration);
 
             _container.Instance(_container)
                 .PerRequest<IUserEndpoint, UserEndpoint>()
@@ -113,12 +115,16 @@ namespace TaskFocusDesktop
                 .Singleton<IWindowManager, WindowManager>()
                 .Singleton<IEventAggregator, EventAggregator>()
                 .Singleton<ILoggedInUserModel, LoggedInUserModel>()
-                .Singleton<IAPIHelper, APIHelper>()
+                .Singleton<ISavedSignIn, SavedSignIn>()
                 .Singleton<IDataHelper, DataHelper>()
                 .Singleton<IDataState, DataState>()
                 .Singleton<IAppState, AppState>()
                 .Singleton<IDataService, DataService>()
                 .Singleton<IDataSyncService, DataSyncService>();
+
+            _container.Instance<IAPIHelper>(SessionSignInHandler.Connect(_container.GetInstance<ILoggedInUserModel>(),
+                configuration, _container.GetInstance<ISavedSignIn>(), () => _container.GetInstance<IDataService>().SessionToken,
+                _container.GetInstance<IEventAggregator>(), new HttpClientHandler()));
 
             // register view models - create new instance each time one is requested
             GetType().Assembly.GetTypes()
