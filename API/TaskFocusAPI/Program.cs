@@ -33,6 +33,7 @@ namespace TaskFocusAPI
             builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
             bool signInEnabled = builder.Configuration.GetValue<bool>("SignIn:Enabled");
+            bool demoEnabled = signInEnabled && builder.Configuration.GetValue<bool>("Demo:Enabled");
             builder.Services.AddIdentity<IdentityUser, IdentityRole>(options =>
                 {
                     options.User.RequireUniqueEmail = signInEnabled;
@@ -45,9 +46,12 @@ namespace TaskFocusAPI
 
             builder.Services.AddControllersWithViews();
             builder.Services.AddHealthChecks();
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddScoped<DemoWorkspaces>();
+            builder.Services.AddHostedService<DemoCleanupWorker>();
+            if (demoEnabled) DemoRequests.AddLimits(builder.Services);
             if (signInEnabled)
             {
-                builder.Services.AddSingleton(TimeProvider.System);
                 builder.Services.AddSingleton<VersionedJwtKeys>();
                 builder.Services.AddHostedService(services => services.GetRequiredService<VersionedJwtKeys>());
                 builder.Services.AddScoped<AccountSessions>();
@@ -201,7 +205,14 @@ namespace TaskFocusAPI
                     await next(context);
                 });
             }
+            if (demoEnabled)
+            {
+                app.MapPost("/api/demo", (DemoStart request, DemoWorkspaces demos, HttpContext context) =>
+                    demos.StartAsync(request, context)).WithName(DemoRequests.EndpointName);
+                app.UseRateLimiter();
+            }
             app.UseAuthentication();
+            app.Use(DemoRequests.LimitBodyAsync);
             app.UseAuthorization();
 
             app.UseSwagger();

@@ -22,6 +22,9 @@ public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUs
 
     public bool Enabled => options.Value.Enabled;
 
+    internal async Task<bool> CreateUserWithRoleAsync(IdentityUser user, string password) =>
+        (await users.CreateAsync(user, password)).Succeeded && (await users.AddToRoleAsync(user, "User")).Succeeded;
+
     public async Task<IdentityUser?> CreateAsync(UserRegistrationModel form)
     {
         if (string.IsNullOrWhiteSpace(form.FirstName) || form.FirstName.Length > 50 ||
@@ -36,8 +39,7 @@ public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUs
         await using var transaction = await db.Database.BeginTransactionAsync();
         try
         {
-            if (!(await users.CreateAsync(user, form.Password)).Succeeded ||
-                !(await users.AddToRoleAsync(user, "User")).Succeeded)
+            if (!await CreateUserWithRoleAsync(user, form.Password))
             {
                 return null;
             }

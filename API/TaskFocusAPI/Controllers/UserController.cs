@@ -356,6 +356,7 @@ namespace TaskFocusAPI.Controllers
             if (ModelState.IsValid && !string.IsNullOrWhiteSpace(updatedUser.Email))
             {
                 string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (DemoWorkspaces.StartedAt(userId) is not null) return BadRequest();
                 UserModel currentUser = _userData.GetUserById(userId).First();
                 IdentityUser? existingIdentityUser = await _userManager.FindByIdAsync(userId!);
 
