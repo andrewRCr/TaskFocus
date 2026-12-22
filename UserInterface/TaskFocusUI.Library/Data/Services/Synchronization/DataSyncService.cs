@@ -1372,7 +1372,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     ((IDataServiceInternal)_dataService).ConfirmParentLink(session, parent);
                 if (!newer) sent.ClientLastUpdated = queued.ClientLastUpdated;
                 sent.ServerLastUpdated = acknowledged.ServerLastUpdated;
-                if (acknowledged.Id is int createdId) session.CreatedContextIds.Add(createdId);
             }
             if (SaveImmediately && !queued.Deleted.HasValue) _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
         }
@@ -1388,8 +1387,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (!keepRevision) row.ClientLastUpdated = acknowledged.ClientLastUpdated;
         }
 
-        // PULLSYNC(): gets all records that have changed since LastSync
-        // updates local client data with any changes (inserts, deletions, updates)
+        // PULLSYNC(): gets all records and updates local client data with any changes (inserts, deletions, updates)
+        // what changed is told from the copy held here, never from a clock: each device stamps its changes with its own
         private async Task<DataSyncResult> PullSync(ClientSession session, Func<bool> interrupted)
         {
             DataSyncResult pullResult = new();
@@ -1398,7 +1397,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (interrupted()) return pullResult;
             UserModel serverUser = await _userEndpoint.GetCurrentUserData();
             session.Check();
-            if (serverUser.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
+            if (!SyncRowComparison.SameStamps(serverUser, _dataState.GetCurrentUser()!)) // remote changes have occurred
             {
                 if (interrupted()) return pullResult;
                 await PullSyncableUserData(session, serverUser);
@@ -1410,7 +1409,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (interrupted()) return pullResult;
             UserSettingsModel serverSettings = await _userEndpoint.GetCurrentUserSettings();
             session.Check();
-            if (serverSettings.ServerLastUpdated >= _dataState.GetLastSync()) // remote changes have occurred
+            if (!SyncRowComparison.SameStamps(serverSettings, _dataState.GetUserSettings()!)) // remote changes have occurred
             {
                 if (interrupted()) return pullResult;
                 await PullSyncableUserData(session, serverSettings);
@@ -1435,14 +1434,12 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
 
                 var previous = saved.Where(row => row.Id.HasValue).ToDictionary(row => row.Id!.Value);
                 saved.RemoveAll(row => !DataService.IsLiveTaskDraft(row, queue));
-                var cursor = _dataState.GetLastSync();
                 foreach (var row in _mapper.Map<List<TaskDisplayModel>>(serverTasks))
                 {
                     if (queue.Exists(task => task.Id == row.Id && task.Deleted.HasValue)) continue;
                     saved.Add(row);
                     if (!previous.TryGetValue(row.Id!.Value, out var prior)) pullResult.NumRowsInserted++;
-                    else if (row.ServerLastUpdated == cursor || (row.ServerLastUpdated > cursor && !SyncRowComparison.SameValues(prior, row)))
-                        pullResult.NumRowsUpdated++;
+                    else if (!SyncRowComparison.SameValues(prior, row)) pullResult.NumRowsUpdated++;
                 }
             }
 
@@ -1454,23 +1451,17 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (interrupted()) return pullResult;
             List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
             session.Check();
-            var changedRemoteProjectRows = serverProjects.Where(
-                x => x.ServerLastUpdated >= _dataState.GetLastSync()).ToList();
+
+            // handle local deletions (originating from another client)
+            projectsPullResult.NumRowsDeleted = RemoveMissingCollections(session, serverProjects.ConvertAll(x => x.Id),
+                _dataState.GetProjects()!, _dataState.GetChangedProjectData(), _dataState.GetWorkingProjects()!);
 
             // handle local inserts/updates (originating from another client)
-            foreach (var serverProject in changedRemoteProjectRows)
+            foreach (var serverProject in serverProjects)
             {
                 DataSyncResult serverProjectResult = PullSyncableData(session, _mapper.Map<ProjectDisplayModel>(serverProject), ref projectsChanged);
                 projectsPullResult = _dataHelper.CombineSyncResults(projectsPullResult, serverProjectResult);
             }
-
-            // handle local deletions (originating from another client)
-            if (interrupted()) return pullResult;
-            DataSyncResult projectDeletionResult = await PullServerDataDeletions(session, ESyncableDataType.Project);
-            session.Check();
-            projectsPullResult = _dataHelper.CombineSyncResults(projectsPullResult, projectDeletionResult);
-
-            // cleanup temp push history
 
             if (projectsChanged || projectsPullResult.NumRowsDeleted > 0)
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
@@ -1483,26 +1474,17 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (interrupted()) return pullResult;
             List<ContextModel> serverContexts = await _contextEndpoint.GetAllContextsForUser();
             session.Check();
-            // a retried create can carry a timestamp from before the current sign-in
-            var changedRemoteContextRows = serverContexts.Where(
-                x => x.ServerLastUpdated >= _dataState.GetLastSync() ||
-                     (x.Id is int id && session.CreatedContextIds.Contains(id))).ToList();
+
+            // handle local deletions (originating from another client)
+            contextsPullResult.NumRowsDeleted = RemoveMissingCollections(session, serverContexts.ConvertAll(x => x.Id),
+                _dataState.GetContexts()!, _dataState.GetChangedContextData(), _dataState.GetWorkingContexts()!);
 
             // handle local inserts/updates (originating from another client)
-            foreach (var serverContext in changedRemoteContextRows)
+            foreach (var serverContext in serverContexts)
             {
                 DataSyncResult serverContextResult = PullSyncableData(session, _mapper.Map<ContextDisplayModel>(serverContext), ref contextsChanged);
                 contextsPullResult = _dataHelper.CombineSyncResults(contextsPullResult, serverContextResult);
             }
-
-            // handle local deletions (originating from another client)
-            if (interrupted()) return pullResult;
-            DataSyncResult contextDeletionResult = await PullServerDataDeletions(session, ESyncableDataType.Context);
-            session.Check();
-            contextsPullResult = _dataHelper.CombineSyncResults(contextsPullResult, contextDeletionResult);
-
-            // cleanup temp push history
-            session.CreatedContextIds.Clear();
 
             if (contextsChanged || contextsPullResult.NumRowsDeleted > 0)
                 _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
@@ -1524,37 +1506,34 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 await _userEndpoint.GetCurrentUserData() : await _userEndpoint.GetCurrentUserSettings();
                 session.Check();
 
-            if (serverData.ServerLastUpdated >= _dataState.GetLastSync())
+            // only pull if we didn't just push the change
+            if (userData.DataType == ESyncableUserDataType.User && !session.PushedUser && _dataState.GetChangedUserData() == null ||
+                userData.DataType == ESyncableUserDataType.Settings && !session.PushedSettings && _dataState.GetChangedSettingsData() == null)
             {
-                // only pull if we didn't just push the change
-                if (userData.DataType == ESyncableUserDataType.User && !session.PushedUser && _dataState.GetChangedUserData() == null ||
-                    userData.DataType == ESyncableUserDataType.Settings && !session.PushedSettings && _dataState.GetChangedSettingsData() == null)
+                // update local data store (with the row's own timestamps, which the next push compares)
+                switch (userData.DataType)
                 {
-                    // update local data store (with the row's own timestamps, which the next push compares)
-                    switch (userData.DataType)
-                    {
-                        case ESyncableUserDataType.User:
+                    case ESyncableUserDataType.User:
 
-                            UserModel serverUser = (UserModel)userData;
-                            var displayServerUser = _mapper.Map<UserDisplayModel>(serverUser);
-                            ShowUser(displayServerUser);
+                        UserModel serverUser = (UserModel)userData;
+                        var displayServerUser = _mapper.Map<UserDisplayModel>(serverUser);
+                        ShowUser(displayServerUser);
 
-                            break;
+                        break;
 
-                        case ESyncableUserDataType.Settings:
+                    case ESyncableUserDataType.Settings:
 
-                            UserSettingsModel serverSettings = (UserSettingsModel)serverData;
-                            var displayServerSettings = _mapper.Map<UserSettingsDisplayModel>(serverData); 
-                            ShowSettings(displayServerSettings);
+                        UserSettingsModel serverSettings = (UserSettingsModel)serverData;
+                        var displayServerSettings = _mapper.Map<UserSettingsDisplayModel>(serverData);
+                        ShowSettings(displayServerSettings);
 
-                            break;
+                        break;
 
-                        default:
-                            break;
-                    }
-
-                    result.NumRowsUpdated++;
+                    default:
+                        break;
                 }
+
+                result.NumRowsUpdated++;
             }
 
             return result;
@@ -1599,86 +1578,27 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 bool updated = !same(saved[index], row);
                 changed |= !sameContent(saved[index], row);
                 saved[index] = row;
-                return new() { NumRowsUpdated = updated || row.ServerLastUpdated == _dataState.GetLastSync() ? 1 : 0 };
+                return new() { NumRowsUpdated = updated ? 1 : 0 };
             }
         }
 
         private static bool IsLiveCreate(ISyncableData queued, int tempId) =>
             queued.Id == null && queued.TempLocalId == tempId && !queued.Deleted.HasValue;
 
-        private void ShiftProjectsAfterRemoteDeletion(ProjectDisplayModel removed, List<ProjectDisplayModel> projects)
+        // removes rows deleted on another device, and drafts whose create is no longer queued. the rest keep their places:
+        // the server's order follows with its rows, and a draft is already last
+        private int RemoveMissingCollections<T>(ClientSession session, List<int?> serverIds, List<T> saved, List<T> queue, List<T> working)
+            where T : class, ICollectionDisplayModel
         {
-            var shiftedCreates = projects.Where(project =>
-                project.Id == null && project.TempLocalId.HasValue && project.OrderIndex > removed.OrderIndex).ToList();
-            _dataService.ShiftCollectionOrderIndices(removed, projects);
-
-            foreach (var project in shiftedCreates)
+            var missing = saved.FindAll(row => row.Id.HasValue
+                ? !serverIds.Contains(row.Id)
+                : !queue.Exists(edit => row.TempLocalId is int tempId && IsLiveCreate(edit, tempId)));
+            foreach (var row in missing)
             {
-                int tempId = project.TempLocalId!.Value;
-                var queued = _dataState.GetChangedProjectData().Find(x => IsLiveCreate(x, tempId));
-                if (queued == null) continue;
-
-                queued.OrderIndex = project.OrderIndex;
-                var working = _dataState.GetWorkingProjects()!.Find(x => x.Id == null && x.TempLocalId == tempId);
-                if (working != null) working.OrderIndex = project.OrderIndex;
+                if (row.Id is int id) EndMissingCollection(session, id, queue, saved, working);
+                else saved.Remove(row);
             }
-        }
-
-        // handles local deletions based on remote data type
-        private async Task<DataSyncResult> PullServerDataDeletions(ClientSession session, ESyncableDataType dataType)
-        {
-            DataSyncResult pullDeletionsResult = new();
-
-            switch (dataType)
-            {
-                case ESyncableDataType.Project:
-
-                    List<ProjectModel> serverProjects = await _projectEndpoint.GetAllProjectsForUser();
-                    session.Check();
-                    var clientProjects = _dataState.GetProjects()!;
-
-                    foreach (var clientDisplayProject in clientProjects.ToList())
-                    {
-                        bool keep = clientDisplayProject.Id == null
-                            ? clientDisplayProject.TempLocalId is int tempId && _dataState.GetChangedProjectData().Exists(x => IsLiveCreate(x, tempId))
-                            : serverProjects.Exists(x => x.Id == clientDisplayProject.Id);
-                        if (!keep)
-                        {
-                            ShiftProjectsAfterRemoteDeletion(clientDisplayProject, clientProjects);
-                            if (clientDisplayProject.Id is int id)
-                                EndMissingCollection(session, id, _dataState.GetChangedProjectData(), clientProjects,
-                                    _dataState.GetWorkingProjects()!);
-                            else clientProjects.Remove(clientDisplayProject);
-                            pullDeletionsResult.NumRowsDeleted++;
-                        }
-                    }
-
-                    break;
-
-                case ESyncableDataType.Context:
-
-                    List<ContextModel> serverContexts = await _contextEndpoint.GetAllContextsForUser();
-                    session.Check();
-
-                    foreach (var clientDisplayContext in _dataState.GetContexts()!.ToList())
-                    {
-                        ContextModel? serverContext = serverContexts.Find(x => x.Id == clientDisplayContext.Id);
-                        if (clientDisplayContext.Id.HasValue && serverContext == null) // not found on server? delete locally
-                        {
-                            // ensure other contexts have updated OrderIndex values
-                            _dataService.ShiftCollectionOrderIndices(clientDisplayContext, _dataState.GetContexts()!);
-                            EndMissingCollection(session, clientDisplayContext.Id.Value, _dataState.GetChangedContextData(),
-                                _dataState.GetContexts()!, _dataState.GetWorkingContexts()!);
-                            pullDeletionsResult.NumRowsDeleted++;
-                        }
-                    }
-                    break;
-
-                default:
-                    break;
-            }
-
-            return pullDeletionsResult;
+            return missing.Count;
         }
     }
 }

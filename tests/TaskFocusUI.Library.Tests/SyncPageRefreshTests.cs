@@ -111,7 +111,7 @@ public sealed class SyncPageRefreshTests : IDisposable
     }
 
     [Fact]
-    public async Task RowsReplayedAtTheCursorKeepPageListsAndRows()
+    public async Task UnchangedRowsStampedAtTheLastSyncKeepPageListsAndCountAsUnchanged()
     {
         var stamp = DateTimeOffset.Now.AddMinutes(-2);
         _api.Add(1);
@@ -124,7 +124,7 @@ public sealed class SyncPageRefreshTests : IDisposable
 
         await AssertPageListsStayInPlace();
 
-        Assert.Equal(5, _data.GetDataStateLastSyncResult().NumRowsUpdated);
+        Assert.Equal(0, _data.GetDataStateLastSyncResult().NumRowsUpdated);
     }
 
     [Fact]
@@ -350,10 +350,10 @@ public sealed class SyncPageRefreshTests : IDisposable
                 Assert.Equal([(2, "Updated"), (3, "Task 3")], Tasks.Select(x => (x.Id, x.TaskName)));
                 break;
             case "project":
-                Assert.Equal([(2, "Updated", 0), (3, "New", 1)], Projects.Select(x => (x.Id, x.ProjectName, x.OrderIndex)));
+                Assert.Equal([(2, "Updated", 1), (3, "New", 2)], Projects.Select(x => (x.Id, x.ProjectName, x.OrderIndex)));
                 break;
             case "context":
-                Assert.Equal([(2, "Updated", 0), (3, "New", 1)], Contexts.Select(x => (x.Id, x.ContextName, x.OrderIndex)));
+                Assert.Equal([(2, "Updated", 1), (3, "New", 2)], Contexts.Select(x => (x.Id, x.ContextName, x.OrderIndex)));
                 break;
         }
     }

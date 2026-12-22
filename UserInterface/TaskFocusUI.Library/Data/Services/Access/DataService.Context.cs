@@ -74,7 +74,7 @@ namespace TaskFocusUI.Library.Data.Services
             // map to display model
             ContextDisplayModel newDisplayContext = _mapper.Map<ContextDisplayModel>(newContext);
             // determine OrderIndex for context
-            newDisplayContext.OrderIndex = _dataState.GetContexts()!.Count;
+            newDisplayContext.OrderIndex = _dataState.GetContexts()!.Max(x => x.OrderIndex) + 1 ?? 0;
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return null;
