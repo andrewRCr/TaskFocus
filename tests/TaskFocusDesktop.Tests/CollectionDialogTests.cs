@@ -16,6 +16,11 @@ using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusDesktop.ViewModels.SidePanel;
 using TaskFocusDesktop.ViewModels.TopPanel;
 using TaskFocusDesktop.Views.SidePanel;
+using TaskFocusUI.Library.API;
+using TaskFocusUI.Library.Data.Services.Access;
+using TaskFocusUI.Library.Data.Services.Synchronization;
+using TaskFocusUI.Library.Data.State;
+using TaskFocusUI.Library.Data.Utilities;
 using TaskFocusUI.Library.Models;
 using TaskFocusUI.Library.Tests;
 
@@ -629,9 +634,14 @@ public sealed class CollectionDialogTests
         }
     }
 
-    private sealed class TestShell(EditFixture edits, EventAggregator events, AppState app, LoggedInUserModel user)
-        : ShellViewModel(edits.Wire, user, events, edits.Data, edits.Sync, edits.Helper, edits.State, app)
+    internal sealed class TestShell(IAPIHelper api, LoggedInUserModel user, EventAggregator events,
+        IDataService data, IDataSyncService sync, IDataHelper helper, IDataState state, AppState app, ISavedSignIn savedSignIn)
+        : ShellViewModel(api, user, events, data, sync, helper, state, app, savedSignIn)
     {
+        internal TestShell(EditFixture edits, EventAggregator events, AppState app, LoggedInUserModel user)
+            : this(edits.Wire, user, events, edits.Data, edits.Sync, edits.Helper, edits.State, app,
+                new SessionSignInTests.SavedSignIn()) { }
+
         private readonly Conductor<StatusInfoViewModel>.Collection.OneActive _notices = new();
         internal StatusInfoViewModel? OpenNotice => _notices.ActiveItem;
         internal List<StatusInfoViewModel> Notices { get; } = [];
@@ -645,7 +655,7 @@ public sealed class CollectionDialogTests
             return _closed.Task;
         }
 
-        internal override async Task PresentCollectionLossAsync(StatusInfoViewModel status)
+        internal override async Task PresentStatusAsync(StatusInfoViewModel status)
         {
             Notices.Add(status);
             var dismissed = new TaskCompletionSource();

@@ -390,8 +390,9 @@ internal sealed class SessionFixture : IDisposable
     internal DataState State { get; } = new();
     internal DataService Data { get; }
     internal DataSyncService Sync { get; }
+    internal DataHelper Helper { get; }
 
-    internal SessionFixture(TimeProvider? clock = null)
+    internal SessionFixture(TimeProvider? clock = null, Func<SessionApi, IAPIHelper>? connect = null)
     {
         var mapper = new MapperConfiguration(cfg =>
         {
@@ -401,13 +402,14 @@ internal sealed class SessionFixture : IDisposable
             cfg.CreateMap<ProjectModel, ProjectDisplayModel>().ReverseMap();
             cfg.CreateMap<ContextModel, ContextDisplayModel>().ReverseMap();
         }).CreateMapper();
-        var helper = new DataHelper(mapper, State);
-        var users = new UserEndpoint(Api);
-        var tasks = new TaskEndpoint(Api);
-        var projects = new ProjectEndpoint(Api);
-        var contexts = new ContextEndpoint(Api);
-        Data = new(mapper, helper, State, users, tasks, projects, contexts, NullLogger<DataService>.Instance);
-        Sync = new(mapper, helper, State, users, tasks, projects, contexts, NullLogger<DataSyncService>.Instance, Data)
+        Helper = new DataHelper(mapper, State);
+        var wire = connect?.Invoke(Api) ?? Api;
+        var users = new UserEndpoint(wire);
+        var tasks = new TaskEndpoint(wire);
+        var projects = new ProjectEndpoint(wire);
+        var contexts = new ContextEndpoint(wire);
+        Data = new(mapper, Helper, State, users, tasks, projects, contexts, NullLogger<DataService>.Instance);
+        Sync = new(mapper, Helper, State, users, tasks, projects, contexts, NullLogger<DataSyncService>.Instance, Data)
         {
             Clock = clock ?? TimeProvider.System
         };
@@ -473,6 +475,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
     internal bool RejectTaskLists { get; set; }
     internal bool RejectTaskUpdates { get; set; }
     internal bool RejectTaskUpdateReplies { get; set; }
+    internal Func<string, string> TokenOwner { get; set; } = token => token;
 
     internal HeldReply Hold(string resource, string action) => _hold = new(resource, action);
 
@@ -480,7 +483,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
     {
         Requests++;
         var path = request.RequestUri!.AbsolutePath.Split('/');
-        var owner = request.Headers.Authorization!.Parameter!;
+        var owner = TokenOwner(request.Headers.Authorization!.Parameter!);
         var account = Accounts[owner];
         path[2] = path[2].ToLowerInvariant();
         var method = request.Method;
@@ -515,7 +518,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
         List<T> rows, Func<T, int?> id, Action<T, int, DateTimeOffset> initialize,
         Func<T, DateTimeOffset> clientTime, HttpRequestMessage request, string[] path, CancellationToken cancellationToken)
     {
-        var owner = request.Headers.Authorization!.Parameter!;
+        var owner = TokenOwner(request.Headers.Authorization!.Parameter!);
         var account = Accounts[owner];
         if (request.Method == HttpMethod.Get)
         {

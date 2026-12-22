@@ -30,6 +30,7 @@ namespace TaskFocusDesktop.ViewModels
 {
     public class ShellViewModel : Conductor<object>.Collection.AllActive, 
                                   IHandle<AuthStatusChangedEvent>, 
+                                  IHandle<SignInEndedEvent>,
                                   IHandle<RequestViewSwitchEvent>, 
                                   IHandle<RequestShowDialogEvent>, 
                                   IHandle<FocusedProjectChangedEvent>, 
@@ -44,6 +45,8 @@ namespace TaskFocusDesktop.ViewModels
         private AuthStatusChangedEvent? _accountChange;
         private DialogViewModelBase? _ownedDialog;
         private (CancellationToken Session, StatusInfoViewModel Dialog)? _collectionLossStatus;
+        private CancellationToken? _signInEnded;
+        private readonly ISavedSignIn _savedSignIn;
         private System.Action? _refreshSaveChoice;
 
         private IAPIHelper _apiHelper;
@@ -66,7 +69,8 @@ namespace TaskFocusDesktop.ViewModels
                       IDataSyncService dataSyncService,
                       IDataHelper dataHelper,
                       IDataState dataState,
-                      IAppState appState)
+                      IAppState appState,
+                      ISavedSignIn savedSignIn)
         {
             _apiHelper = apiHelper;
             _loggedInUser = loggedInUser;
@@ -76,6 +80,7 @@ namespace TaskFocusDesktop.ViewModels
             _dataHelper = dataHelper;
             _dataState = dataState;
             _appState = appState;
+            _savedSignIn = savedSignIn;
 
             _events.SubscribeOnPublishedThread(this);
             _dataState.DataStateChanged += DataStateChanged;
@@ -331,6 +336,7 @@ namespace TaskFocusDesktop.ViewModels
 
         private string GetSyncStatusString()
         {
+            if (_signInEnded == _dataService.SessionToken) return "Signed out";
             string statusStr = "?";
             switch (_dataService.GetCurrentSyncStatus())
             {
@@ -417,6 +423,15 @@ namespace TaskFocusDesktop.ViewModels
 
         public bool CanEditContent => _transition == null;
 
+        public Task HandleAsync(SignInEndedEvent message, CancellationToken cancellationToken)
+        {
+            _signInEnded = message.Session;
+            HandleDataStateChanged(nameof(EDataRefreshType.SyncStatus), _dataState);
+            ShowSessionStatus(message.Session,
+                "Your sign-in has ended, so new changes can't be saved. Log out and sign in again.", signInEnded: true);
+            return Task.CompletedTask;
+        }
+
         internal Task<bool> RequestCloseAsync() => StartTransition(signOutFirst: false);
 
         internal void EndSessionForClose()
@@ -425,29 +440,35 @@ namespace TaskFocusDesktop.ViewModels
             _dataService.ResetDataStateOnLogout();
         }
 
-        private void ShowCollectionLoss(CancellationToken session, string message)
+        private void ShowCollectionLoss(CancellationToken session, string message) =>
+            ShowSessionStatus(session, message, signInEnded: false);
+
+        private void ShowSessionStatus(CancellationToken session, string message, bool signInEnded)
         {
-            bool finalSave = _transition != null && _dataSyncService.FinalCollectionLoss != null;
+            bool finalSave = !signInEnded && _transition != null && _dataSyncService.FinalCollectionLoss != null;
             var dispatcher = Application.Current.Dispatcher;
             _ = dispatcher.InvokeAsync(async () =>
             {
+                if (signInEnded)
+                    while (_transition is { } leaving)
+                        if (await leaving) return;
                 if (session.IsCancellationRequested) return;
                 if (finalSave)
                 {
                     _refreshSaveChoice?.Invoke();
                     return;
                 }
-                const string title = "Edit couldn't be saved";
-                if (_collectionLossStatus is { } open && open.Session == session)
+                var title = signInEnded ? "Signed out" : "Edit couldn't be saved";
+                if (!signInEnded && _collectionLossStatus is { } open && open.Session == session)
                 {
                     open.Dialog.UpdateMessage(title, open.Dialog.Message + Environment.NewLine + message);
                     return;
                 }
                 var status = new StatusInfoViewModel();
                 status.UpdateMessage(title, message);
-                _collectionLossStatus = (session, status);
+                if (!signInEnded) _collectionLossStatus = (session, status);
                 using var dismiss = session.Register(() => dispatcher.InvokeAsync(status.Close));
-                try { await PresentCollectionLossAsync(status); }
+                try { await PresentStatusAsync(status); }
                 catch (Exception error) { _logger.Error(error); }
                 finally
                 {
@@ -456,7 +477,7 @@ namespace TaskFocusDesktop.ViewModels
             });
         }
 
-        internal virtual Task PresentCollectionLossAsync(StatusInfoViewModel status) =>
+        internal virtual Task PresentStatusAsync(StatusInfoViewModel status) =>
             IoC.Get<IWindowManager>().ShowDialogAsync(status);
 
         private Task<bool> StartTransition(bool signOutFirst)
@@ -579,7 +600,7 @@ namespace TaskFocusDesktop.ViewModels
             _apiHelper.LogOutUser();
             _appState.IsAuthenticated = false;
             _appState.ShouldAutoLogin = false;
-            LoginWidgetViewModel.ForgetSavedSignIn();
+            _savedSignIn.Forget();
             _focusedProjectId = null;
             _focusedContextId = null;
             _dataService.ResetDataStateOnLogout();

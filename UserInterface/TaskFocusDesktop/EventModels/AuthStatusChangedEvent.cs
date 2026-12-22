@@ -2,6 +2,8 @@
 
 namespace TaskFocusDesktop.EventModels
 {
+    public sealed record SignInEndedEvent(CancellationToken Session);
+
     public class AuthStatusChangedEvent
     {
         public bool NewAuthStatus { get; set; }
