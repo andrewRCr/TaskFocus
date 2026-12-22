@@ -105,23 +105,23 @@
         <MudMainContent Style="min-width: 0;">
             @if (Logout.IsSaving)
             {
-                <MudAlert Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</MudAlert>
+                <Notice Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</Notice>
             }
             @if (Logout.Notice is { } notice && !Logout.IsActive)
             {
-                <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
+                <Notice Class="mx-3 mt-3" Severity="Severity.Warning">
                     @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
                     @if (DemoSignIn.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
                     else { <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton> }
                     <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
-                </MudAlert>
+                </Notice>
             }
             @if (AuthProvider.SessionRestoreFailed || (_initialLoadError is not null && Logout.Notice is null))
             {
-                <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
+                <Notice Class="mx-3 mt-3" Severity="Severity.Warning">
                     @(AuthProvider.SessionRestoreFailed ? ApiRequest.ServiceUnavailableMessage : _initialLoadError)
-                    <MudButton Class="ml-2" Disabled="@_retrying" OnClick="RetryAsync">Retry</MudButton>
-                </MudAlert>
+                    <MudButton Disabled="@_retrying" OnClick="RetryAsync">Retry</MudButton>
+                </Notice>
             }
 
             <AuthorizeView>
@@ -131,11 +131,11 @@
                         @if (DemoSignIn.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
                         {
                             <!-- the address and the password move to a new line whole, so they don't break at their hyphens -->
-                            <MudAlert Class="mx-1 mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
+                            <Notice Class="mx-1 mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
                                 This demo is yours alone and is deleted after a day. To open it on another device, sign in with
                                 <b style="display: inline-block;">@SignedInUser.Email</b> and the password
                                 @if (Demo.PasswordFor(SignedInUser.Email) is { } password) { <span style="white-space: nowrap;"><b>@password</b>.</span> } else { @("shown when it started.") }
-                            </MudAlert>
+                            </Notice>
                         }
                         @Body
                     </MudContainer>

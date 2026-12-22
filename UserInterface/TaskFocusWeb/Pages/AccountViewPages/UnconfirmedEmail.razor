@@ -42,7 +42,7 @@
 
                 @if (!string.IsNullOrEmpty(_alertMessage))
                 {
-                    <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
+                    <Notice Class="mt-6" Severity="_alertSeverity">@_alertMessage</Notice>
                 }
 
             </MudContainer>
@@ -52,7 +52,7 @@
             <MudContainer>
                 @if (!string.IsNullOrEmpty(_alertMessage))
                 {
-                    <MudAlert Class="mt-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
+                    <Notice Class="mt-6" Severity="_alertSeverity">@_alertMessage</Notice>
                 }
 
             </MudContainer>
