@@ -19,7 +19,7 @@
 
             @if (!string.IsNullOrEmpty(_alertMessage))
             {
-                <MudAlert Class="mb-6" Elevation="25" Severity="_alertSeverity">@_alertMessage</MudAlert>
+                <Notice Class="mb-6" Severity="_alertSeverity">@_alertMessage</Notice>
             }
 
             <MudText Typo="Typo.button" Color="Color.Primary">

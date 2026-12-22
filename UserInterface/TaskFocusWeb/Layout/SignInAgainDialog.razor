@@ -36,7 +36,7 @@ Style="background-color: #27272f">
 
         @if (_error is { } error)
         {
-            <MudAlert Severity="error.Severity">@error.Message</MudAlert>
+            <Notice Severity="error.Severity">@error.Message</Notice>
         }
     </DialogContent>
 

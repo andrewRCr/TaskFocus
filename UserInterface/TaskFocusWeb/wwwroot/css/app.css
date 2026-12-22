@@ -198,3 +198,44 @@ a, .btn-link {
 code {
     color: #c02d76;
 }
+
+/* notices: the card colour, the severity on the edge, the text in the page's own colour */
+.mud-alert-text-info, .mud-alert-outlined-info { --notice: var(--mud-palette-info); }
+.mud-alert-text-success, .mud-alert-outlined-success { --notice: var(--mud-palette-success); }
+.mud-alert-text-warning, .mud-alert-outlined-warning { --notice: var(--mud-palette-warning); }
+.mud-alert-text-error, .mud-alert-outlined-error, .alert.alert-danger { --notice: var(--mud-palette-error); }
+
+.mud-alert.mud-alert, .mud-snackbar.mud-snackbar, .alert.alert-danger {
+    color: var(--mud-palette-text-primary);
+    background-color: var(--mud-palette-surface);
+    border: 1px solid var(--mud-palette-lines-default);
+    border-inline-start: 4px solid var(--notice);
+}
+
+/* a snackbar's icon took its colour from the text, and sat halfway down a wrapped message */
+.mud-snackbar.mud-snackbar { align-items: flex-start; }
+.mud-snackbar .mud-snackbar-icon { color: var(--notice); }
+.mud-snackbar .mud-snackbar-content-action { margin-top: 5px; }
+
+/* buttons end the text's line, or take a line of their own; they don't make the line taller, so the icon stays level with the text,
+   and a wrapped row starts far enough down that stacked buttons meet without overlapping */
+.mud-alert-message:has(> .mud-button-root) { flex: 1; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 16px 8px; }
+.mud-alert-message > .mud-button-root { margin-block: -8px; }
+.mud-alert-message > .mud-button-root:first-of-type { margin-inline-start: auto; }
+
+/* amber is the one notice colour that reads well enough as button text on the card */
+.mud-alert-text-warning .mud-alert-message > .mud-button-root:first-of-type { color: var(--notice); }
+
+.mud-alert .mud-alert-close { align-items: flex-start; padding-top: 6px; }
+
+/* snackbars sit above the bottom bar, so they don't cover the save status; a dialog hides the bar, and its own buttons may sit low */
+.mud-snackbar-location-bottom-right { bottom: 72px; }
+body:has(.mud-dialog-container) .mud-snackbar-location-bottom-right { bottom: 24px; }
+
+/* the older red boxes take the same look */
+.alert.alert-danger { display: flex; align-items: flex-start; gap: 12px; margin: 12px; padding: 15px 16px; border-radius: var(--mud-default-borderradius); font-size: .875rem; line-height: 1.43; }
+.alert.alert-danger::before {
+    content: ""; flex: 0 0 22px; height: 22px; margin-top: -1px; background: var(--notice);
+    mask: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"/></svg>') center / contain no-repeat;
+}
+.alert.alert-danger > .mud-button-root { flex: none; margin: -8px 0 -8px auto; }
