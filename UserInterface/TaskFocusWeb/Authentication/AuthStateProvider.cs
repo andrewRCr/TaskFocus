@@ -56,6 +56,7 @@ namespace TaskFocusWeb.Authentication
         {
             int generation = _generation;
             Login? saved = null;
+            string? account = null;
             try
             {
                 saved = await _browser.InvokeAsync<Login?>("taskFocus.readLogin", StorageKey);
@@ -64,6 +65,7 @@ namespace TaskFocusWeb.Authentication
                 if (saved is null) return _currentState;
                 var login = saved.Id is null ? NewLogin(saved.Token) : saved;
                 var authState = ParseState(login.Token);
+                account = AccountId(authState);
                 if (!await _apiHelper.GetLoggedInUserInfoAsync(login.Token,
                     () => AcceptLoginAsync(generation, login, saved, write: saved.Id is null)))
                     return _currentState;
@@ -81,7 +83,7 @@ namespace TaskFocusWeb.Authentication
             {
                 SessionRestoreFailed = false;
                 if (saved != null) await StoreAsync(null, saved);
-                if (generation == _generation) ShowSessionError("Session expired; please log in again.");
+                if (generation == _generation) ShowSessionError(DemoSignIn.IsDemo(account) ? "The demo has ended." : "Session expired; please log in again.");
             }
             catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex) || ex.StatusCode == HttpStatusCode.TooManyRequests)
             {

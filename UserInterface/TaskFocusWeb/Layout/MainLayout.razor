@@ -8,6 +8,8 @@
 @inject IBrowserViewportService BrowserViewport
 @inject ISnackbar Snackbar
 @inject NavigationManager Navigation
+@inject DemoSignIn Demo
+@inject ILoggedInUserModel SignedInUser
 
 <MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="_customTheme" />
 <MudPopoverProvider />
@@ -109,7 +111,8 @@
             {
                 <MudAlert Class="mx-3 mt-3" Severity="Severity.Warning">
                     @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
-                    <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton>
+                    @if (DemoSignIn.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
+                    else { <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton> }
                     <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
                 </MudAlert>
             }
@@ -125,6 +128,15 @@
                 <Authorized>
                     <!-- the bottom padding lets the last row scroll clear of the bottom bar -->
                     <MudContainer MaxWidth="MaxWidth.Large" Gutters="false" Class="ml-0 px-2 pb-16" inert="@Logout.IsActive">
+                        @if (DemoSignIn.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
+                        {
+                            <!-- the address and the password move to a new line whole, so they don't break at their hyphens -->
+                            <MudAlert Class="mx-1 mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
+                                This demo is yours alone and is deleted after a day. To open it on another device, sign in with
+                                <b style="display: inline-block;">@SignedInUser.Email</b> and the password
+                                @if (Demo.PasswordFor(SignedInUser.Email) is { } password) { <span style="white-space: nowrap;"><b>@password</b>.</span> } else { @("shown when it started.") }
+                            </MudAlert>
+                        }
                         @Body
                     </MudContainer>
                 </Authorized>
@@ -204,6 +216,14 @@
     });
 
     private void LogoutChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task StartNewDemoAsync()
+    {
+        Demo.StartRequested = true;
+        await Logout.RequestAsync();
+        // staying, to keep unsent changes, gives it up
+        if ((await AuthenticationProvider.GetAuthenticationStateAsync()).User.Identity?.IsAuthenticated == true) Demo.StartRequested = false;
+    }
 
     private const Breakpoint DrawerBreakpoint = Breakpoint.Md;
     protected bool _drawerOpen = true;

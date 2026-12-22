@@ -10,6 +10,7 @@
 @inject ILogger<SettingsViewPage> Logger
 @inject UserEndpoint Account
 @inject AuthStateProvider AuthProvider
+@inject ILoggedInUserModel SignedInUser
 
 @if (LocalCurrentUser != null)
 {
@@ -136,8 +137,8 @@
                             </div>
                         </div>
 
-                        <!-- email/password update buttons (open dialogs) -->
-                        <MudButton Class="mt-5 ml-4"
+                        <!-- email/password update buttons (open dialogs); a demo's address can't receive mail -->
+                        <MudButton Class="@(DemoSignIn.IsDemo(SignedInUser.Id) ? "d-none" : "mt-5 ml-4")"
                         Variant="Variant.Filled"
                         ButtonType="ButtonType.Button"
                         OnClick="OpenUpdateEmailDialog"
