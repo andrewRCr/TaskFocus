@@ -46,7 +46,7 @@ public sealed class CreateDuringSyncTests : IDisposable
     public async Task CreateDuringDeletionReadStaysOnPageAndIsAcknowledgedOnNextSync(string resource)
     {
         await LoadAsync();
-        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () => Add(resource, "New", completed: resource == "task"));
+        await DuringListReadAsync(resource, () => Add(resource, "New", completed: resource == "task"));
 
         var saved = Assert.Single(Saved(resource));
         var page = Assert.Single(Page(resource));
@@ -62,7 +62,7 @@ public sealed class CreateDuringSyncTests : IDisposable
 
         if (resource == "task")
         {
-            await DuringListReadAsync(resource, 1, () =>
+            await DuringListReadAsync(resource, () =>
                 Assert.Equal(FakeApi.User, Assert.IsType<TaskDisplayModel>(Assert.Single(Page(resource))).UserId));
         }
         else Assert.True(await _sync.TrySync());
@@ -97,7 +97,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         var first = Assert.Single(Page(resource));
         var firstTemporaryId = first.TempLocalId;
         int? secondTemporaryId = null;
-        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () =>
+        await DuringListReadAsync(resource, () =>
         {
             Add(resource, "Second");
             secondTemporaryId = Page(resource).Single(row => Name(row) == "Second").TempLocalId;
@@ -133,14 +133,14 @@ public sealed class CreateDuringSyncTests : IDisposable
         if (page is TaskDisplayModel draft)
         {
             using var beforePost = capturedBeforePost ? _data.CaptureTaskField(draft, nameof(draft.TaskName), "After") : null;
-            await DuringListReadAsync(resource, 1, () =>
+            await DuringListReadAsync(resource, () =>
             {
                 using var duringPull = capturedBeforePost ? null : _data.CaptureTaskField(draft, nameof(draft.TaskName), "After");
                 _data.AdmitEdit(beforePost ?? duringPull);
                 Assert.Equal("After", Name(Assert.Single(Page(resource))));
             });
         }
-        else await DuringListReadAsync(resource, 1, () => Rename(page, "After"));
+        else await DuringListReadAsync(resource, () => Rename(page, "After"));
 
         Assert.True(await _sync.TrySync());
         Assert.Equal(new[] { "Before" }, _api.PostedNames);
@@ -158,7 +158,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         Add(resource, "Remove");
         var page = Assert.Single(Page(resource));
 
-        await DuringListReadAsync(resource, 1, () => Delete(page));
+        await DuringListReadAsync(resource, () => Delete(page));
         var rowsAfterPull = Page(resource).ToArray();
 
         Assert.True(await _sync.TrySync());
@@ -183,7 +183,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         {
             Add(resource, "Remove");
             var project = Assert.Single(_data.GetDataStateProjects()!);
-            await DuringListReadAsync(resource, 1, () => _data.DeleteProject(project));
+            await DuringListReadAsync(resource, () => _data.DeleteProject(project));
         }
         else
         {
@@ -245,9 +245,9 @@ public sealed class CreateDuringSyncTests : IDisposable
         await LoadAsync();
         Task<bool>? requestedSync = null;
         _data.SyncRequestHandler += (_, _) => requestedSync = _sync.TrySync();
-        await DuringListReadAsync("context", 2, () =>
+        await DuringListReadAsync("context", () =>
         {
-            // both deletion reads have finished, so AddProject's requested sync can push both rows
+            // the projects have been read, so AddProject's requested sync can push both rows
             Add("project", "New project");
             _data.AddTask(new TaskDisplayModel { TaskName = "Task", ProjectName = "New project" });
         });
@@ -282,7 +282,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         await LoadAsync();
         Add(resource, "Before");
 
-        await DuringListReadAsync(resource, 1, () =>
+        await DuringListReadAsync(resource, () =>
         {
             var when = _api.LastCreateServerTime.AddTicks(1);
             if (resource == "task")
@@ -304,13 +304,13 @@ public sealed class CreateDuringSyncTests : IDisposable
     }
 
     [Fact]
-    public async Task RemoteProjectDeletionShiftsPendingProjectOnPageAndInItsPost()
+    public async Task RemoteProjectDeletionKeepsThePlaceOfAPendingProjectOnPageAndInItsPost()
     {
         _api.Projects.Add(1, new ProjectModel { Id = 1, ProjectName = "Earlier", OrderIndex = 0 });
         await LoadAsync();
         ProjectDisplayModel? page = null;
 
-        await DuringListReadAsync("project", 2, () =>
+        await DuringListReadAsync("project", () =>
         {
             Add("project", "Later");
             page = _data.GetDataStateProjects()!.Single(project => project.ProjectName == "Later");
@@ -318,14 +318,14 @@ public sealed class CreateDuringSyncTests : IDisposable
         });
 
         Assert.NotNull(page);
-        Assert.Equal(0, Assert.Single(_state.GetProjects()!).OrderIndex);
-        Assert.Equal(0, Assert.Single(_data.GetDataStateProjects()!).OrderIndex);
-        Assert.Equal(0, page.OrderIndex);
-        Assert.Equal(0, Assert.Single(_state.GetChangedProjectData()).OrderIndex);
+        Assert.Equal(1, Assert.Single(_state.GetProjects()!).OrderIndex);
+        Assert.Equal(1, Assert.Single(_data.GetDataStateProjects()!).OrderIndex);
+        Assert.Equal(1, page.OrderIndex);
+        Assert.Equal(1, Assert.Single(_state.GetChangedProjectData()).OrderIndex);
 
         Assert.True(await _sync.TrySync());
 
-        Assert.Equal(0, Assert.Single(_api.PostedProjectOrders));
+        Assert.Equal(1, Assert.Single(_api.PostedProjectOrders));
         Assert.Equal("Later", Assert.Single(_api.Projects.Values).ProjectName);
     }
 
@@ -349,14 +349,14 @@ public sealed class CreateDuringSyncTests : IDisposable
     [Theory]
     [InlineData("task")]
     [InlineData("project")]
-    public async Task RemoteDeletionRemovesSavedRowAndReindexesProjects(string resource)
+    public async Task RemoteDeletionRemovesSavedRowAndKeepsTheServersOrder(string resource)
     {
         _api.Tasks.Add(1, new TaskModel { Id = 1, TaskName = "Remote task" });
         _api.Projects.Add(1, new ProjectModel { Id = 1, ProjectName = "Remote project", OrderIndex = 0 });
         _api.Projects.Add(2, new ProjectModel { Id = 2, ProjectName = "Remaining", OrderIndex = 1 });
         await LoadAsync();
 
-        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () =>
+        await DuringListReadAsync(resource, () =>
         {
             if (resource == "task") _api.Tasks.Remove(1);
             else _api.Projects.Remove(1);
@@ -366,8 +366,8 @@ public sealed class CreateDuringSyncTests : IDisposable
         Assert.DoesNotContain(Page(resource), row => row.Id == 1);
         if (resource == "project")
         {
-            Assert.Equal(0, Assert.Single(_state.GetProjects()!).OrderIndex);
-            Assert.Equal(0, Assert.Single(_data.GetDataStateProjects()!).OrderIndex);
+            Assert.Equal(1, Assert.Single(_state.GetProjects()!).OrderIndex);
+            Assert.Equal(1, Assert.Single(_data.GetDataStateProjects()!).OrderIndex);
         }
         Assert.Empty(_api.PostedNames);
     }
@@ -399,7 +399,7 @@ public sealed class CreateDuringSyncTests : IDisposable
         if (resource == "task") _state.GetChangedTaskData().Clear();
         else _state.GetChangedProjectData().Clear();
 
-        await DuringListReadAsync(resource, resource == "task" ? 1 : 2, () => Add(resource, "Already deleted", deleted: DateTimeOffset.Now));
+        await DuringListReadAsync(resource, () => Add(resource, "Already deleted", deleted: DateTimeOffset.Now));
 
         Assert.Empty(Saved(resource));
         Assert.Empty(Page(resource));
@@ -423,13 +423,13 @@ public sealed class CreateDuringSyncTests : IDisposable
         Assert.True(await _sync.TrySync());
     }
 
-    private async Task DuringListReadAsync(string resource, int listRead, Action change)
+    private async Task DuringListReadAsync(string resource, Action change)
     {
         var arrival = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _api.BeforeList = async requestedResource =>
         {
-            if (requestedResource != resource || --listRead != 0) return;
+            if (requestedResource != resource) return;
             _api.BeforeList = null;
             arrival.SetResult();
             await release.Task;

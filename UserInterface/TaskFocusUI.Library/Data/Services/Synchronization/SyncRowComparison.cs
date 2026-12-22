@@ -78,6 +78,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             left.ContextName == right.ContextName &&
             left.OrderIndex == right.OrderIndex;
 
+        public static bool SameStamps(ISyncableUserData left, ISyncableUserData right) =>
+            left.ServerLastUpdated == right.ServerLastUpdated && left.ClientLastUpdated == right.ClientLastUpdated;
+
         private static bool SameRow(ISyncableData left, ISyncableData right) =>
             left.Id == right.Id && left.TempLocalId == right.TempLocalId && left.Deleted == right.Deleted;
 

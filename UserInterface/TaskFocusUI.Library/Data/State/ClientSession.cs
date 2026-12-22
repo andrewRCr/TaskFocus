@@ -41,7 +41,6 @@ namespace TaskFocusUI.Library.Data.State
         internal TaskDisplayModel? FailedCompletion { get; set; }
         internal bool PushedUser { get; set; }
         internal bool PushedSettings { get; set; }
-        internal HashSet<int> CreatedContextIds { get; } = [];
         internal Dictionary<(Type, int), RenameStamp> RenameStamps { get; } = new();
         internal long PushPass { get; set; }
 

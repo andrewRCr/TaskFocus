@@ -74,7 +74,7 @@ namespace TaskFocusUI.Library.Data.Services
             // map to display model
             ProjectDisplayModel newDisplayProject = _mapper.Map<ProjectDisplayModel>(newProject);
             // determine OrderIndex for project
-            newDisplayProject.OrderIndex = _dataState.GetProjects()!.Count;
+            newDisplayProject.OrderIndex = _dataState.GetProjects()!.Max(x => x.OrderIndex) + 1 ?? 0;
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return null;

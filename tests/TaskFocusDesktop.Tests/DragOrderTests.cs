@@ -369,7 +369,7 @@ public sealed class DragOrderTests
     [Theory]
     [InlineData(ListKind.Projects)]
     [InlineData(ListKind.Contexts)]
-    public Task RemoteDeleteShiftsTheViewWithoutSendingWrites(ListKind kind) => WpfThread.Run(async () =>
+    public Task RemoteDeleteKeepsTheServersPositionsWithoutSendingWrites(ListKind kind) => WpfThread.Run(async () =>
     {
         using var f = new DragFixture(kind, 0, 1, 2, 3);
         await f.Sync();
@@ -377,7 +377,7 @@ public sealed class DragOrderTests
         f.DeleteOnServer(3);
         await f.Sync();
         AssertShown(list, 1, 2, 4);
-        Assert.Equal(2, ((ICollectionDisplayModel)list.Rows[2]).OrderIndex);
+        Assert.Equal(3, ((ICollectionDisplayModel)list.Rows[2]).OrderIndex);
         await f.Sync();
         Assert.Empty(f.Writes);
         f.AssertStored((1, 0), (2, 1), (4, 3));
