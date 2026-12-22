@@ -26,7 +26,7 @@ public sealed partial class DemoTests
         """;
 
     [Fact]
-    public async Task LastForwardedAddressHasItsOwnQuotaBeforeTheSharedQuota()
+    public async Task EachVisitorAddressHasItsOwnQuotaBeforeTheSharedQuota()
     {
         await using var host = fixture.CreateFactory(settings: Settings());
         using var client = Open(host);
@@ -37,6 +37,18 @@ public sealed partial class DemoTests
         for (var i = 0; i < 16; i++)
             await Expect(Post(client, Today, $"203.0.113.{3 + i}"), HttpStatusCode.OK);
         await ExpectBusy(Post(client, Today, "203.0.113.19"));
+    }
+
+    [Fact]
+    public async Task AnAddressTheVisitorSendsIsNotCountedWithoutAProxy()
+    {
+        var settings = Settings();
+        settings.Remove("ForwardedHeaders_Enabled");
+        await using var host = fixture.CreateFactory(settings: settings);
+        using var client = Open(host);
+        for (var i = 0; i < 3; i++)
+            await Expect(Post(client, Today, $"198.51.100.{10 + i}"), HttpStatusCode.OK);
+        await ExpectBusy(Post(client, Today, "198.51.100.20"));
     }
 
     [Fact]

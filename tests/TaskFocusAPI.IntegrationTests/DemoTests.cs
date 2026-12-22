@@ -191,6 +191,8 @@ public sealed partial class DemoTests(ApiFixture fixture)
     private static Dictionary<string, string?> Settings(bool signIn = true) => new()
     {
         ["Demo:Enabled"] = "true",
+        // on in App Service's .NET images
+        ["ForwardedHeaders_Enabled"] = "true",
         ["SignIn:Enabled"] = signIn.ToString(),
         ["SessionValidation:ActiveKeyId"] = "fixture-demo",
         ["SessionValidation:Keys:fixture-demo:Version"] = "demo-version",

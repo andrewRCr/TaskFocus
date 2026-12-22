@@ -1,4 +1,3 @@
-using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Http.Features;
@@ -27,15 +26,9 @@ internal static class DemoRequests
             })
             : RateLimitPartition.GetNoLimiter(string.Empty);
 
-    private static string VisitorAddress(HttpContext context)
-    {
-        var forwarded = context.Request.Headers["X-Forwarded-For"];
-        var last = forwarded.Count == 0 ? "" : forwarded[^1] ?? "";
-        var address = last.AsSpan(last.LastIndexOf(',') + 1).Trim();
-        if (IPAddress.TryParse(address, out var ip)) return ip.ToString();
-        return IPEndPoint.TryParse(address, out var endpoint) ? endpoint.Address.ToString() :
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-    }
+    // App Service's .NET images have the framework move the visitor's address here from X-Forwarded-For;
+    // what is left in that header is whatever the visitor sent
+    private static string VisitorAddress(HttpContext context) => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
     internal static async Task LimitBodyAsync(HttpContext context, RequestDelegate next)
     {
