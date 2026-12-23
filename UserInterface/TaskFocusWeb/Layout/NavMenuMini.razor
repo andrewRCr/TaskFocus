@@ -1,17 +1,21 @@
 ﻿@inherits _ComponentStateAwareBase
 
+@* a title names each icon link and shows on hover; an aria-label as well would be read out twice *@
 <MudNavMenu Bordered="@ShowBorderHighlight" 
+            Class="nav-mini"
             Style="display: flex; flex-flow: column; height: inherit; width:60px;" >
 
     <MudNavLink Class="mainNavLink" 
                 Disabled="@_isMenuDisabled" 
                 Href="inbox" 
+                title="Inbox" 
                 Match="NavLinkMatch.Prefix" 
                 Icon="@Icons.Material.Filled.Inbox" />
 
     <MudNavLink Class="mainNavLink" 
                 Disabled="@_isMenuDisabled" 
                 Href="today" 
+                title="Today" 
                 Match="NavLinkMatch.Prefix" 
                 Icon="@Icons.Material.Filled.Today" />
 
@@ -19,6 +23,7 @@
         <MudNavLink Class="mainNavLink" 
                     Disabled="@_isMenuDisabled" 
                     Href="projects" 
+                    title="Projects" 
                     Match="NavLinkMatch.Prefix" 
                     Icon="@Icons.Material.Filled.Assignment" />
     </div>
@@ -27,6 +32,7 @@
         <MudNavLink Class="mainNavLink" 
                     Disabled="@_isMenuDisabled" 
                     Href="contexts" 
+                    title="Contexts" 
                     Match="NavLinkMatch.Prefix" 
                     Icon="@Icons.Material.Filled.AutoAwesomeMotion" />
     </div>
@@ -37,6 +43,7 @@
     <MudNavLink Class="mainNavLink" 
                 Disabled="@_isMenuDisabled" 
                 Href="completed" 
+                title="Completed" 
                 Match="NavLinkMatch.Prefix" 
                 Icon="@Icons.Material.Filled.Checklist" />
             
@@ -46,6 +53,7 @@
     <MudNavLink Class="mainNavLink" 
                 Disabled="@_isMenuDisabled" 
                 Href="settings" 
+                title="Settings" 
                 Match="NavLinkMatch.Prefix" 
                 Icon="@Icons.Material.Filled.ManageAccounts" />
 

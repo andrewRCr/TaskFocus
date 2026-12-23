@@ -18,6 +18,7 @@ ItemDropped="OnItemDropped"
 
     <ItemRenderer>
         <SubNavMenuItem IsProjectsSubMenu="IsProjectsSubMenu"
+        IsFirst="@(_dropItems.Count > 0 && context == _dropItems[0])"
         ProjectParam="@((context.Row as ProjectDisplayModel)!)"
         ContextParam="@((context.Row as ContextDisplayModel)!)" />
     </ItemRenderer>
