@@ -1,6 +1,5 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.SqlClient;
 using System.Security.Claims;
 using TaskFocusAPI.Library.DataAccess;
 using TaskFocusAPI.Library.Models;
@@ -73,17 +72,9 @@ namespace TaskFocusAPI.Controllers
         {
             if (projectToDelete.Id is null or <= 0) { return BadRequest(); }
 
-            const int foreignKeyViolation = 547;
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            try
-            {
-                _projectData.DeleteProject(projectToDelete.Id, userId);
-                return Ok();
-            }
-            catch (SqlException ex) when (ex.Number == foreignKeyViolation)
-            {
-                return Conflict();
-            }
+            _projectData.DeleteProject(projectToDelete.Id, userId);
+            return Ok();
         }
     }
 }

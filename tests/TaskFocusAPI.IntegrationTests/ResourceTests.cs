@@ -253,27 +253,63 @@ namespace TaskFocusAPI.IntegrationTests
         [Theory]
         [InlineData("Project")]
         [InlineData("Context")]
-        public async Task ReferencedCollectionDeleteReturnsConflictAndPreservesChildren(string resource)
+        public async Task DeletingACollectionInUseKeepsItsTasksWithoutIt(string resource)
         {
+            bool byProject = resource == "Project";
             using var client = await fixture.CreateAuthenticatedClientAsync();
-            var context = await CreateContextAsync(client, "Parent context");
-            var project = await CreateProjectAsync(client, "Project in context");
-            project.ContextId = context.Id;
+            using var stranger = await fixture.CreateAuthenticatedClientAsync();
+            var context = await CreateContextAsync(client, "Context");
+            var project = await CreateProjectAsync(client, "Project");
+            var stamp = DateTimeOffset.UtcNow.AddDays(-1);
+            var ahead = DateTimeOffset.UtcNow.AddHours(1); // from a device whose clock is wrong
+            (project.ContextId, project.ClientLastUpdated, project.ServerLastUpdated) = (context.Id, ahead, ahead);
             await UpdateAsync(client, "Project", project);
-            var task = await CreateTaskAsync(client, "Task in project");
-            task.ProjectId = project.Id;
-            await UpdateAsync(client, "Task", task);
+            // the place in this collection's list (the other one runs the other way), the place in the Inbox, cleaned up
+            foreach (var (name, place, inbox, cleanedUp) in new (string, int?, int?, bool)[]
+                { ("Second", 2, null, false), ("First", 1, null, false), ("Has a place", 0, 4, false), ("Cleaned up", null, null, true) })
+            {
+                var task = await CreateTaskAsync(client, name);
+                (task.ProjectId, task.ContextId) = (project.Id, context.Id);
+                (task.ProjectIndex, task.ContextIndex) = byProject ? (place, 9 - place) : (9 - place, place);
+                (task.InboxIndex, task.CleanedUp) = (inbox, cleanedUp);
+                task.ClientLastUpdated = task.ServerLastUpdated = inbox == null ? stamp : ahead;
+                await UpdateAsync(client, "Task", task);
+            }
+            var before = (await GetAsync<List<TaskModel>>(client, Tasks)).OrderBy(task => task.Id).ToList();
+            var delete = new { Id = byProject ? project.Id : context.Id };
 
-            var originalContext = await GetAsync<JsonElement>(client, $"/api/Context/GetContextById/{context.Id}");
-            var originalProject = await GetAsync<JsonElement>(client, $"/api/Project/GetProjectById/{project.Id}");
-            var originalTask = await GetAsync<JsonElement>(client, $"/api/Task/GetTaskById/{task.Id}");
+            await AssertStatusAsync(stranger, HttpMethod.Delete, resource, delete, HttpStatusCode.OK);
+            Assert.Equivalent(before, await GetAsync<List<TaskModel>>(client, Tasks), strict: true);
 
-            await AssertStatusAsync(client, HttpMethod.Delete, resource,
-                new { Id = resource == "Project" ? project.Id : context.Id }, HttpStatusCode.Conflict);
+            // a row the procedure doesn't own keeps the foreign key from letting go: nothing may be half done.
+            // not 409, which the web app takes as final instead of sending the delete again
+            var other = await CreateTaskAsync(stranger, "Someone else's");
+            await using (var connection = fixture.CreateDataConnection())
+            {
+                await connection.ExecuteAsync($"UPDATE dbo.Task SET {resource}Id = @Parent WHERE Id = @Id", new { Parent = delete.Id, other.Id });
+                await AssertStatusAsync(client, HttpMethod.Delete, resource, delete, HttpStatusCode.InternalServerError);
+                Assert.Equivalent(before, await GetAsync<List<TaskModel>>(client, Tasks), strict: true);
+                await connection.ExecuteAsync($"UPDATE dbo.Task SET {resource}Id = NULL WHERE Id = @Id", new { other.Id });
+            }
 
-            Assert.True(JsonElement.DeepEquals(originalContext, await GetAsync<JsonElement>(client, $"/api/Context/GetContextById/{context.Id}")));
-            Assert.True(JsonElement.DeepEquals(originalProject, await GetAsync<JsonElement>(client, $"/api/Project/GetProjectById/{project.Id}")));
-            Assert.True(JsonElement.DeepEquals(originalTask, await GetAsync<JsonElement>(client, $"/api/Task/GetTaskById/{task.Id}")));
+            await AssertStatusAsync(client, HttpMethod.Delete, resource, delete, HttpStatusCode.OK);
+
+            Assert.Empty(await GetAsync<List<JsonElement>>(client, byProject ? Projects : Contexts));
+            if (byProject) Assert.Single(await GetAsync<List<ContextModel>>(client, Contexts));
+            else
+            {
+                var kept = Assert.Single(await GetAsync<List<ProjectModel>>(client, Projects));
+                Assert.Null(kept.ContextId);
+                Assert.True(kept.ClientLastUpdated > ahead && kept.ServerLastUpdated > ahead);
+            }
+            var after = (await GetAsync<List<TaskModel>>(client, Tasks)).OrderBy(task => task.Id).ToList();
+            Assert.Equal([("Second", 6), ("First", 5), ("Has a place", 4), ("Cleaned up", null)], after.Select(task => (task.TaskName, task.InboxIndex)));
+            foreach (var (was, task) in before.Zip(after))
+            {
+                Assert.Equal(byProject ? (null, null, was.ContextId, was.ContextIndex) : (was.ProjectId, was.ProjectIndex, null, null),
+                    (task.ProjectId, task.ProjectIndex, task.ContextId, task.ContextIndex));
+                Assert.True(task.ClientLastUpdated > was.ServerLastUpdated && task.ServerLastUpdated > was.ServerLastUpdated);
+            }
         }
 
         [Theory]
