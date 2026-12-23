@@ -604,19 +604,34 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             ISyncableUserData serverData = userData.DataType == ESyncableUserDataType.User ?
                 await _userEndpoint.GetCurrentUserData() : await _userEndpoint.GetCurrentUserSettings();
 
+            EDataRefreshType? refresh = null;
+            bool loses;
+            lock (session.Gate)
+            {
+                session.Check();
+                loses = QueuedChangeLoses(serverData, userData);
+                if (loses)
+                {
+                    if (userData.Id is { } id) session.Discard(userData, id);
+                    Dequeue(userData);
+                    // the page takes the newer row now: a save fetches nothing afterwards, and the next change here would send the dropped values again
+                    if (serverData is UserModel ? ShowUser(_mapper.Map<UserDisplayModel>(serverData), notify: false)
+                                                : ShowSettings(_mapper.Map<UserSettingsDisplayModel>(serverData), notify: false))
+                        refresh = serverData is UserModel ? EDataRefreshType.User : EDataRefreshType.Settings;
+                }
+            }
+            if (loses)
+            {
+                Announce(session, refresh);
+                return result;
+            }
+
             DateTimeOffset savedAt;
             object body;
             ClientWrite write;
             lock (session.Gate)
             {
                 session.Check();
-                if (QueuedChangeLoses(serverData, userData))
-                {
-                    if (userData.Id is { } id) session.Discard(userData, id);
-                    Dequeue(userData);
-                    return result;
-                }
-
                 savedAt = DateTimeOffset.Now;
                 if (userData is UserDisplayModel user)
                 {
@@ -637,7 +652,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (body is UserModel sentUser) await _userEndpoint.UpdateName(sentUser);
             else await _userEndpoint.UpdateUserSettings((UserSettingsModel)body);
 
-            EDataRefreshType? refresh = null;
             lock (session.Gate)
             {
                 session.Check();
@@ -680,9 +694,15 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 result.NumRowsUpdated++;
             }
 
+            Announce(session, refresh);
+            return result;
+        }
+
+        // outside the lock, as the pages answer at once
+        private void Announce(ClientSession session, EDataRefreshType? refresh)
+        {
             if (refresh.HasValue && !session.Token.IsCancellationRequested)
                 _dataState.InvokeDataStateChanged(refresh.Value.ToString());
-            return result;
         }
 
         private void Dequeue(ISyncableUserData queued)

@@ -19,8 +19,8 @@ internal static class RealClient
             m.CreateMap<TaskModel, TaskDisplayModel>().ReverseMap();
             m.CreateMap<ProjectModel, ProjectDisplayModel>().ReverseMap();
             m.CreateMap<ContextModel, ContextDisplayModel>().ReverseMap();
-            m.CreateMap<UserModel, UserDisplayModel>();
-            m.CreateMap<UserSettingsModel, UserSettingsDisplayModel>();
+            m.CreateMap<UserModel, UserDisplayModel>().ReverseMap();
+            m.CreateMap<UserSettingsModel, UserSettingsDisplayModel>().ReverseMap();
         }).CreateMapper();
         var state = new DataState();
         var helper = new DataHelper(mapper, state);
