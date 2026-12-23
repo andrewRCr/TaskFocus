@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
-using TaskFocusUI.Library.Models;
 
 namespace TaskFocusUI.Library.Data.Services.Synchronization
 {
