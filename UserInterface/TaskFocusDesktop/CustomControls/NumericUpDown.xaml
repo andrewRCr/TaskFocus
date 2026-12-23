@@ -41,7 +41,7 @@
                          Width="Auto" >
 
                     <materialDesign:PackIcon Kind="ChevronUp" 
-                                             Foreground="White" 
+                                             Foreground="{StaticResource ForegroundOnHighlightBrush}"
                                              Height="32.941" 
                                              Width="32" />
 
@@ -67,7 +67,7 @@
                          Width="Auto" >
                     
                     <materialDesign:PackIcon Kind="ChevronDown" 
-                                             Foreground="White" 
+                                             Foreground="{StaticResource ForegroundOnHighlightBrush}"
                                              Height="32.942" 
                                              Width="32" />
                 

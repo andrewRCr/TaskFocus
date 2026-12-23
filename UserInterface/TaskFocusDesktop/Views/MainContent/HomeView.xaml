@@ -177,12 +177,11 @@
 
                         </Grid>
 
-                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        <Button Style="{StaticResource accentTextFlatButtonStyle}"
                                 Content="SEND RESET LINK"
                                 Command="{Binding RequestSubmitForgotPasswordForm}"
                                 Margin="0 8 0 0"
-                                Width="150"
-                                Foreground="{StaticResource ForegroundHighlightBrush}" />
+                                Width="150" />
                     </StackPanel>
 
                 </materialDesign:Card>
@@ -206,7 +205,7 @@
                             </DataTrigger>
 
                             <DataTrigger Binding="{Binding IsFeedbackError}" Value="False">
-                                <Setter Property="Foreground" Value="Green" />
+                                <Setter Property="Foreground" Value="{StaticResource SuccessGreenBrush}" />
                             </DataTrigger>
                         </Style.Triggers>
 

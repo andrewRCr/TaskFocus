@@ -318,19 +318,19 @@ namespace TaskFocusDesktop.ViewModels
 
         private void UpdateMiniNavIconColor()
         {
-            string hexValue = IsUserLoggedIn ? "#c2c2c5" : "#737379"; // foreground main/tertiary 939397
+            string hexValue = IsUserLoggedIn ? "#ececf1" : "#9090a0"; // foreground main/tertiary
             MiniNavIconColor = (SolidColorBrush)new BrushConverter().ConvertFrom(hexValue)!;
         }
 
         private void UpdateSettingsMenuItemColor()
         {
-            string hexValue = ActiveMainContentView == ViewCatalog.MainContentView.Settings ? "#776be7" : "#c2c2c5"; // foreground highlight/main
+            string hexValue = ActiveMainContentView == ViewCatalog.MainContentView.Settings ? "#aba2f7" : "#ececf1"; // foreground highlight/main
             SettingsMenuItemColor = (SolidColorBrush)new BrushConverter().ConvertFrom(hexValue)!;
         }
 
         private void UpdateSyncStatusColor()
         {
-            string hexValue = SyncStatusStr == "Synchronized" ? "#776be7" : "#c2c2c5"; // foreground highlight/main
+            string hexValue = SyncStatusStr == "Synchronized" ? "#aba2f7" : "#ececf1"; // foreground highlight/main
             SyncStatusColor = (SolidColorBrush)new BrushConverter().ConvertFrom(hexValue)!;
         }
 

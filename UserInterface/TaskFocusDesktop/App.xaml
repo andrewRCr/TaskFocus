@@ -15,7 +15,7 @@
                 </ResourceDictionary>
 
                 <!-- material design styling base -->
-                <materialDesign:CustomColorTheme BaseTheme="Dark" PrimaryColor="#776be7" SecondaryColor="Red" />
+                <materialDesign:CustomColorTheme BaseTheme="Dark" PrimaryColor="#aba2f7" SecondaryColor="Red" />
                 <ResourceDictionary Source="pack://application:,,,/MaterialDesignThemes.Wpf;component/Themes/MaterialDesign3.Defaults.xaml" />
 
                 <!-- custom styling (order matters) -->

@@ -80,7 +80,7 @@
                                         <DataTrigger Binding="{Binding Path=LocalSettings.CleanUpImmediately}"
                                                      Value="False" >
                                             <DataTrigger.Setters>
-                                                <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundTertiaryBrush}" />
+                                                <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
 
                                             </DataTrigger.Setters>
                                         </DataTrigger>
@@ -102,7 +102,7 @@
                                               IsEnabled="{Binding LocalSettings.CleanUpImmediately,
                                               Converter={StaticResource InverseBooleanConverter}}"
                                               EnabledButtonColor="{StaticResource ForegroundHighlightBrush}"
-                                              DisabledButtonColor="{StaticResource WindowsFrameBrush}" />
+                                              DisabledButtonColor="{StaticResource ForegroundTertiaryBrush}" />
 
                 <TextBlock Text="{Binding CleanDaysTextStr}"
                            Margin="8 0 0 0"
@@ -115,7 +115,7 @@
                                 <DataTrigger Binding="{Binding Path=LocalSettings.CleanUpImmediately}"
                                              Value="True" >
                                     <DataTrigger.Setters>
-                                        <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundTertiaryBrush}" />
+                                        <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
 
                                     </DataTrigger.Setters>
                                 </DataTrigger>
@@ -148,7 +148,7 @@
                                               Minimum="1"
                                               Maximum="90"
                                               EnabledButtonColor="{StaticResource ForegroundHighlightBrush}"
-                                              DisabledButtonColor="{StaticResource WindowsFrameBrush}" />
+                                              DisabledButtonColor="{StaticResource ForegroundTertiaryBrush}" />
 
                 <TextBlock Text="{Binding DeleteDaysTextStr}"
                            Margin="8 0 0 0"
