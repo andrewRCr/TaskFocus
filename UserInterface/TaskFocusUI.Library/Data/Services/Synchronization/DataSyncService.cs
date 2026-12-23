@@ -91,7 +91,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
         }
 
-        // syncs at row level; LastUpdated determines who wins at the server
+        // the server keeps whatever arrives last, so each save is laid over the row it holds at that moment
         private async Task Sync(ClientSession session)
         {
             if (_dataState.GetCurrentSyncStatus() == ESyncStatus.SyncInProgress) throw new Exception("Sync already in progress; operation aborted.");
@@ -107,12 +107,11 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataService.PerformCompletedTaskCleanup();
             _dataService.PerformTodayTaskCleanup();
 
-            // push all client rows locally changed since last sync to the server
+            // send everything that is waiting
             DataSyncResult pushResult = await PushSync(session);
             session.Check();
             session.FoundMovedTask = false;
-            // pull all records that have changed since last sync...
-            // and update the local client data with any changes (inserts, deletions, updates)
+            // then fetch every row; what changed elsewhere is told from the copy held here
             DataSyncResult pullResult = await PullSync(session, PullInterrupted);
             if (PullInterrupted())
             {
