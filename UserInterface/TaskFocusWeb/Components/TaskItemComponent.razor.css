@@ -81,9 +81,13 @@
     color: var(--mud-palette-success);
 }
 
+/* a completed task can't be edited, but its name and details stay readable */
 .completed .task-summary {
     font-style: italic;
-    opacity: .6;
+}
+
+.completed .task-name ::deep .mud-input.mud-disabled {
+    color: var(--mud-palette-text-secondary);
 }
 
 .task-fields {
