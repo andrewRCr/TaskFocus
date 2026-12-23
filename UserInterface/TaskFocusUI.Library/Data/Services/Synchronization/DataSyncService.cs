@@ -91,7 +91,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             }
         }
 
-        // the server keeps whatever arrives last, so each save is laid over the row it holds at that moment
+        // the server keeps whatever arrives last, so a change to a task, project or context is laid over the row it holds at that moment
         private async Task Sync(ClientSession session)
         {
             if (_dataState.GetCurrentSyncStatus() == ESyncStatus.SyncInProgress) throw new Exception("Sync already in progress; operation aborted.");
