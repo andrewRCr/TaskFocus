@@ -10,8 +10,9 @@
 @inject NavigationManager Navigation
 @inject DemoSignIn Demo
 @inject ILoggedInUserModel SignedInUser
+@inject IJSRuntime JS
 
-<MudThemeProvider @bind-IsDarkMode="@_isDarkMode" Theme="_customTheme" />
+<MudThemeProvider @bind-IsDarkMode="@_isDarkMode" ObserveSystemDarkModeChange="true" Theme="_customTheme" />
 <MudPopoverProvider />
 <MudDialogProvider @ref="AppState.DialogProvider" />
 <MudSnackbarProvider />
@@ -190,6 +191,8 @@
 
     protected override void OnInitialized()
     {
+        // read before the first render, so a light device never draws the dark page first
+        _isDarkMode = ((IJSInProcessRuntime)JS).Invoke<bool>("taskFocus.prefersDark");
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
     }
@@ -224,6 +227,7 @@
     protected bool _drawerOpen = true;
     private bool _drawerIsDesktop;
     private bool _desktopDrawerOpen = true;
+    // the device's light or dark setting, followed as it changes
     private bool _isDarkMode = true;
     private CancellationToken? _loadingSession;
     private bool _retrying;
@@ -233,7 +237,7 @@
 
     private MudTheme _customTheme = new MudTheme()
         {
-            // text, accent and control edges meet 4.5:1 (3:1 for edges) on the page and the card
+            // in each mode, text, accent and control edges meet 4.5:1 (3:1 for edges) on the page, the card and the grey panel
             PaletteDark = new PaletteDark()
             {
                 Background = "#27272f",
@@ -261,6 +265,38 @@
                 ErrorContrastText = "#1b1a2b",
                 Success = "#6fcf7c",
                 SuccessContrastText = "#1b1a2b",
+            },
+            PaletteLight = new PaletteLight()
+            {
+                Background = "#f5f4fa",
+                BackgroundGray = "#ecebf3",
+                Surface = "#ffffff",
+                AppbarBackground = "#f5f4fa",
+                AppbarText = "#1f1e2b",
+                DrawerBackground = "#f5f4fa",
+                DrawerText = "#1f1e2b",
+                DrawerIcon = "#5a596b",
+                TextPrimary = "#1f1e2b",
+                TextSecondary = "#5a596b",
+                TextDisabled = "rgba(31, 30, 43, 0.38)",
+                ActionDefault = "#5a596b",
+                ActionDisabled = "rgba(31, 30, 43, 0.3)",
+                ActionDisabledBackground = "rgba(31, 30, 43, 0.12)",
+                Primary = "#5646d6",
+                PrimaryContrastText = "#ffffff",
+                LinesInputs = "#84839a",
+                LinesDefault = "#dcdbe6",
+                TableLines = "#dcdbe6",
+                Divider = "#dcdbe6",
+                DividerLight = "#ecebf3",
+                Error = "#c4283c",
+                ErrorContrastText = "#ffffff",
+                Success = "#1c7a3a",
+                SuccessContrastText = "#ffffff",
+                Warning = "#9a5800",
+                WarningContrastText = "#ffffff",
+                Info = "#1f67c7",
+                InfoContrastText = "#ffffff",
             },
             ZIndex = new ZIndex { AppBar = 1150 } // below calendars and lists, which would open behind the bars
     };

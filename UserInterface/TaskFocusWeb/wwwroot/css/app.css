@@ -3,8 +3,29 @@ html {
     font-family: Roboto, Helvetica, Arial, sans-serif;
 }
 
+/* the colours shown before the theme loads, by the device's light or dark setting, matching the theme's */
+:root {
+    --boot-page: #27272f;
+    --boot-surface: #373740;
+    --boot-text: #ececf1;
+    --boot-accent: #aba2f7;
+    --boot-error: #ff8795;
+    --boot-track: #4f4f5b;
+}
+
+@media (prefers-color-scheme: light) {
+    :root {
+        --boot-page: #f5f4fa;
+        --boot-surface: #ffffff;
+        --boot-text: #1f1e2b;
+        --boot-accent: #5646d6;
+        --boot-error: #c4283c;
+        --boot-track: #dcdbe6;
+    }
+}
+
 html, body {
-    background-color: #27272f;
+    background-color: var(--mud-palette-background, var(--boot-page));
 }
 
 /* keep a field reached with Tab clear of the bars */
@@ -30,21 +51,21 @@ h1:focus {
 .mud-button-root:focus-visible,
 a:focus-visible,
 #blazor-error-ui .dismiss:focus-visible {
-    outline: 2px solid var(--mud-palette-primary, #aba2f7);
+    outline: 2px solid var(--mud-palette-primary, var(--boot-accent));
     outline-offset: 2px;
 }
 
 /* inside the menus, where an outer ring would be cut off */
 .mud-nav-link:focus-visible,
 .mud-menu-item:focus-visible {
-    outline: 2px solid var(--mud-palette-primary, #aba2f7);
+    outline: 2px solid var(--mud-palette-primary, var(--boot-accent));
     outline-offset: -2px;
 }
 
 /* a checkbox's or radio's label starts at the edge of its round button, so the ring sits inside it, clear of both */
 .mud-checkbox .mud-button-root:has(input:focus-visible),
 .mud-radio .mud-button-root:has(input:focus-visible) {
-    outline: 2px solid var(--mud-palette-primary, #aba2f7);
+    outline: 2px solid var(--mud-palette-primary, var(--boot-accent));
     outline-offset: -4px;
 }
 
@@ -113,9 +134,9 @@ a:focus-visible,
 
 /* the error bar looks like the other notices; the theme may not have loaded, so each colour has its own value too */
 #blazor-error-ui {
-    background: var(--mud-palette-surface, #373740);
-    color: var(--mud-palette-text-primary, #ececf1);
-    border-top: 4px solid var(--mud-palette-error, #ff8795);
+    background: var(--mud-palette-surface, var(--boot-surface));
+    color: var(--mud-palette-text-primary, var(--boot-text));
+    border-top: 4px solid var(--mud-palette-error, var(--boot-error));
     bottom: 0;
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     display: none;
@@ -141,8 +162,8 @@ a:focus-visible,
     position: fixed;
     inset: 0;
     z-index: 1500;
-    background-color: #27272f;
-    color: #ececf1;
+    background-color: var(--boot-page);
+    color: var(--boot-text);
     transition: opacity 180ms ease-out, visibility 180ms;
 }
 
@@ -162,14 +183,14 @@ a:focus-visible,
 
     .loading-progress circle {
         fill: none;
-        stroke: #4f4f5b;
+        stroke: var(--boot-track);
         stroke-width: 0.6rem;
         transform-origin: 50% 50%;
         transform: rotate(-90deg);
     }
 
         .loading-progress circle:last-child {
-            stroke: #aba2f7;
+            stroke: var(--boot-accent);
             stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
             transition: stroke-dasharray 220ms ease-out;
         }
