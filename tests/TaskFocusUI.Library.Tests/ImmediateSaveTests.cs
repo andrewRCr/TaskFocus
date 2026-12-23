@@ -68,6 +68,60 @@ public sealed class ImmediateSaveTests
     }
 
     [Fact]
+    public async Task ARequestWaitsTenSecondsForAnAnswerAndFiveWhileLeaving()
+    {
+        var clock = new Clock();
+        using var f = new EditFixture(clock, saveImmediately: true);
+        var limits = new List<double?>();
+        f.Wire.ReplyBeforeSend = (_, _) =>
+        {
+            limits.Add(f.Sync.RequestHeaderTimeout?.TotalSeconds);
+            return Task.FromResult<HttpStatusCode?>(null);
+        };
+        double?[] Seen()
+        {
+            var seen = limits.Distinct().ToArray();
+            limits.Clear();
+            return seen;
+        }
+
+        await f.SignIn();
+        Assert.Equal([null], Seen()); // the first load has no limit
+
+        RenameTask(f, "Sent at once");
+        await clock.Run(f, .25);
+        Assert.Equal([10], Seen());
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal([10], Seen());
+
+        RenameTask(f, "Sent on leaving");
+        Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+        Assert.Equal([5], Seen());
+        Assert.Null(f.Sync.RequestHeaderTimeout);
+    }
+
+    [Fact]
+    public async Task RequestsHaveNoLimitWithoutImmediateSaving()
+    {
+        using var f = new EditFixture();
+        var limits = new List<TimeSpan?>();
+        f.Wire.ReplyBeforeSend = (_, _) =>
+        {
+            limits.Add(f.Sync.RequestHeaderTimeout);
+            return Task.FromResult<HttpStatusCode?>(null);
+        };
+
+        await f.SignIn();
+        RenameTask(f, "Changed");
+        Assert.True(await f.Sync.TrySync());
+        RenameTask(f, "Changed again");
+        Assert.True(await f.FinalSave(() => Task.FromResult(false), null));
+
+        Assert.NotEmpty(limits);
+        Assert.All(limits, limit => Assert.Null(limit));
+    }
+
+    [Fact]
     public async Task TransientFailuresBackOffAndASuccessRestartsTheRetrySequence()
     {
         var clock = new Clock();

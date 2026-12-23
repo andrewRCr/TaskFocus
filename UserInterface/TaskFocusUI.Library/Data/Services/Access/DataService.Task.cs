@@ -310,7 +310,7 @@ namespace TaskFocusUI.Library.Data.Services
 
         private static bool ValidTaskValue(string field, object? value) => field switch
         {
-            nameof(TaskModel.TaskName) => value is string,
+            nameof(TaskModel.TaskName) => !string.IsNullOrWhiteSpace(value as string),
             nameof(TaskModel.Completed) or nameof(TaskModel.Starred) or nameof(TaskModel.CleanedUp) => value is bool,
             nameof(TaskModel.ProjectName) or nameof(TaskModel.ContextName) => value is null or string,
             nameof(TaskModel.DueDate) => value is null or DateTime,

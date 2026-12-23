@@ -218,10 +218,28 @@ namespace TaskFocusUI.Library.Tests
             Assert.False(_api.Tasks.Single().CleanedUp);
         }
 
-        // another device reopened the task, but its clock is behind, so the change is stamped before this device's last
-        // sync and isn't pulled; this device still holds the task as completed long ago
+        // the pull still showed the task as completed long ago; another device reopens it before this one gets to deleting it
         [Fact]
-        public async Task ATaskReopenedOnAnotherDeviceIsNotDeletedWhenItsChangeIsNotPulled()
+        public async Task ATaskReopenedOnAnotherDeviceAfterThePullIsNotDeleted()
+        {
+            _api.Add(1, daysSinceCompleted: 40);
+            await Sync(); // signing in
+
+            _api.OnTaskLookup = () => (_api.Tasks.Single().Completed, _api.Tasks.Single().DateCompleted) = (false, null);
+            await Sync();
+
+            Assert.Null(_api.OnTaskLookup);
+            Assert.Empty(Deletes);
+            Assert.True(_data.GetDataStateTasks()!.Single().Completed);
+
+            await Sync();
+            Assert.Empty(Deletes);
+            Assert.False(_data.GetDataStateTasks()!.Single().Completed);
+        }
+
+        // the other device's clock is behind, so the change is stamped before this device's last sync
+        [Fact]
+        public async Task ATaskReopenedByADeviceWithASlowClockIsNotDeleted()
         {
             _api.Add(1, daysSinceCompleted: 40);
             await Sync(); // signing in
@@ -514,6 +532,7 @@ namespace TaskFocusUI.Library.Tests
             public Action? OnSaveSettings { get; set; } // runs once a settings save is stored, before its reply arrives
             public string? LoseNextReply { get; set; } // e.g. "DELETE 1": the server acts on it, but the reply is lost
             public Action? OnPull { get; set; } // runs while a sync is pulling the tasks
+            public Action? OnTaskLookup { get; set; } // runs before the server reads a single task
             private int _nextId = 100;
 
             // another device saves settings a moment after this one's change
@@ -585,6 +604,8 @@ namespace TaskFocusUI.Library.Tests
                         return JsonResponse(context);
 
                     case ("GET", _) when path.StartsWith("/api/task/GetTaskById/", StringComparison.Ordinal):
+                        OnTaskLookup?.Invoke();
+                        OnTaskLookup = null;
                         var found = Tasks.SingleOrDefault(x => x.Id == int.Parse(path.Split('/')[^1]));
                         return found == null ? new HttpResponseMessage(HttpStatusCode.NoContent) : JsonResponse(found);
 

@@ -152,6 +152,79 @@ public sealed class ScalarEditTests
     }
 
     [Theory]
+    [InlineData(false, "")]
+    [InlineData(false, "   ")]
+    [InlineData(true, "")]
+    [InlineData(true, "   ")]
+    public async Task ATaskRenamedToNothingKeepsItsName(bool draft, string blank)
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        if (draft) f.Data.AddTask(new() { TaskName = "Draft" });
+        var task = f.Data.GetDataStateTasks()!.Single(row => draft ? row.Id == null : row.Id == 1);
+        var name = task.TaskName;
+        var before = f.QueuedWrites(ESyncableDataType.Task).ToArray();
+
+        using (var edit = f.Data.CaptureTaskField(task, nameof(task.TaskName), blank)) f.Admit(edit);
+
+        Assert.Equal(name, task.TaskName);
+        f.AssertPending();
+        Assert.Equal(before, f.QueuedWrites(ESyncableDataType.Task));
+        Assert.Equal(draft, f.Sync.SaveSnapshot.Pending);
+
+        // the same rule holds for a row that already carries the text
+        task.TaskName = blank;
+        f.Data.UpdateTaskData(task);
+        f.AssertPending();
+        Assert.Equal(before, f.QueuedWrites(ESyncableDataType.Task));
+
+        Assert.True(await f.Sync.TrySync());
+        Assert.Contains(f.Account.Tasks, row => row.TaskName == name);
+        Assert.DoesNotContain(f.Account.Tasks, row => string.IsNullOrWhiteSpace(row.TaskName));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnOlderNameThatArrivesLateDoesNotReplaceANewerOne(bool restored)
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        var task = f.Task();
+        var latest = restored ? task.TaskName! : "Newer";
+
+        using var older = f.Data.CaptureTaskField(task, nameof(task.TaskName), "Older");
+        using var newer = f.Data.CaptureTaskField(task, nameof(task.TaskName), latest);
+        f.Admit(newer);
+        f.Admit(older);
+
+        Assert.Equal(latest, f.Task().TaskName);
+        if (restored) f.AssertPending();
+        else f.AssertPending((nameof(task.TaskName), latest));
+        Assert.True(await f.Sync.TrySync());
+        Assert.Equal(latest, f.Account.Tasks.Single(row => row.Id == 1).TaskName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANameThatDiffersOnlyByCaseOrSpacesIsTaken(bool context)
+    {
+        using var f = new EditFixture();
+        f.Account.Projects.Add(new() { Id = 2, UserId = "first", ProjectName = "Home", OrderIndex = 1 });
+        f.Account.Contexts.Add(new() { Id = 2, UserId = "first", ContextName = "Home", OrderIndex = 1 });
+        await f.SignIn();
+
+        Assert.Null(context ? f.Data.AddContext(new() { ContextName = " hOME " }) : f.Data.AddProject(new() { ProjectName = " hOME " }));
+        Assert.EndsWith("name is already in use.", f.Data.SaveCollectionRename(f.Submit(f.Collection(context), " hOME ")));
+        f.AssertPending();
+
+        // its own name can change case
+        Assert.Null(f.Data.SaveCollectionRename(f.Submit(f.Collection(context, 2), "HOME")));
+        f.AssertPending((EditFixture.NameField(context), "HOME"));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task AnOccupiedNameCanBeRetriedWithTheSameWorkingText(bool context)

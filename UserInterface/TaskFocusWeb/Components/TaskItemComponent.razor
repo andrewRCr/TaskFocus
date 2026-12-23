@@ -284,6 +284,13 @@ Style="background-color: var(--mud-palette-background)">
     {
         _name ??= string.Empty;
         if (_name == _committedName) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            // a task can't be nameless: show the name it keeps, which may still be on its way
+            _name = _committedName;
+            SaveGuard.Mark(_editor + "-name", _name);
+            return Task.CompletedTask;
+        }
         return Commit(CanUseSession ? DataService.CaptureTaskField(TaskParam, nameof(TaskDisplayModel.TaskName),
             _committedName = _name) : null, _editor + "-name");
     }
