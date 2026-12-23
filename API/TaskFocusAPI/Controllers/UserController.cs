@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using System.Security.Claims;
-using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
 using TaskFocusAPI.Library.Models;
 using TaskFocusAPI.Library.Utilities;
@@ -19,7 +18,6 @@ namespace TaskFocusAPI.Controllers
     [Authorize]
     public class UserController : ControllerBase
     {
-        private readonly ApplicationDbContext _context;
         private readonly UserManager<IdentityUser> _userManager;
         private readonly SignInManager<IdentityUser> _signInManager;
         private readonly IUserData _userData;
@@ -28,8 +26,7 @@ namespace TaskFocusAPI.Controllers
         private readonly string _appUrl;
         private readonly Registration _registration;
 
-        public UserController(ApplicationDbContext context,
-                              UserManager<IdentityUser> userManager,
+        public UserController(UserManager<IdentityUser> userManager,
                               SignInManager<IdentityUser> signInManager,
                               IUserData userData,
                               IEmailSender emailSender,
@@ -37,7 +34,6 @@ namespace TaskFocusAPI.Controllers
                               Registration registration,
                               [FromKeyedServices("AppUrl")] string appUrl)
         {
-            _context = context;
             _userManager = userManager;
             _signInManager = signInManager;
             _userData = userData;
@@ -49,17 +45,6 @@ namespace TaskFocusAPI.Controllers
 
         private EmailChangeService? EmailChanges => HttpContext.RequestServices.GetService<EmailChangeService>();
         private ValidatedAccount? Account => HttpContext.Features.Get<ValidatedAccount>();
-
-        [HttpGet]
-        public async Task SendTestEmailToUser()
-        {
-            string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var currentUser = Account is { Email: string email } account
-                ? GetRecoveryRecipient(account.Id, email)
-                : _userData.GetUserById(userId).First();
-
-            await _emailSender.SendEmailAsync(currentUser, "test", "Hey, this is a test!");
-        }
 
         [HttpPost]
         [AllowAnonymous]
@@ -213,36 +198,6 @@ namespace TaskFocusAPI.Controllers
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             return _userData.UpdateSettingsData(updatedSettings, userId) ? Ok() : NotFound();
-        }
-
-        [Authorize(Roles = "Admin")]
-        [HttpGet]
-        [Route("Admin/GetAllUsers")]
-        [Route("/api/User/Admin/GetAllUsers")]
-        public List<ApplicationUserModel> GetAllUsers()
-        {
-            List<ApplicationUserModel> applicationUsers = new List<ApplicationUserModel>();
-
-            var users = _context.Users.ToList();
-            var userRoles = from user in _context.UserRoles
-                            join role in _context.Roles on user.RoleId equals role.Id
-                            select new { user.UserId, user.RoleId, role.Name };
-
-            foreach (var user in users)
-            {
-                ApplicationUserModel applicationUserModel = new ApplicationUserModel
-                {
-                    Id = user.Id,
-                    Email = user.Email
-                };
-
-                applicationUserModel.Roles = userRoles.Where(x => x.UserId == user.Id)
-                    .ToDictionary(key => key.RoleId, val => val.Name);
-
-                applicationUsers.Add(applicationUserModel);
-            }
-
-            return applicationUsers;
         }
 
         [HttpPost]

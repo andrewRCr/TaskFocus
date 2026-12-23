@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
@@ -21,8 +23,8 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     private const string Profile = "/api/user/getcurrentuser";
     private const string Tasks = "/api/task/GetAllTasksForUser";
     private const string TaskWrite = "/api/task/post";
-    private const string Admin = "/api/user/admin/getallusers";
-    private const string ExistingAdmin = "/api/user/getallusers/admin/getallusers";
+    private const string Admin = AdminOnlyController.Address;
+    private const string SecondAdmin = AdminOnlyController.SecondAddress;
     private const string NextPassword = "Next-fixture-password!123";
     private const string OldSecret = "fixture-old-signing-material-with-32-bytes";
     private const string NewSecret = "fixture-new-signing-material-with-32-bytes";
@@ -223,7 +225,7 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     [Theory]
     [InlineData(Tasks)]
     [InlineData(Admin)]
-    [InlineData(ExistingAdmin)]
+    [InlineData(SecondAdmin)]
     public async Task PasswordResetEndsTheSession(string route)
     {
         var user = await fixture.CreateUserAsync();
@@ -249,7 +251,7 @@ public sealed class SessionValidationTests(ApiFixture fixture)
     [Theory]
     [InlineData(Tasks)]
     [InlineData(Admin)]
-    [InlineData(ExistingAdmin)]
+    [InlineData(SecondAdmin)]
     public async Task RemovingAnAccountRoleEndsTheSession(string route)
     {
         var user = await fixture.CreateUserAsync();
@@ -281,13 +283,13 @@ public sealed class SessionValidationTests(ApiFixture fixture)
 
         Authenticate(client, previous.RawData);
         await ExpectGet(client, Admin, HttpStatusCode.Unauthorized);
-        await ExpectGet(client, ExistingAdmin, HttpStatusCode.Unauthorized);
+        await ExpectGet(client, SecondAdmin, HttpStatusCode.Unauthorized);
         Authenticate(client, ordinary.RawData);
         await ExpectGet(client, Tasks, HttpStatusCode.Unauthorized);
         var fresh = await SignIn(client, user);
         Assert.Contains(fresh.Claims, claim => claim.Type == ClaimTypes.Role && claim.Value == "Admin");
         await ExpectGet(client, Admin, HttpStatusCode.OK);
-        await ExpectGet(client, ExistingAdmin, HttpStatusCode.OK);
+        await ExpectGet(client, SecondAdmin, HttpStatusCode.OK);
     }
 
     [Fact]
@@ -462,4 +464,16 @@ public sealed class SessionValidationTests(ApiFixture fixture)
             _ticks += elapsed.Ticks;
         }
     }
+}
+
+// the API has no route that asks for a role, so the test hosts add one
+[Authorize(Roles = "Admin")]
+public sealed class AdminOnlyController : ControllerBase
+{
+    internal const string Address = "/test/admin";
+    internal const string SecondAddress = "/test/admin/second";
+
+    [HttpGet(Address)]
+    [HttpGet(SecondAddress)]
+    public IActionResult Get() => Ok();
 }

@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Threading.Tasks;
+﻿using System.Threading.Tasks;
 using TaskFocusUI.Library.Models;
 
 namespace TaskFocusUI.Library.API
@@ -8,7 +7,6 @@ namespace TaskFocusUI.Library.API
     {
         // user data - basic CRUD
         Task<UserModel> GetUserById();
-        Task<List<UserModel>> GetAllUsers();
         Task<UserModel> GetCurrentUserData();
         Task CreateUser(CreateUserModel userModel);
         Task UpdateName(UserModel updatedUserModel);
@@ -23,7 +21,6 @@ namespace TaskFocusUI.Library.API
         Task ResetPassword(ResetPasswordModel resetPasswordModel);
 
         // send account related emails
-        Task SendTestEmailToUser();
         Task SendEmailConfirmationLink(UserModel userModel);
         Task SendPasswordResetEmail(UserModel userModel);
         Task SendPasswordChangeSuccessEmail(UserModel userModel);

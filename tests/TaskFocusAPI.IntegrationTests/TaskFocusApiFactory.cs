@@ -50,6 +50,7 @@ namespace TaskFocusAPI.IntegrationTests
                 }));
             builder.ConfigureTestServices(services =>
             {
+                services.AddControllers().AddApplicationPart(typeof(TaskFocusApiFactory).Assembly);
                 if (projectionEnabled) services.AddHostedService<EmailProjectionWorker>();
                 if (settings?.ContainsKey("SignIn:Enabled") != true)
                     services.PostConfigure<RegistrationOptions>(options => options.Enabled = true);

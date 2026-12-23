@@ -44,7 +44,7 @@ namespace TaskFocusAPI
                 .AddEntityFrameworkStores<ApplicationDbContext>()
                 .AddDefaultTokenProviders();
 
-            builder.Services.AddControllersWithViews();
+            builder.Services.AddControllers();
             builder.Services.AddHealthChecks();
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<DemoWorkspaces>();
@@ -152,7 +152,12 @@ namespace TaskFocusAPI
             }
             else
             {
-                app.UseExceptionHandler("/Home/Error");
+                app.UseExceptionHandler(error =>
+                {
+                    // headers set before the failure are cleared, HSTS among them. CORS adds its own as the response starts.
+                    error.UseHsts();
+                    error.Run(context => Results.Problem().ExecuteAsync(context));
+                });
                 // the default HSTS value is 30 days; see https://aka.ms/aspnetcore-hsts
                 app.UseHsts();
             }
@@ -173,7 +178,6 @@ namespace TaskFocusAPI
             }
             app.UseHttpsRedirection();
             app.UseCors("OpenCorsPolicy");
-            app.UseStaticFiles();
 
             app.UseRouting();
 
@@ -222,9 +226,7 @@ namespace TaskFocusAPI
                 x.SwaggerEndpoint("/swagger/v1/swagger.json", "TaskFocus API v1");
             });
 
-            app.MapControllerRoute(
-                name: "default",
-                pattern: "{controller=Home}/{action=Index}/{id?}");
+            app.MapControllers();
 
             app.Run();
         }
