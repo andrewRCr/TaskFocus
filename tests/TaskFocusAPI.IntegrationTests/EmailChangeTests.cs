@@ -466,8 +466,9 @@ public sealed class EmailChangeTests(ApiFixture fixture)
         await Expect(HttpClientJsonExtensions.PostAsJsonAsync(inbox, "/api/User/SendPasswordResetEmail", new { Email = next }, Ct), HttpStatusCode.OK);
         MailLink(host.Emails.Messages.Last(), next);
         await SignIn(inbox, next);
-        await Expect(inbox.GetAsync("/api/User/SendTestEmailToUser", Ct), HttpStatusCode.OK);
-        Assert.Equal(next, Assert.Single(host.Emails.Messages.Last().To.Mailboxes).Address);
+        // the approval goes to the address of the signed-in account
+        await Request(inbox, account.Id, ApiFixture.NewEmail());
+        Proof(host.Emails.Messages.Last(), next);
 
         await using var restarted = ActiveHost();
         await using var scope = restarted.Services.CreateAsyncScope();

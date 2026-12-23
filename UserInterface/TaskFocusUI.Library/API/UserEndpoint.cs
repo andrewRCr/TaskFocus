@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using System;
-using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text.Json;
@@ -28,15 +27,6 @@ namespace TaskFocusUI.Library.API
             using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync("/api/user/Admin/GetUserById")))
             {
                 var result = await response.Content.ReadAsAsync<UserModel>();
-                return result;
-            }
-        }
-
-        public async Task<List<UserModel>> GetAllUsers()
-        {
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync("/api/user/Admin/GetAllUsers")))
-            {
-                var result = await response.Content.ReadAsAsync<List<UserModel>>();
                 return result;
             }
         }
@@ -186,14 +176,6 @@ namespace TaskFocusUI.Library.API
 
         // account related email senders
         // ====================
-
-        public async Task SendTestEmailToUser()
-        {
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync("/api/user/SendTestEmailToUser")))
-            {
-                _logger?.LogInformation("API: Test email sent to default dev email address.");
-            }
-        }
 
         public async Task SendEmailConfirmationLink(UserModel userModel)
         {

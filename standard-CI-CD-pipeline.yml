@@ -60,7 +60,11 @@ stages:
       displayName: 'Build API project'
       inputs:
         command: 'publish'
-        publishWebProjects: true
+        # named, because the task's own search only finds projects with a wwwroot or a web.config
+        publishWebProjects: false
+        projects: |
+          API/TaskFocusAPI/TaskFocusAPI.csproj
+          UserInterface/TaskFocusWeb/TaskFocusWeb.csproj
         arguments: '-r linux-x64 --output $(build.artifactStagingDirectory)'
 
     - task: PublishBuildArtifacts@1

@@ -36,7 +36,6 @@ namespace TaskFocusAPI.IntegrationTests
             await using var retryFactory = factory.WithWebHostBuilder(builder =>
                 builder.ConfigureTestServices(services =>
                 {
-                    services.AddControllers().AddApplicationPart(typeof(JwtProbeController).Assembly);
                     services.AddSingleton<IJwtKeyProvider>(provider => new JwtKeyProvider(
                         configuration, provider.GetRequiredService<ILogger<JwtKeyProvider>>(), clock, ReadSecret));
                 }));

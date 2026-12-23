@@ -176,14 +176,15 @@ public sealed partial class DemoTests(ApiFixture fixture)
         using var client = Open(host);
         var reserved = await fixture.CreateUserAsync(email: $"sample-{Guid.NewGuid():N}@DeMo.InVaLiD");
         await SignIn(client, new Credentials(reserved.Email!, ApiFixture.Password));
-        await Expect(client.GetAsync("/api/user/sendtestemailtouser", Ct), HttpStatusCode.OK);
+        var other = new { reserved.Id, Email = $"sample-{Guid.NewGuid():N}@DeMo.InVaLiD" };
+        await Expect(HttpClientJsonExtensions.PutAsJsonAsync(client, Change, other, Ct), HttpStatusCode.OK);
         var recipient = new { reserved.Email };
         await Expect(HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/user/sendpasswordresetemail", recipient, Ct), HttpStatusCode.OK);
         await Expect(HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/user/sendemailconfirmationlink", recipient, Ct), HttpStatusCode.OK);
         Assert.Empty(host.Emails.Messages);
         var real = await fixture.CreateUserAsync();
         await SignIn(client, new Credentials(real.Email!, ApiFixture.Password));
-        await Expect(client.GetAsync("/api/user/sendtestemailtouser", Ct), HttpStatusCode.OK);
+        await Expect(HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/user/sendpasswordresetemail", new { real.Email }, Ct), HttpStatusCode.OK);
         await Expect(HttpClientJsonExtensions.PutAsJsonAsync(client, Change, new { real.Id, Email = ApiFixture.NewEmail() }, Ct), HttpStatusCode.OK);
         Assert.Equal(2, host.Emails.Messages.Count);
     }
