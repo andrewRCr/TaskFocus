@@ -30,10 +30,7 @@
             </Authorized>
             <NotAuthorized>
                 <a href="/" class="taskfocus-title ml-n3">
-                    <MudIcon Icon="@Icons.Material.Filled.OfflinePin"
-                             Color="Color.Primary"
-                             Class="mr-4"
-                             Size="Size.Large" />
+                    <Logo Class="mr-4" />
                     <MudText Color="Color.Primary"
                              Typo="Typo.h5"
                              Class="mt-1"
@@ -83,10 +80,7 @@
 
                     <MudDrawerHeader Class="d-flex align-center">
                         <a href="/" class="taskfocus-title ml-n3" @onclick="CloseDrawerForHomeAsync">
-                            <MudIcon Icon="@Icons.Material.Filled.OfflinePin"
-                                     Color="Color.Primary"
-                                     Class="mr-4"
-                                     Size="Size.Large" />
+                            <Logo Class="mr-4" />
                             <MudText Color="Color.Primary"
                                      Typo="Typo.h5"
                                      Class="mt-1"
@@ -239,10 +233,35 @@
 
     private MudTheme _customTheme = new MudTheme()
         {
+            // text, accent and control edges meet 4.5:1 (3:1 for edges) on the page and the card
             PaletteDark = new PaletteDark()
             {
-                Background = "#27272f"
-        },
+                Background = "#27272f",
+                BackgroundGray = "#27272f",
+                Surface = "#373740",
+                AppbarBackground = "#27272f",
+                AppbarText = "#ececf1",
+                DrawerBackground = "#27272f",
+                DrawerText = "#ececf1",
+                DrawerIcon = "#b6b6c2",
+                TextPrimary = "#ececf1",
+                TextSecondary = "#b6b6c2",
+                TextDisabled = "rgba(236, 236, 241, 0.38)",
+                ActionDefault = "#b6b6c2",
+                ActionDisabled = "rgba(236, 236, 241, 0.3)",
+                ActionDisabledBackground = "rgba(236, 236, 241, 0.12)",
+                Primary = "#a89ef6",
+                PrimaryContrastText = "#1b1a2b",
+                LinesInputs = "#9090a0",
+                LinesDefault = "#4f4f5b",
+                TableLines = "#4f4f5b",
+                Divider = "#4f4f5b",
+                DividerLight = "#3f3f49",
+                Error = "#ff8795",
+                ErrorContrastText = "#1b1a2b",
+                Success = "#6fcf7c",
+                SuccessContrastText = "#1b1a2b",
+            },
             ZIndex = new ZIndex { AppBar = 1150 } // below calendars and lists, which would open behind the bars
     };
 

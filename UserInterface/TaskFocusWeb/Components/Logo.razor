@@ -1,0 +1,13 @@
+@* the app's mark: a tick inside a viewfinder, in the theme's filled-button colours; the link around it carries the name *@
+<svg class="@($"taskfocus-logo {Class}")" width="35" height="35" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+    <rect width="32" height="32" rx="7" fill="var(--mud-palette-primary)" />
+    <g fill="none" stroke="var(--mud-palette-primary-text)" stroke-linecap="round" stroke-linejoin="round">
+        <path stroke-width="2.5" d="M7 12.5V7H12.5M19.5 7H25V12.5M7 19.5V25H12.5M19.5 25H25V19.5" />
+        <path stroke-width="2.8" d="M10.8 16.4L14.6 20.2L21.4 12.6" />
+    </g>
+</svg>
+
+@code {
+    [Parameter]
+    public string? Class { get; set; }
+}

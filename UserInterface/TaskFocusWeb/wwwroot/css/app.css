@@ -20,6 +20,12 @@ h1:focus {
     outline: none;
 }
 
+/* some fields have no other label, so placeholders take the secondary text colour at full strength, not faded text */
+.mud-input > input.mud-input-root::placeholder, .mud-input > textarea.mud-input-root::placeholder {
+    color: var(--mud-palette-text-secondary);
+    opacity: 1;
+}
+
 /* the open menu has its own icons */
 @media (min-width: 960px) {
     .mud-drawer-open-responsive-md-left .nav-rail {
@@ -83,8 +89,11 @@ h1:focus {
     }
 }
 
+/* the error bar looks like the other notices; the theme may not have loaded, so each colour has its own value too */
 #blazor-error-ui {
-    background: lightyellow;
+    background: var(--mud-palette-surface, #373740);
+    color: var(--mud-palette-text-primary, #ececf1);
+    border-top: 4px solid var(--mud-palette-error, #ff8795);
     bottom: 0;
     box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
     display: none;
@@ -117,7 +126,7 @@ h1:focus {
     inset: 0;
     z-index: 1500;
     background-color: #27272f;
-    color: white;
+    color: #ececf1;
     transition: opacity 180ms ease-out, visibility 180ms;
 }
 
@@ -137,14 +146,14 @@ h1:focus {
 
     .loading-progress circle {
         fill: none;
-        stroke: #e0e0e0;
+        stroke: #4f4f5b;
         stroke-width: 0.6rem;
         transform-origin: 50% 50%;
         transform: rotate(-90deg);
     }
 
         .loading-progress circle:last-child {
-            stroke: #1b6ec2;
+            stroke: #a89ef6;
             stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
             transition: stroke-dasharray 220ms ease-out;
         }

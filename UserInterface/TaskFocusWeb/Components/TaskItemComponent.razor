@@ -159,7 +159,7 @@
 <!-- delete task dialog -->
 <MudDialog @bind-Visible="_deleteDialogVisible"
 Options="dialogOptions" 
-Style="background-color: #27272f">
+Style="background-color: var(--mud-palette-background)">
 
     <TitleContent>
         <MudStack Row="true" Spacing="1">
@@ -170,7 +170,7 @@ Style="background-color: #27272f">
 
     <DialogContent>
         <MudPaper Outlined 
-        Style="background-color: #373740;" 
+        Style="background-color: var(--mud-palette-surface);" 
         Class="pa-2 ma-0 mb-1" 
         Elevation="3">
             <MudText>"@TaskParam!.TaskName" will be permanently deleted.</MudText>

@@ -8,7 +8,7 @@
 .task-handle {
     flex: none;
     padding: 6px 0;
-    color: #77777f;
+    color: var(--mud-palette-lines-inputs);
 }
 
 /* a finger drags a task by its handle, in a list that can be reordered */
@@ -62,7 +62,7 @@
 .task-summary {
     margin-top: -3px;
     padding-bottom: 6px;
-    color: #9a9aa4;
+    color: var(--mud-palette-text-secondary);
     font: 14px/20px var(--mud-typography-default-family);
     overflow-wrap: anywhere;
 }
@@ -70,15 +70,15 @@
 .task-summary span + span::before {
     content: "·";
     padding: 0 8px;
-    color: #84848d;
+    color: var(--mud-palette-lines-inputs);
 }
 
 .task-row .overdue, .overdue ::deep input {
-    color: #ff6f80;
+    color: var(--mud-palette-error);
 }
 
 .task-row .due-today, .due-today ::deep input {
-    color: #6fcf7c;
+    color: var(--mud-palette-success);
 }
 
 .completed .task-summary {
