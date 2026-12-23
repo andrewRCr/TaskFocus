@@ -19,59 +19,59 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpGet("{taskId}")]
-        public ActionResult<TaskModel> GetTaskById(int taskId)
+        public async Task<ActionResult<TaskModel>> GetTaskById(int taskId)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var task = _taskData.GetTaskById(taskId, userId);
+            var task = await _taskData.GetTaskByIdAsync(taskId, userId);
             return task == null ? NoContent() : task;
         }
 
         [HttpGet]
-        public List<TaskModel> GetAllTasksForUser()
+        public async Task<List<TaskModel>> GetAllTasksForUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.GetAllTasksForUser(userId);
+            return await _taskData.GetAllTasksForUserAsync(userId);
         }
 
         [HttpGet]
-        public List<TaskModel> GetInboxTasksForUser()
+        public async Task<List<TaskModel>> GetInboxTasksForUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.GetInboxTasksForUser(userId);
+            return await _taskData.GetInboxTasksForUserAsync(userId);
         }
 
         [HttpGet("{projectId}")]
-        public List<TaskModel> GetAllProjectTasksById(int projectId)
+        public async Task<List<TaskModel>> GetAllProjectTasksById(int projectId)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.GetAllProjectTasksById(projectId, userId);
+            return await _taskData.GetAllProjectTasksByIdAsync(projectId, userId);
         }
 
         [HttpGet("{contextId}")]
-        public List<TaskModel> GetAllContextTasksById(int contextId)
+        public async Task<List<TaskModel>> GetAllContextTasksById(int contextId)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.GetAllContextTasksById(contextId, userId);
+            return await _taskData.GetAllContextTasksByIdAsync(contextId, userId);
         }
 
         [HttpPost]
-        public ActionResult<TaskModel> Post(TaskModel newTask)
+        public async Task<ActionResult<TaskModel>> Post(TaskModel newTask)
         {
             if (newTask.TaskName == null) { return BadRequest(); }
 
             if (!CreateKeyHeader.TryRead(Request, out var createKey)) return BadRequest();
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var insertedTask = _taskData.AddTask(newTask, userId, createKey);
+            var insertedTask = await _taskData.AddTaskAsync(newTask, userId, createKey);
             return insertedTask == null ? BadRequest() : insertedTask;
         }
 
         [HttpPut]
-        public IActionResult Put(TaskModel updatedTask, [FromQuery] bool preserveUnchangedName = false)
+        public async Task<IActionResult> Put(TaskModel updatedTask, [FromQuery] bool preserveUnchangedName = false)
         {
             if (updatedTask.Id is null or <= 0 || updatedTask.TaskName == null) { return BadRequest(); }
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _taskData.UpdateTaskData(updatedTask, userId, preserveUnchangedName) switch
+            return await _taskData.UpdateTaskDataAsync(updatedTask, userId, preserveUnchangedName) switch
             {
                 ResourceUpdateResult.Updated => Ok(),
                 ResourceUpdateResult.InvalidParent => BadRequest(),
@@ -80,12 +80,12 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpDelete]
-        public IActionResult Delete(TaskModel taskToDelete)
+        public async Task<IActionResult> Delete(TaskModel taskToDelete)
         {
             if (taskToDelete.Id is null or <= 0) { return BadRequest(); }
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            _taskData.DeleteTask(taskToDelete.Id, userId);
+            await _taskData.DeleteTaskAsync(taskToDelete.Id, userId);
             return Ok();
         }
     }

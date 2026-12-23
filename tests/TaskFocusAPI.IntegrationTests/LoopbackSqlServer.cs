@@ -9,6 +9,7 @@ namespace TaskFocusAPI.IntegrationTests
     {
         private const byte PreLogin = 0x12;
         private const byte Login = 0x10;
+        private const byte ProcedureCall = 0x03;
         private const int HeaderLength = 8;
         private static readonly byte[] PreLoginResponse =
         [
@@ -81,6 +82,16 @@ namespace TaskFocusAPI.IntegrationTests
             var stream = client.GetStream();
             await ReceiveLoginAsync(stream, cancellationToken);
             await stream.WriteAsync(response, cancellationToken);
+        }
+
+        public async Task DropProcedureCallAsync(CancellationToken cancellationToken)
+        {
+            using var client = await _listener.AcceptTcpClientAsync(cancellationToken);
+            var stream = client.GetStream();
+            await ReceiveLoginAsync(stream, cancellationToken);
+            await stream.WriteAsync(LoginResponse, cancellationToken);
+            await ReadPacketAsync(stream, ProcedureCall, cancellationToken);
+            client.Client.Close(0);
         }
 
         public async Task RejectPreLoginAsync(CancellationToken cancellationToken)

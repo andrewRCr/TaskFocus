@@ -132,7 +132,7 @@ namespace TaskFocusAPI.IntegrationTests
             EnsureIdentitySuccess(await users.CreateAsync(user, Password));
             if (createProfile)
             {
-                scope.ServiceProvider.GetRequiredService<IUserData>().CreateUser(new UserModel
+                await scope.ServiceProvider.GetRequiredService<IUserData>().CreateUserAsync(new UserModel
                 {
                     Id = user.Id,
                     Email = profileEmail ?? email,

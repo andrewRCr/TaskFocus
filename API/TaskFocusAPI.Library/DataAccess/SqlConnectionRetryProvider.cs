@@ -18,12 +18,17 @@ namespace TaskFocusAPI.Library.DataAccess
         private readonly TimeProvider _clock;
         private readonly Predicate<Exception> _isTransient;
         private readonly TimeSpan _retryBudget;
+        private readonly int _maxConnectTimeout;
 
         internal TimeSpan RetryBudget => _retryBudget;
+        // the longest an open can take on its own: the last try starts within the budget and then times out
+        internal TimeSpan OpenLimit => _retryBudget + TimeSpan.FromSeconds(_maxConnectTimeout);
 
-        internal SqlConnectionRetryProvider(TimeProvider clock, Predicate<Exception> isTransient = null, TimeSpan? retryBudget = null)
+        internal SqlConnectionRetryProvider(TimeProvider clock, Predicate<Exception> isTransient = null, TimeSpan? retryBudget = null,
+                                            int maxConnectTimeout = MaxConnectTimeout)
         {
             _clock = clock;
+            _maxConnectTimeout = maxConnectTimeout;
             _retryBudget = retryBudget ?? DefaultRetryBudget;
             RetryLogic = SqlConfigurableRetryFactory.CreateExponentialRetryProvider(new SqlRetryLogicOption
             {
@@ -64,9 +69,9 @@ namespace TaskFocusAPI.Library.DataAccess
         internal void Configure(SqlConnection connection)
         {
             var settings = new SqlConnectionStringBuilder(connection.ConnectionString);
-            if (settings.ConnectTimeout == 0 || settings.ConnectTimeout > MaxConnectTimeout)
+            if (settings.ConnectTimeout == 0 || settings.ConnectTimeout > _maxConnectTimeout)
             {
-                settings.ConnectTimeout = MaxConnectTimeout;
+                settings.ConnectTimeout = _maxConnectTimeout;
                 connection.ConnectionString = settings.ConnectionString;
             }
             connection.RetryLogicProvider = this;

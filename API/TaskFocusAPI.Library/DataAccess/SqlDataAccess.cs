@@ -4,18 +4,23 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using Microsoft.Data.SqlClient;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace TaskFocusAPI.Library.DataAccess
 {
     public class SqlDataAccess : IDisposable, ISqlDataAccess
     {
-        private IDbConnection _connection;
-        private IDbTransaction _transaction;
+        private SqlConnection _connection;
+        private DbTransaction _transaction;
         private IConfiguration _config;
         private readonly ILogger<SqlDataAccess> _logger;
         private bool _isConnectionClosed = false;
+
+        internal SqlConnectionRetryProvider ConnectionRetry { get; init; } = SqlConnectionRetryProvider.Instance;
 
         public SqlDataAccess(IConfiguration config, ILogger<SqlDataAccess> logger)
         {
@@ -31,82 +36,81 @@ namespace TaskFocusAPI.Library.DataAccess
         internal SqlConnection CreateConnection(string connectionStringName)
         {
             var connection = new SqlConnection(GetConnectionString(connectionStringName));
-            SqlConnectionRetryProvider.Instance.Configure(connection);
+            ConnectionRetry.Configure(connection);
             return connection;
         }
 
-        private SqlConnection OpenConnection(string connectionStringName)
+        private async Task<SqlConnection> OpenConnectionAsync(string connectionStringName)
         {
             var connection = CreateConnection(connectionStringName);
+            // SqlClient queues async opens behind a stalled login, and neither the connect timeout nor the retry budget ends that wait
+            using var limit = new CancellationTokenSource(ConnectionRetry.OpenLimit);
             try
             {
-                connection.Open();
+                await connection.OpenAsync(limit.Token);
                 return connection;
             }
-            catch
+            catch (Exception ex)
             {
                 connection.Dispose();
+                if (ex is OperationCanceledException)
+                {
+                    throw new TimeoutException("The database connection did not open in time.", ex);
+                }
                 throw;
             }
         }
 
-        public List<T> LoadData<T, U>(string storedProcedure, U parameters, string connectionStringName)
+        public async Task<List<T>> LoadDataAsync<T, U>(string storedProcedure, U parameters, string connectionStringName)
         {
-            using (IDbConnection connection = OpenConnection(connectionStringName))
+            using (IDbConnection connection = await OpenConnectionAsync(connectionStringName))
             {
-                List<T> rows = connection.Query<T>(storedProcedure, parameters,
-                    commandType: CommandType.StoredProcedure).ToList();
+                List<T> rows = (await connection.QueryAsync<T>(storedProcedure, parameters,
+                    commandType: CommandType.StoredProcedure)).ToList();
 
                 return rows;
             }
         }
 
-        public void SaveData<T>(string storedProcedure, T parameters, string connectionStringName)
+        public async Task SaveDataAsync<T>(string storedProcedure, T parameters, string connectionStringName)
         {
-            using (IDbConnection connection = OpenConnection(connectionStringName))
+            using (IDbConnection connection = await OpenConnectionAsync(connectionStringName))
             {
-                connection.Execute(storedProcedure, parameters, commandType: CommandType.StoredProcedure);
+                await connection.ExecuteAsync(storedProcedure, parameters, commandType: CommandType.StoredProcedure);
             }
         }
 
-        public void StartTransaction(string connectionStringName)
+        public async Task StartTransactionAsync(string connectionStringName)
         {
-            _connection = OpenConnection(connectionStringName);
+            _connection = await OpenConnectionAsync(connectionStringName);
             _isConnectionClosed = false;
 
-            _transaction = _connection.BeginTransaction();
+            _transaction = await _connection.BeginTransactionAsync();
         }
 
-        public List<T> LoadDataInTransaction<T, U>(string storedProcedure, U parameters)
+        public async Task<List<T>> LoadDataInTransactionAsync<T, U>(string storedProcedure, U parameters)
         {
-            List<T> rows = _connection.Query<T>(storedProcedure, parameters,
-                commandType: CommandType.StoredProcedure, transaction: _transaction).ToList();
+            List<T> rows = (await _connection.QueryAsync<T>(storedProcedure, parameters,
+                commandType: CommandType.StoredProcedure, transaction: _transaction)).ToList();
 
             return rows;
         }
 
-        public void SaveDataInTransaction<T>(string storedProcedure, T parameters)
+        public async Task SaveDataInTransactionAsync<T>(string storedProcedure, T parameters)
         {
-            _connection.Execute(storedProcedure, parameters,
+            await _connection.ExecuteAsync(storedProcedure, parameters,
                 commandType: CommandType.StoredProcedure, transaction: _transaction);
         }
 
-        public void CommitTransaction()
+        public async Task CommitTransactionAsync()
         {
-            _transaction?.Commit();
-            _connection?.Close();
+            if (_transaction != null) { await _transaction.CommitAsync(); }
+            if (_connection != null) { await _connection.CloseAsync(); }
 
             _isConnectionClosed = true;
         }
 
-        public void RollbackTransaction()
-        {
-            _transaction?.Rollback();
-            _connection?.Close();
-
-            _isConnectionClosed = true;
-        }
-
+        // SqlClient's RollbackAsync and CloseAsync run synchronously, so disposing asynchronously would free no thread
         public void Dispose()
         {
             try

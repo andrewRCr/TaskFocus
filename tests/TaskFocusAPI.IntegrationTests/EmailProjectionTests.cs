@@ -73,7 +73,7 @@ public sealed class EmailProjectionTests(ApiFixture fixture)
             """).SingleAsync(Ct));
 
         var data = second.ServiceProvider.GetRequiredService<IUserData>();
-        data.CreateUser(new UserModel { Id = account.Id, FirstName = "Keep", LastName = "Name", Email = account.Email! });
+        await data.CreateUserAsync(new UserModel { Id = account.Id, FirstName = "Keep", LastName = "Name", Email = account.Email! });
         var before = await Profile(account.Id);
         Assert.True(await data.ProjectEmailAsync(account.Id, latest.Email, latest.Revision, Ct));
         await worker.DeliverAsync(older, Ct);

@@ -108,8 +108,8 @@ public sealed class EmailChangeTests(ApiFixture fixture)
         Assert.Equal((other.Email, other.UserName, other.SecurityStamp), (owner.Email, owner.UserName, owner.SecurityStamp));
         await using var dataScope = host.Services.CreateAsyncScope();
         var profiles = dataScope.ServiceProvider.GetRequiredService<IUserData>();
-        Assert.Equal(account.Email, Assert.Single(profiles.GetUserById(account.Id)).Email);
-        Assert.Equal(next, Assert.Single(profiles.GetUserById(other.Id)).Email);
+        Assert.Equal(account.Email, Assert.Single(await profiles.GetUserByIdAsync(account.Id)).Email);
+        Assert.Equal(next, Assert.Single(await profiles.GetUserByIdAsync(other.Id)).Email);
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
@@ -460,7 +460,7 @@ public sealed class EmailChangeTests(ApiFixture fixture)
         await SignIn(read, next);
         await using var inspector = readHost.Services.CreateAsyncScope();
         var inspectData = inspector.ServiceProvider.GetRequiredService<IUserData>();
-        Assert.Equal(account.Email, inspectData.GetUserById(account.Id).Single().Email);
+        Assert.Equal(account.Email, (await inspectData.GetUserByIdAsync(account.Id)).Single().Email);
         Assert.Equal(next, (await read.GetFromJsonAsync<UserModel>(Profile, Ct))!.Email);
 
         await Expect(HttpClientJsonExtensions.PostAsJsonAsync(inbox, "/api/User/SendPasswordResetEmail", new { Email = next }, Ct), HttpStatusCode.OK);
@@ -478,7 +478,7 @@ public sealed class EmailChangeTests(ApiFixture fixture)
             SELECT COUNT(*) AS Value FROM dbo.ProfileEmailQueue WHERE UserId = {account.Id}
             """).SingleAsync(window.Token) != 0)
             await Task.Delay(250, window.Token);
-        Assert.Equal(next, scope.ServiceProvider.GetRequiredService<IUserData>().GetUserById(account.Id).Single().Email);
+        Assert.Equal(next, (await scope.ServiceProvider.GetRequiredService<IUserData>().GetUserByIdAsync(account.Id)).Single().Email);
     }
 
     [Fact]
@@ -498,12 +498,12 @@ public sealed class EmailChangeTests(ApiFixture fixture)
             SELECT Email AS Value FROM dbo.ProfileEmailQueue WHERE UserId = {account.Id}
             """).SingleAsync(Ct));
         var data = scope.ServiceProvider.GetRequiredService<IUserData>();
-        data.CreateUser(new UserModel { Id = account.Id, Email = account.Email, FirstName = "Test", LastName = "Account" });
+        await data.CreateUserAsync(new UserModel { Id = account.Id, Email = account.Email, FirstName = "Test", LastName = "Account" });
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE dbo.ProfileEmailQueue SET DueAt = SYSUTCDATETIME() WHERE UserId = {account.Id}
             """, Ct);
         await scope.ServiceProvider.GetRequiredService<EmailProjection>().TickAsync(Ct);
-        Assert.Equal(next, data.GetUserById(account.Id).Single().Email);
+        Assert.Equal(next, (await data.GetUserByIdAsync(account.Id)).Single().Email);
     }
 
     [Fact]

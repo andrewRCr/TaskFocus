@@ -55,14 +55,14 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
             await transaction.CommitAsync();
         }
 
-        try { SeedWorkspace(user.Id, email, date, now); }
+        try { await SeedWorkspaceAsync(user.Id, email, date, now); }
         catch (Exception error)
         {
             logger.LogWarning("Could not create demo workspace {AccountId} ({FailureType}).", user.Id, error.GetType().Name);
             try
             {
                 // the workspace may have been saved even if the answer got lost
-                sql.SaveData("dbo.spUser_DeleteDemo", new { user.Id }, "TaskFocusData");
+                await sql.SaveDataAsync("dbo.spUser_DeleteDemo", new { user.Id }, "TaskFocusData");
                 if (!(await users.DeleteAsync(user)).Succeeded)
                     logger.LogWarning("Could not remove demo account {AccountId}.", user.Id);
             }
@@ -77,23 +77,33 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
         return Results.Ok(new { email, password });
     }
 
-    private void SeedWorkspace(string userId, string email, DateOnly date, DateTimeOffset now)
+    private async Task SeedWorkspaceAsync(string userId, string email, DateOnly date, DateTimeOffset now)
     {
         using var stream = typeof(DemoWorkspaces).Assembly.GetManifestResourceStream("TaskFocusAPI.demo-seed.json")!;
         var seed = JsonSerializer.Deserialize<Seed>(stream, JsonSerializerOptions.Web)!;
         try
         {
-            sql.StartTransaction("TaskFocusData");
-            sql.SaveDataInTransaction("dbo.spUser_EnsureProfile", new { Id = userId, FirstName = "Demo", LastName = "User", Email = email });
-            var contexts = seed.Contexts.Select((item, index) => (item.Key, Id: sql.LoadDataInTransaction<int, object>(
-                "dbo.spContext_Insert", new { UserId = userId, ContextName = item.Name, OrderIndex = index,
-                    ClientLastUpdated = now, ServerLastUpdated = now }).Single())).ToDictionary(item => item.Key, item => item.Id);
-            var projects = seed.Projects.Select((item, index) => (item.Key, Id: sql.LoadDataInTransaction<int, object>(
-                "dbo.spProject_Insert", new { UserId = userId, ProjectName = item.Name, OrderIndex = index,
-                    ClientLastUpdated = now, ServerLastUpdated = now }).Single())).ToDictionary(item => item.Key, item => item.Id);
+            await sql.StartTransactionAsync("TaskFocusData");
+            await sql.SaveDataInTransactionAsync("dbo.spUser_EnsureProfile", new { Id = userId, FirstName = "Demo", LastName = "User", Email = email });
+            var contexts = new Dictionary<string, int>();
+            for (var index = 0; index < seed.Contexts.Length; index++)
+            {
+                var item = seed.Contexts[index];
+                contexts.Add(item.Key, (await sql.LoadDataInTransactionAsync<int, object>(
+                    "dbo.spContext_Insert", new { UserId = userId, ContextName = item.Name, OrderIndex = index,
+                        ClientLastUpdated = now, ServerLastUpdated = now })).Single());
+            }
+            var projects = new Dictionary<string, int>();
+            for (var index = 0; index < seed.Projects.Length; index++)
+            {
+                var item = seed.Projects[index];
+                projects.Add(item.Key, (await sql.LoadDataInTransactionAsync<int, object>(
+                    "dbo.spProject_Insert", new { UserId = userId, ProjectName = item.Name, OrderIndex = index,
+                        ClientLastUpdated = now, ServerLastUpdated = now })).Single());
+            }
             foreach (var task in seed.Tasks)
             {
-                sql.SaveDataInTransaction("dbo.spTask_Insert", new
+                await sql.SaveDataInTransactionAsync("dbo.spTask_Insert", new
                 {
                     UserId = userId, TaskName = task.Title, task.Starred, task.Completed, CleanedUp = false,
                     ContextId = task.Context is { } context ? contexts[context] : (int?)null,
@@ -104,7 +114,7 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
                     ClientLastUpdated = now, ServerLastUpdated = now
                 });
             }
-            sql.CommitTransaction();
+            await sql.CommitTransactionAsync();
         }
         finally
         {
@@ -132,7 +142,7 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
                         throw new InvalidOperationException("Could not unconfirm the account.");
                 }
 
-                sql.SaveData("dbo.spUser_DeleteDemo", new { Id = id }, "TaskFocusData");
+                await sql.SaveDataAsync("dbo.spUser_DeleteDemo", new { Id = id }, "TaskFocusData");
                 if (!(await users.DeleteAsync(user)).Succeeded)
                     throw new InvalidOperationException("Could not delete the account.");
             }

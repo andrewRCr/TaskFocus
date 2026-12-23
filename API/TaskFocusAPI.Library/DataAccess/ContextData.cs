@@ -1,6 +1,7 @@
 ﻿using System.Collections.Generic;
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Dapper;
 using TaskFocusAPI.Library.Models;
 
@@ -15,40 +16,40 @@ namespace TaskFocusAPI.Library.DataAccess
             _sqlDataAccess = sqlDataAccess;
         }
 
-        public ContextModel GetContextById(int contextId, string userId)
+        public async Task<ContextModel> GetContextByIdAsync(int contextId, string userId)
         {
             var p = new { Id = contextId, UserId = userId };
-            var context = _sqlDataAccess.LoadData<ContextModel, dynamic>("dbo.spContext_GetByIdForUser", p, "TaskFocusData").FirstOrDefault();
+            var context = (await _sqlDataAccess.LoadDataAsync<ContextModel, dynamic>("dbo.spContext_GetByIdForUser", p, "TaskFocusData")).FirstOrDefault();
 
             return context;
         }
 
-        public List<ContextModel> GetAllContextsForUser(string userId)
+        public async Task<List<ContextModel>> GetAllContextsForUserAsync(string userId)
         {
             var p = new { Id = userId };
-            var contexts = _sqlDataAccess.LoadData<ContextModel, dynamic>("dbo.spContext_GetAllForUser", p, "TaskFocusData");
+            var contexts = await _sqlDataAccess.LoadDataAsync<ContextModel, dynamic>("dbo.spContext_GetAllForUser", p, "TaskFocusData");
 
             return contexts;
         }
 
-        public ContextModel AddContext(ContextModel newContext, string userId, Guid? createKey = null)
+        public async Task<ContextModel> AddContextAsync(ContextModel newContext, string userId, Guid? createKey = null)
         {
             newContext.UserId = userId;
 
             var parameters = new DynamicParameters(newContext);
             parameters.Add("CreateKey", createKey);
-            var insertedRow = _sqlDataAccess.LoadData<ContextModel, DynamicParameters>("dbo.spContext_Insert", parameters, "TaskFocusData");
+            var insertedRow = await _sqlDataAccess.LoadDataAsync<ContextModel, DynamicParameters>("dbo.spContext_Insert", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
 
-        public bool UpdateContextData(ContextModel frontEndContext, string userId)
+        public async Task<bool> UpdateContextDataAsync(ContextModel frontEndContext, string userId)
         {
             if (frontEndContext.Id == null)
             {
                 return false;
             }
 
-            var dbContext = GetContextById(frontEndContext.Id.Value, userId);
+            var dbContext = await GetContextByIdAsync(frontEndContext.Id.Value, userId);
 
             if (dbContext == null)
             {
@@ -63,13 +64,13 @@ namespace TaskFocusAPI.Library.DataAccess
             dbContext.ServerLastUpdated = frontEndContext.ServerLastUpdated;
 
             dbContext.UserId = userId;
-            return _sqlDataAccess.LoadData<int, ContextModel>("dbo.spContext_UpdateForUser", dbContext, "TaskFocusData").Single() != 0;
+            return (await _sqlDataAccess.LoadDataAsync<int, ContextModel>("dbo.spContext_UpdateForUser", dbContext, "TaskFocusData")).Single() != 0;
         }
 
-        public bool DeleteContext(int? contextId, string userId)
+        public async Task<bool> DeleteContextAsync(int? contextId, string userId)
         {
             var p = new { Id = contextId, UserId = userId };
-            return _sqlDataAccess.LoadData<int, dynamic>("dbo.spContext_DeleteForUser", p, "TaskFocusData").Single() != 0;
+            return (await _sqlDataAccess.LoadDataAsync<int, dynamic>("dbo.spContext_DeleteForUser", p, "TaskFocusData")).Single() != 0;
         }
     }
 }

@@ -22,27 +22,27 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpGet("{contextId}")]
-        public ActionResult<ContextModel> GetContextById(int contextId)
+        public async Task<ActionResult<ContextModel>> GetContextById(int contextId)
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var context = _contextData.GetContextById(contextId, userId);
+            var context = await _contextData.GetContextByIdAsync(contextId, userId);
             return context == null ? NoContent() : context;
         }
 
         [HttpGet]
-        public List<ContextModel> GetAllContextsForUser()
+        public async Task<List<ContextModel>> GetAllContextsForUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _contextData.GetAllContextsForUser(userId);
+            return await _contextData.GetAllContextsForUserAsync(userId);
         }
 
         [HttpPost]
-        public IActionResult Post(ContextModel newContext) => CreateContext(newContext, includeResult: false);
+        public Task<IActionResult> Post(ContextModel newContext) => CreateContextAsync(newContext, includeResult: false);
 
         [HttpPost]
-        public IActionResult PostWithResult(ContextModel newContext) => CreateContext(newContext, includeResult: true);
+        public Task<IActionResult> PostWithResult(ContextModel newContext) => CreateContextAsync(newContext, includeResult: true);
 
-        private IActionResult CreateContext(ContextModel newContext, bool includeResult)
+        private async Task<IActionResult> CreateContextAsync(ContextModel newContext, bool includeResult)
         {
             if (newContext.ContextName == null) { return BadRequest(); }
             Guid? createKey = null;
@@ -51,7 +51,7 @@ namespace TaskFocusAPI.Controllers
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             try
             {
-                var insertedContext = _contextData.AddContext(newContext, userId, createKey);
+                var insertedContext = await _contextData.AddContextAsync(newContext, userId, createKey);
                 return includeResult ? Ok(insertedContext) : new EmptyResult();
             }
             catch (SqlException ex) when (ex.Number is DataTruncation or VerboseDataTruncation)
@@ -61,7 +61,7 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpPut]
-        public IActionResult Put(ContextModel updatedContext)
+        public async Task<IActionResult> Put(ContextModel updatedContext)
         {
             if (updatedContext.Id is null or <= 0 || updatedContext.ContextName == null)
             {
@@ -71,7 +71,7 @@ namespace TaskFocusAPI.Controllers
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             try
             {
-                return _contextData.UpdateContextData(updatedContext, userId) ? Ok() : NotFound();
+                return await _contextData.UpdateContextDataAsync(updatedContext, userId) ? Ok() : NotFound();
             }
             catch (SqlException ex) when (ex.Number is DataTruncation or VerboseDataTruncation)
             {
@@ -80,12 +80,12 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpDelete]
-        public IActionResult Delete(ContextModel contextToDelete)
+        public async Task<IActionResult> Delete(ContextModel contextToDelete)
         {
             if (contextToDelete.Id is null or <= 0) { return BadRequest(); }
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            _contextData.DeleteContext(contextToDelete.Id, userId);
+            await _contextData.DeleteContextAsync(contextToDelete.Id, userId);
             return Ok();
         }
     }
