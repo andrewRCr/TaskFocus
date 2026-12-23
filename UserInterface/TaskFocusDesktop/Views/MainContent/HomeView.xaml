@@ -177,12 +177,11 @@
 
                         </Grid>
 
-                        <Button Style="{StaticResource MaterialDesignFlatButton}"
+                        <Button Style="{StaticResource accentTextFlatButtonStyle}"
                                 Content="SEND RESET LINK"
                                 Command="{Binding RequestSubmitForgotPasswordForm}"
                                 Margin="0 8 0 0"
-                                Width="150"
-                                Foreground="{StaticResource ForegroundHighlightBrush}" />
+                                Width="150" />
                     </StackPanel>
 
                 </materialDesign:Card>

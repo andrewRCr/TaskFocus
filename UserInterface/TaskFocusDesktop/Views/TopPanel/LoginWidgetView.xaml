@@ -146,9 +146,7 @@
                     FontSize="12"
                     HorizontalAlignment="Center" 
                     VerticalAlignment="Center"
-                    Background="{StaticResource ForegroundHighlightBrush}"
-                    Style="{StaticResource MaterialDesignFlatButton}"
-                    Foreground="{StaticResource ForegroundOnHighlightBrush}"
+                    Style="{StaticResource accentFlatButtonStyle}"
                     IsEnabled="{Binding EnableLoginFormControls}" >
                 LOGIN
             </Button>

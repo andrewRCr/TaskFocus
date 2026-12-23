@@ -213,12 +213,36 @@
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="focusEllipse" Property="Fill" Value="{Binding FocusEllipsePressedColor, RelativeSource={RelativeSource TemplatedParent}}"/>
+                            <Setter Property="Foreground" Value="{StaticResource ForegroundOnHighlightBrush}"/>
                         </Trigger>
 
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- MaterialDesign's hover swaps a flat button's fill for a faint tint of its text colour, so text on the accent turns light there -->
+    <Style x:Key="accentFlatButtonStyle" BasedOn="{StaticResource MaterialDesignFlatButton}" TargetType="Button">
+        <Setter Property="Background" Value="{StaticResource ForegroundHighlightBrush}" />
+        <Setter Property="Foreground" Value="{StaticResource ForegroundOnHighlightBrush}" />
+
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource ForegroundMainBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- the same hover tint would dim accent text, so it turns light there too -->
+    <Style x:Key="accentTextFlatButtonStyle" BasedOn="{StaticResource MaterialDesignFlatButton}" TargetType="Button">
+        <Setter Property="Foreground" Value="{StaticResource ForegroundHighlightBrush}" />
+
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource ForegroundMainBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
     <Style x:Key="dialogSubmitButtonStyle" BasedOn="{StaticResource MaterialDesignOutlinedButton}" TargetType="Button">
