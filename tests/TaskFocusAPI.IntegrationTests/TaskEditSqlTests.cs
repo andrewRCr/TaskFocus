@@ -1,14 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
-using AutoMapper;
 using Dapper;
-using Microsoft.Extensions.Logging.Abstractions;
 using TaskFocusUI.Library.API;
 using TaskFocusUI.Library.Data.Services;
 using TaskFocusUI.Library.Data.Services.Synchronization;
-using TaskFocusUI.Library.Data.State;
-using TaskFocusUI.Library.Data.Utilities;
 using TaskFocusUI.Library.Models;
+using static TaskFocusAPI.IntegrationTests.RealClient;
 
 namespace TaskFocusAPI.IntegrationTests;
 
@@ -319,36 +316,6 @@ public sealed class TaskEditSqlTests(ApiFixture fixture)
         var row = Assert.Single(data.GetDataStateTasks()!);
         using var edit = data.CaptureTaskField(row, nameof(row.Completed), value);
         data.AdmitEdit(edit);
-    }
-
-    private static (DataService Data, DataSyncService Sync) MakeClient(IAPIHelper api, bool saveImmediately = false)
-    {
-        var mapper = new MapperConfiguration(m =>
-        {
-            m.CreateMap<TaskModel, TaskDisplayModel>().ReverseMap();
-            m.CreateMap<ProjectModel, ProjectDisplayModel>().ReverseMap();
-            m.CreateMap<ContextModel, ContextDisplayModel>().ReverseMap();
-            m.CreateMap<UserModel, UserDisplayModel>();
-            m.CreateMap<UserSettingsModel, UserSettingsDisplayModel>();
-        }).CreateMapper();
-        var state = new DataState();
-        var helper = new DataHelper(mapper, state);
-        var users = new UserEndpoint(api);
-        var tasks = new TaskEndpoint(api);
-        var projects = new ProjectEndpoint(api);
-        var contexts = new ContextEndpoint(api);
-        var data = new DataService(mapper, helper, state, users, tasks, projects, contexts, NullLogger<DataService>.Instance);
-        return (data, new DataSyncService(mapper, helper, state, users, tasks, projects, contexts,
-            NullLogger<DataSyncService>.Instance, data, saveImmediately: saveImmediately));
-    }
-
-    private sealed class Session(HttpClient client, string userId) : IAPIHelper
-    {
-        public HttpClient APIClient => client;
-        public string GetLoggedInUserId() => userId;
-        public Task<AuthenticatedUser> AuthenticateAsync(string username, string password) => throw new NotSupportedException();
-        public Task GetLoggedInUserInfoAsync(string token) => throw new NotSupportedException();
-        public void LogOutUser() => throw new NotSupportedException();
     }
 
     private sealed class FailFirstCorrectedPost(HttpClient target) : HttpMessageHandler

@@ -84,17 +84,9 @@ namespace TaskFocusAPI.Controllers
         {
             if (contextToDelete.Id is null or <= 0) { return BadRequest(); }
 
-            const int foreignKeyViolation = 547;
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            try
-            {
-                _contextData.DeleteContext(contextToDelete.Id, userId);
-                return Ok();
-            }
-            catch (SqlException ex) when (ex.Number == foreignKeyViolation)
-            {
-                return Conflict();
-            }
+            _contextData.DeleteContext(contextToDelete.Id, userId);
+            return Ok();
         }
     }
 }
