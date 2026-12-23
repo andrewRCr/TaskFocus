@@ -110,10 +110,7 @@ namespace TaskFocusUI.Library.Data.Services
             ProjectModel project = _mapper.Map<ProjectModel>(workingProject);
 
             foreach (var task in ProjectTasks(project.Id, project.ProjectName))
-            {
-                task.ProjectName = null;
-                UpdateTaskData(task);
-            }
+                RemoveDeletedParent(task, nameof(task.ProjectId), project.Id);
 
             lock (session.Gate)
             {

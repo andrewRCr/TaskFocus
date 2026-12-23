@@ -82,6 +82,227 @@ public sealed class TwoDeviceTests(ApiFixture fixture)
     }
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ATaskMovedOnAnotherDeviceStaysThereWhenItsOldParentIsDeleted(bool context, bool saveImmediately)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately);
+        var (here, there) = (pair.Here, pair.There);
+        var second = await AddSecondParent(pair, context);
+        Assign(there, "Shared", context, second);
+        await SaveAndSync(there);
+        var moved = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+
+        // this device still shows the task in the old one
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        await SaveAndSync(here);
+        await SaveAndSync(there);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+        Assert.Equal(second, context ? stored.ContextId : stored.ProjectId);
+        Assert.Equal((moved.ProjectId, moved.ContextId, moved.ProjectIndex, moved.ContextIndex, moved.InboxIndex),
+            (stored.ProjectId, stored.ContextId, stored.ProjectIndex, stored.ContextIndex, stored.InboxIndex));
+        foreach (var device in new[] { here, there })
+        {
+            var shown = Row(device, "Shared");
+            Assert.Equal((second, "Second"), context ? (shown.ContextId, shown.ContextName) : (shown.ProjectId, shown.ProjectName));
+            Assert.Null(shown.InboxIndex);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMoveFoundByASaveThatGoesOutByItselfShowsWithoutWaitingForTheNextSync(bool context)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately: true);
+        var (here, there) = (pair.Here, pair.There);
+        // this device doesn't have the new parent yet either
+        var second = await AddSecondParent(pair, context, devices: there);
+        Assign(there, "Shared", context, second);
+        await SaveAndSync(there);
+
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        for (int i = 0; i < 200 && (context ? Row(here, "Shared").ContextId : Row(here, "Shared").ProjectId) != second; i++)
+            await Task.Delay(50, TestContext.Current.CancellationToken);
+
+        var shown = Row(here, "Shared");
+        Assert.Equal((second, "Second"), context ? (shown.ContextId, shown.ContextName) : (shown.ProjectId, shown.ProjectName));
+        Assert.Null(shown.InboxIndex);
+        Assert.Equal("Second", context
+            ? Assert.Single(here.Data.GetDataStateContexts()!).ContextName
+            : Assert.Single(here.Data.GetDataStateProjects()!).ProjectName);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AMovedTaskThatLosesItsOtherParentGoesToTheEndOfTheInbox(bool context, bool saveImmediately)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately);
+        var (here, there) = (pair.Here, pair.There);
+        here.Data.AddTask(new() { TaskName = "First in the Inbox" });
+        await SaveAndSync(here);
+        var second = await AddSecondParent(pair, context);
+        Assign(there, "Shared", context, second);
+        await SaveAndSync(there);
+
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        DeleteParent(here, !context, context ? pair.Project.Id : pair.Context.Id);
+        await SaveAndSync(here);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser(), row => row.TaskName == "Shared");
+        Assert.Equal((second, null), context ? (stored.ContextId, stored.ProjectId) : (stored.ProjectId, stored.ContextId));
+        Assert.Equal((1, 1), (stored.InboxIndex, Row(here, "Shared").InboxIndex));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AMovedTaskGivenItsOtherParentLeavesTheInbox(bool context, bool saveImmediately)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately);
+        var (here, there) = (pair.Here, pair.There);
+        var other = context ? pair.Project.Id : pair.Context.Id;
+        Assign(here, "Shared", !context, null);
+        await SaveAndSync(here);
+        var second = await AddSecondParent(pair, context);
+        Assign(there, "Shared", context, second);
+        await SaveAndSync(there);
+
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        Assign(here, "Shared", !context, other);
+        await SaveAndSync(here);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+        Assert.Equal((second, other), context ? (stored.ContextId, stored.ProjectId) : (stored.ProjectId, stored.ContextId));
+        Assert.Equal((null, null), (stored.InboxIndex, Row(here, "Shared").InboxIndex));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AMoveIsKeptWhenThisDeviceNeverHeardThatItsOwnSaveArrived(bool context, bool created)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately: false);
+        var second = await AddSecondParent(pair, context);
+        var third = await AddSecondParent(pair, context, "Third");
+        using var wire = new HttpClient(new LostReply(fixture.Factory.Server.CreateHandler())) { BaseAddress = pair.Server.BaseAddress };
+        wire.DefaultRequestHeaders.Authorization = pair.Server.DefaultRequestHeaders.Authorization;
+        var here = MakeClient(new Session(wire, pair.Project.UserId));
+        try
+        {
+            Assert.True(await here.Sync.TrySync());
+            if (created) here.Data.AddTask(new() { TaskName = "New", ProjectName = context ? null : "Second", ContextName = context ? "Second" : null });
+            else Assign(here, "Shared", context, second);
+            Assert.False(await here.Sync.TrySync());
+
+            var name = created ? "New" : "Shared";
+            await SaveAndSync(pair.There);
+            Assign(pair.There, name, context, third);
+            await SaveAndSync(pair.There);
+            DeleteParent(here, context, second);
+            await SaveAndSync(here);
+
+            var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser(), row => row.TaskName == name);
+            var shown = Row(here, name);
+            Assert.Equal((third, third), context ? (stored.ContextId, shown.ContextId) : (stored.ProjectId, shown.ProjectId));
+        }
+        finally { here.Data.ResetDataStateOnLogout(); }
+    }
+
+    // the server stores the first task save, and its reply never arrives
+    private sealed class LostReply(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private bool _lost;
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = await base.SendAsync(request, cancellationToken);
+            if (_lost || request.Method == HttpMethod.Get || !request.RequestUri!.AbsolutePath.StartsWith("/api/task/")) return response;
+            _lost = true;
+            using (response) response.EnsureSuccessStatusCode();
+            throw new HttpRequestException("The connection was lost.");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATaskMovedElsewhereBeforeADeleteIsSentStaysThere(bool context)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately: false);
+        var (here, there) = (pair.Here, pair.There);
+        var second = await AddSecondParent(pair, context);
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        Assert.Equal(0, Row(here, "Shared").InboxIndex);
+
+        // the delete is still waiting on this device
+        Assign(there, "Shared", context, second);
+        await SaveAndSync(there);
+        await SaveAndSync(here);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+        Assert.Equal(second, context ? stored.ContextId : stored.ProjectId);
+        var shown = Row(here, "Shared");
+        Assert.Equal(second, context ? shown.ContextId : shown.ProjectId);
+        Assert.Equal((null, null), (stored.InboxIndex, shown.InboxIndex));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ATaskJustPutInAParentThatIsThenDeletedGoesToTheInbox(bool context, bool saveImmediately)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately);
+        var here = pair.Here;
+        var second = await AddSecondParent(pair, context);
+
+        // the server may still have the task in its first parent when the second is deleted
+        Assign(here, "Shared", context, second);
+        DeleteParent(here, context, second);
+        await SaveAndSync(here);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+        Assert.Null(context ? stored.ContextId : stored.ProjectId);
+        Assert.Equal(0, stored.InboxIndex);
+        var shown = Row(here, "Shared");
+        Assert.Equal((stored.ProjectId, stored.ContextId, stored.InboxIndex), (shown.ProjectId, shown.ContextId, shown.InboxIndex));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ATaskPutInAnotherParentAfterADeleteStaysThere(bool context, bool saveImmediately)
+    {
+        using var pair = await SignInTwiceAsync(saveImmediately);
+        var here = pair.Here;
+        var second = await AddSecondParent(pair, context);
+
+        DeleteParent(here, context, context ? pair.Context.Id : pair.Project.Id);
+        Assign(here, "Shared", context, second);
+        await SaveAndSync(here);
+
+        var stored = Assert.Single(await pair.Tasks.GetAllTasksForUser());
+        Assert.Equal(second, context ? stored.ContextId : stored.ProjectId);
+        Assert.Null(stored.InboxIndex);
+        var shown = Row(here, "Shared");
+        Assert.Equal((stored.ProjectId, stored.ContextId, stored.InboxIndex), (shown.ProjectId, shown.ContextId, shown.InboxIndex));
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task EditsToDifferentFieldsOfOneTaskAreBothKept(bool saveImmediately)
@@ -142,11 +363,36 @@ public sealed class TwoDeviceTests(ApiFixture fixture)
         device.Data.AdmitEdit(edit);
     }
 
+    private static void Assign((DataService Data, DataSyncService Sync) device, string task, bool context, int? parentId)
+    {
+        using var edit = device.Data.CaptureTaskAssignment(Row(device, task), !context, parentId);
+        Assert.NotNull(edit);
+        device.Data.AdmitEdit(edit);
+    }
+
+    private static void DeleteParent((DataService Data, DataSyncService Sync) device, bool context, int? parentId)
+    {
+        if (context) device.Data.DeleteContext(Assert.Single(device.Data.GetDataStateContexts()!, row => row.Id == parentId));
+        else device.Data.DeleteProject(Assert.Single(device.Data.GetDataStateProjects()!, row => row.Id == parentId));
+    }
+
+    // the devices given fetch it, or both
+    private static async Task<int?> AddSecondParent(Pair pair, bool context, string name = "Second",
+        params (DataService Data, DataSyncService Sync)[] devices)
+    {
+        var (user, time) = (pair.Project.UserId, DateTimeOffset.Now);
+        var id = context
+            ? (await pair.Contexts.AddContext(new() { ContextName = name, OrderIndex = 1, ClientLastUpdated = time, ServerLastUpdated = time }, user)).Id
+            : (await pair.Projects.AddProject(new() { ProjectName = name, OrderIndex = 1, ClientLastUpdated = time, ServerLastUpdated = time }, user)).Id;
+        foreach (var device in devices.Length > 0 ? devices : [pair.Here, pair.There]) await SaveAndSync(device);
+        return id;
+    }
+
     // lets a save that goes out by itself finish, then runs the timed sync
     private static async Task SaveAndSync((DataService Data, DataSyncService Sync) device)
     {
         var sync = device.Sync;
-        for (int i = 0; i < 100 && sync.SaveImmediately && (sync.SaveSnapshot.Pending || sync.SaveSnapshot.Writing || sync.SaveSchedule.Saving); i++)
+        for (int i = 0; i < 200 && sync.SaveImmediately && (sync.SaveSnapshot.Pending || sync.SaveSnapshot.Writing || sync.SaveSchedule.Saving); i++)
             await Task.Delay(50, TestContext.Current.CancellationToken);
         Assert.False(sync.SaveImmediately && sync.SaveSnapshot.Pending);
         Assert.True(await sync.TrySync());

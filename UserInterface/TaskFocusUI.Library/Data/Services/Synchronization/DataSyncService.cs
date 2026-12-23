@@ -223,7 +223,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                     return false;
                 }
             }
-            return !session.Token.IsCancellationRequested && !HasPendingChanges(session);
+            if (session.Token.IsCancellationRequested || HasPendingChanges(session)) return false;
+            // another device moved a task this just saved: the page, and maybe the new parent, are fetched now and not at the next timed sync
+            return !session.FoundMovedTask || session.Leaving || await TrySyncCore(session, null);
         }
 
         private static bool BlocksRetry(Exception ex) => ex is HttpRequestException
@@ -416,6 +418,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             // push all client rows locally changed since last sync to the server
             DataSyncResult pushResult = await PushSync(session);
             session.Check();
+            session.FoundMovedTask = false;
             // pull all records that have changed since last sync...
             // and update the local client data with any changes (inserts, deletions, updates)
             DataSyncResult pullResult = await PullSync(session, PullInterrupted);
@@ -988,6 +991,19 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                         write = attempt?.Body == null ? session.SnapshotTask(queued, body, basis) : attempt.Write;
                         (waitingForProject, waitingForContext) = UnsavedTaskParents(body);
                         if (id == null && attempt?.Body == null && (waitingForProject || waitingForContext)) continue;
+                        if (id != null && !waitingForProject && !waitingForContext)
+                        {
+                            if (_dataState.GetWorkingTasks()!.Find(row => row.Id == id) is { } shown &&
+                                (shown.ProjectId, shown.ContextId) != (body.ProjectId, body.ContextId)) session.FoundMovedTask = true;
+                            // the edits' Inbox place was worked out for the parents this device knew, and the row can have others
+                            if ((body.ProjectId, body.ContextId, body.CleanedUp) != (basis.ProjectId, basis.ContextId, basis.CleanedUp) ||
+                                write.Fields!.Any(field => field.Field == nameof(body.InboxIndex)))
+                            {
+                                if (body.CleanedUp || body.ProjectId != null && body.ContextId != null) body.InboxIndex = null;
+                                else body.InboxIndex ??= DataService.NextIndex(_dataState.GetWorkingTasks()!.Concat(_dataState.GetTasks()!)
+                                    .Where(row => row.Id != id), row => row.InboxIndex);
+                            }
+                        }
                         if (id is int childId)
                         {
                             var linked = new List<RenameStamp>();
