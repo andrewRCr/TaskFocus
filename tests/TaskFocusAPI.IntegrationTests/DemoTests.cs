@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -163,6 +164,11 @@ public sealed partial class DemoTests(ApiFixture fixture)
         Assert.True((await body.ReadAsByteArrayAsync(Ct)).Length > 64 * 1024);
         await SignIn(client, new Credentials(demo.Email!, ApiFixture.Password));
         await Expect(client.PostAsync("/api/task/post", body, Ct), HttpStatusCode.RequestEntityTooLarge);
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["username"] = demo.Email!, ["password"] = new string('x', 70_000), ["grant_type"] = "password"
+        });
+        await Expect(client.PostAsync("/token", form, Ct), HttpStatusCode.BadRequest);
         await SignIn(client, new Credentials(account.Email!, ApiFixture.Password));
         await Expect(HttpClientJsonExtensions.PostAsJsonAsync(client, "/api/task/post", task, Ct), HttpStatusCode.OK);
     }
@@ -250,13 +256,28 @@ public sealed partial class DemoTests(ApiFixture fixture)
     {
         private readonly TaskCompletionSource<Action> _tick = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal DateTimeOffset? Now { get; set; }
+        internal ConcurrentQueue<TimeSpan> Waits { get; } = new();
         public override DateTimeOffset GetUtcNow() => Now ?? base.GetUtcNow();
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            if (period != TimeSpan.FromHours(1)) return base.CreateTimer(callback, state, dueTime, period);
+            // the clean-up is the only one here that repeats
+            if (period == Timeout.InfiniteTimeSpan) return base.CreateTimer(callback, state, dueTime, period);
+            Waits.Enqueue(dueTime);
             _tick.SetResult(() => callback(state));
-            return base.CreateTimer(callback, state, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            return new HeldTimer(Waits);
+        }
+
+        private sealed class HeldTimer(ConcurrentQueue<TimeSpan> waits) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                waits.Enqueue(dueTime);
+                return true;
+            }
+
+            public void Dispose() { }
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
 
         internal async Task Tick() => (await _tick.Task.WaitAsync(TimeSpan.FromSeconds(2), Ct))();

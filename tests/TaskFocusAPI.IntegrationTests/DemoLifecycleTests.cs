@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -6,7 +7,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
 using TaskFocusAPI.Library.Models;
@@ -19,6 +22,10 @@ public sealed partial class DemoTests
     private const string ProfileInsertFailure = """
         CREATE TRIGGER dbo.DemoProfileInsertTest ON dbo.UserSettings AFTER INSERT AS
         THROW 50100, 'Settings temporarily unavailable.', 1;
+        """;
+    private const string AccountInsertFailure = """
+        CREATE TRIGGER dbo.DemoAccountInsertTest ON dbo.AspNetUsers AFTER INSERT AS
+        THROW 50100, 'Account creation temporarily unavailable.', 1;
         """;
     private const string AccountDeleteFailure = """
         CREATE TRIGGER dbo.DemoAccountDeleteTest ON dbo.AspNetUsers AFTER DELETE AS
@@ -72,6 +79,50 @@ public sealed partial class DemoTests
         {
             db.Users.RemoveRange(temporary);
             await db.SaveChangesAsync(Ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnUnavailableAccountStoreIsReportedAsUnavailable(bool readable)
+    {
+        await using var factory = fixture.CreateFactory(settings: Settings());
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<AccountTestLogs>();
+            services.AddSingleton<ILoggerProvider>(provider => provider.GetRequiredService<AccountTestLogs>());
+            if (!readable) services.ConfigureDbContext<ApplicationDbContext>(options => options.AddInterceptors(new RefusedLogin()));
+        }));
+        using var client = Open(host);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var accounts = await db.Users.CountAsync(Ct);
+        if (readable) await db.Database.ExecuteSqlRawAsync(AccountInsertFailure, Ct);
+        try
+        {
+            await Expect(Post(client, Today), HttpStatusCode.ServiceUnavailable);
+        }
+        finally
+        {
+            if (readable) await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.DemoAccountInsertTest", Ct);
+        }
+
+        Assert.Equal(accounts, await db.Users.CountAsync(Ct));
+        Assert.Contains(host.Services.GetRequiredService<AccountTestLogs>().Entries,
+            entry => entry.Message == "Could not create a demo account (SqlException).");
+    }
+
+    private sealed class RefusedLogin : DbConnectionInterceptor
+    {
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection,
+            ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            connection.ConnectionString = new SqlConnectionStringBuilder(connection.ConnectionString)
+            {
+                Password = "wrong-password", Pooling = false
+            }.ConnectionString;
+            return ValueTask.FromResult(result);
         }
     }
 
@@ -216,6 +267,7 @@ public sealed partial class DemoTests
         await Expect(WriteTask(client), HttpStatusCode.OK);
         await clock.Tick();
         await WaitUntil(async () => await fixture.FindIdentityUserAsync(old.Id) is null);
+        Assert.Equal([TimeSpan.FromMinutes(1), TimeSpan.FromHours(1)], clock.Waits);
         Assert.Empty((await client.GetFromJsonAsync<List<TaskModel>>(Tasks, Ct))!);
         using var refused = await WriteTask(client);
         Assert.False(refused.IsSuccessStatusCode);
