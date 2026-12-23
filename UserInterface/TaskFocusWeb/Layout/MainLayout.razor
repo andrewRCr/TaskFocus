@@ -191,8 +191,14 @@
 
     protected override void OnInitialized()
     {
-        // read before the first render, so a light device never draws the dark page first
-        _isDarkMode = ((IJSInProcessRuntime)JS).Invoke<bool>("taskFocus.prefersDark");
+        // read before the first render, so a light device never draws the dark page first; if the page can't say, the app starts dark
+        try
+        {
+            _isDarkMode = ((IJSInProcessRuntime)JS).Invoke<bool>("taskFocus.prefersDark");
+        }
+        catch (JSException)
+        {
+        }
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
     }
