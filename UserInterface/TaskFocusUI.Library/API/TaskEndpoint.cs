@@ -42,37 +42,6 @@ namespace TaskFocusUI.Library.API
             }
         }
 
-        public async Task<List<TaskModel>> GetInboxTasksForUser()
-        {
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync("/api/task/GetInboxTasksForUser")))
-            {
-                var result = await response.Content.ReadAsAsync<List<TaskModel>>();
-                return result;
-            }
-        }
-
-        public async Task<List<TaskModel>> GetAllProjectTasksById(int projectId)
-        {
-            string projectIdStr = projectId.ToString();
-            string requestUri = "/api/task/GetAllProjectTasksById/" + projectIdStr;
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync(requestUri)))
-            {
-                var result = await response.Content.ReadAsAsync<List<TaskModel>>();
-                return result;
-            }
-        }
-
-        public async Task<List<TaskModel>> GetAllContextTasksById(int contextId)
-        {
-            string contextIdStr = contextId.ToString();
-            string requestUri = "/api/task/GetAllContextTasksById/" + contextIdStr;
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync(requestUri)))
-            {
-                var result = await response.Content.ReadAsAsync<List<TaskModel>>();
-                return result;
-            }
-        }
-
         public async Task<TaskModel> AddTask(TaskModel task, string userId, Guid? createKey = null)
         {
             task.UserId = userId;

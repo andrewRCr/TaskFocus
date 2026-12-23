@@ -1,17 +1,7 @@
-﻿using System.Collections.Generic;
-using TaskFocusUI.Library.Models;
-
-namespace TaskFocusUI.Library.Data.Services.Access
+﻿namespace TaskFocusUI.Library.Data.Services.Access
 {
     internal static class IDataServiceExtensions
     {
-        public static void ShiftCollectionOrderIndices<T>(this IDataService iface,
-                                                          T collectionDisplayModel,
-                                                          List<T> collectionSource) where T : ICollectionDisplayModel => 
-            ((IDataServiceInternal)iface).ShiftCollectionOrderIndices(collectionDisplayModel, collectionSource);
-
-        public static void UpdateAllWorkingDataAfterPull(this IDataService iface) => iface.UpdateAllWorkingDataAfterPull(true);
-
         internal static void UpdateAllWorkingDataAfterPull(this IDataService iface, bool force) =>
             ((IDataServiceInternal)iface).UpdateAllWorkingDataAfterPull(force);
 

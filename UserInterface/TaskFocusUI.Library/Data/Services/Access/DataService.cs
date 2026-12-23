@@ -45,18 +45,6 @@ namespace TaskFocusUI.Library.Data.Services
             UpdateWorkingContextsFromDataState();
         }
 
-        // for use when removing a project/context
-        void IDataServiceInternal.ShiftCollectionOrderIndices<T>(T collectionDisplayModel, List<T> collectionSource)
-        {
-            int? previouslyAssignedCollectionIndex = collectionDisplayModel.OrderIndex;
-
-            foreach (T item in collectionSource)
-            {
-                bool shiftNeeded = item.OrderIndex > previouslyAssignedCollectionIndex;
-                if (shiftNeeded) { item.OrderIndex--; }
-            }
-        }
-
         // for handling manual sync request events
         public event EventHandler<string>? SyncRequestHandler;
 
@@ -90,10 +78,6 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.SetChangedSettingsData(null);
             ((IDataStateInternal)_dataState).SaveSnapshotChanged?.Invoke();
             _dataState.SetTempContextId(0);
-            _dataHelper.FocusedProject = null;
-            _dataHelper.FocusedProjectTasks = null;
-            _dataHelper.FocusedContext = null;
-            _dataHelper.FocusedContextTasks = null;
             _dataState.SetLastSyncResult(new DataSyncResult());
             _dataState.SetCurrentSyncStatus(ESyncStatus.Initializing);
             _dataState.SetCurrentUser(null);

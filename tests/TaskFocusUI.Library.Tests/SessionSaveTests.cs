@@ -438,7 +438,7 @@ internal sealed class SessionFixture : IDisposable
     }
 
     internal Task<bool> Save(Func<Task<bool>>? choose = null, Task? deadline = null) =>
-        Sync.SaveBeforeLeavingAsync(choose ?? (() => Task.FromResult(false)), required: false, deadline);
+        Sync.SaveBeforeLeavingAsync(choose ?? (() => Task.FromResult(false)), deadline);
 
     public void Dispose() => Api.Dispose();
 }

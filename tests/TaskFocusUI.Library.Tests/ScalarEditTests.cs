@@ -390,7 +390,7 @@ internal sealed class EditFixture(TimeProvider? clock = null, bool saveImmediate
         return rows.Select(row => (row.Id, State.GetSession().RevisionOf(row)));
     }
     internal Task<bool> FinalSave(Func<Task<bool>> choose, Task? deadline) =>
-        Sync.SaveBeforeLeavingAsync(choose, false, deadline);
+        Sync.SaveBeforeLeavingAsync(choose, deadline);
 
     internal Task<bool> ActiveSync => State.GetSession().ActiveSync!;
 

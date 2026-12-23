@@ -9,9 +9,6 @@ namespace TaskFocusUI.Library.API
     {
         Task<TaskModel?> GetTaskById(int taskId);
         Task<List<TaskModel>> GetAllTasksForUser();
-        Task<List<TaskModel>> GetInboxTasksForUser();
-        Task<List<TaskModel>> GetAllProjectTasksById(int projectId);
-        Task<List<TaskModel>> GetAllContextTasksById(int contextId);
         Task<TaskModel> AddTask(TaskModel task, string userId, Guid? createKey = null);
         Task DeleteTask(TaskModel task);
         Task UpdateTask(TaskModel task, bool preserveUnchangedName = false);

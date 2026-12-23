@@ -5,11 +5,6 @@ namespace TaskFocusUI.Library.Data.Utilities
 {
     public interface IDataHelper
     {
-        ProjectDisplayModel? FocusedProject { get; internal set; }
-        List<TaskDisplayModel>? FocusedProjectTasks { get; internal set; }
-        ContextDisplayModel? FocusedContext { get; internal set; }
-        List<TaskDisplayModel>? FocusedContextTasks { get; internal set; }
-
         bool IsTaskDueOrOverDue(TaskDisplayModel workingTask);
         List<TaskDisplayModel> GetTodayWorkingTasks();
 

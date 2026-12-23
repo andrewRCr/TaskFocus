@@ -12,10 +12,9 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
     // saving what is waiting before signing out or closing
     public partial class DataSyncService
     {
-        public Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose, bool required = false) =>
-            SaveBeforeLeavingAsync(choose, required, null);
+        public Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose) => SaveBeforeLeavingAsync(choose, null);
 
-        internal async Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose, bool required, Task? deadline)
+        internal async Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose, Task? deadline)
         {
             var session = _dataState.GetSession();
             session.FinalCollectionLoss = null;
@@ -34,7 +33,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 var choice = choose();
                 if (await Task.WhenAny(choice, save).WaitAsync(session.Token) == save && await save)
                     return accepted = true;
-                accepted = await choice.WaitAsync(session.Token) || required;
+                accepted = await choice.WaitAsync(session.Token);
                 if (accepted && save.IsCompleted && session.FailedCompletion is { Deleted: null } task)
                 {
                     try { await PushTasks(session, task).WaitAsync(TimeSpan.FromSeconds(15), session.Token); }

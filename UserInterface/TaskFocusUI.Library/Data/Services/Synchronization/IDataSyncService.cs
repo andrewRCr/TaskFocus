@@ -12,6 +12,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         TimeSpan? RequestHeaderTimeout { get; }
         string? FinalCollectionLoss { get; }
         Task<bool> TrySync(Action<Exception>? onFailure = null);
-        Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose, bool required = false);
+        Task<bool> SaveBeforeLeavingAsync(Func<Task<bool>> choose);
     }
 }

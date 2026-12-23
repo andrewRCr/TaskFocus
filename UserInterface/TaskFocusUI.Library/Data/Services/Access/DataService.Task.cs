@@ -384,8 +384,8 @@ namespace TaskFocusUI.Library.Data.Services
                 if (serverTask == null || !IsExpired(_mapper.Map<TaskDisplayModel>(serverTask), deleteDelayDays)) continue;
 
                 // taken off this device, and the page, before the delete is sent, so it can't be edited while or after it
-                // goes. if the delete fails (or its reply is lost), the task may still be on the server; the next sign-in
-                // loads it and its first sync deletes it.
+                // goes. if the delete fails and the task is still on the server, the next sync's pull brings it back and
+                // that sync tries again.
                 lock (session.Gate)
                 {
                     session.Check();
@@ -561,7 +561,7 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
 
-        public void UpdateTaskData(TaskDisplayModel workingTask, bool forceUpdate = false)
+        public void UpdateTaskData(TaskDisplayModel workingTask)
         {
             var session = Session;
             lock (session.Gate)

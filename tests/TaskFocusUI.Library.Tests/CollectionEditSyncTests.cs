@@ -69,7 +69,7 @@ public sealed class CollectionEditSyncTests
 
         using var held = f.Api.Hold(kind, "Put");
         var choice = new TaskCompletionSource<bool>();
-        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, false, Task.CompletedTask);
+        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, Task.CompletedTask);
         await held.Arrived;
         var draining = f.State.GetSession().ActiveSync!;
         choice.SetResult(false);
