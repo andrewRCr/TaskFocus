@@ -38,7 +38,7 @@
                             Color="Color.Primary"
                             UnCheckedColor="Color.Inherit">
 
-                                <MudText Style="@_immediateTextStyleStr">Immediately</MudText>
+                                <MudText Style="@(LocalSettings.CleanUpImmediately ? ChosenStyle : NotChosenStyle)">Immediately</MudText>
                             </MudRadio>
 
                             <MudRadio Value="false" Dense="true" Class="ml-2" Color="!LocalSettings.CleanUpImmediately ? Color.Primary : Color.Inherit">
@@ -62,7 +62,7 @@
                                     Margin="Margin.Dense"
                                     Style="@_cleanDaysNumFieldStyleStr" />
 
-                                    <MudText Class="ml-n2" Style="@_cleanDaysTextStyleStr">@_cleanDaysTextStr after completion</MudText>
+                                    <MudText Class="ml-n2" Style="@(LocalSettings.CleanUpImmediately ? NotChosenStyle : ChosenStyle)">@_cleanDaysTextStr after completion</MudText>
                                 </MudStack>
 
                             </MudRadio>
@@ -215,7 +215,7 @@
 
         <DialogContent>
             <MudPaper Outlined 
-            Style="background-color: var(--mud-palette-surface);" 
+            Style="background-color: var(--mud-palette-surface);"
             Class="pa-2 ma-0 mb-1" 
             Elevation="3">
 
@@ -303,8 +303,9 @@
 }
 
 @code {
-    private string _immediateTextStyleStr = string.Empty;
-    private string _cleanDaysTextStyleStr = string.Empty;
+    // the option not chosen is still one to choose, so it stays readable
+    private const string ChosenStyle = "color: var(--mud-palette-text-primary)";
+    private const string NotChosenStyle = "color: var(--mud-palette-text-secondary)";
     private string _cleanDaysNumFieldStyleStr = string.Empty;
     private string _cleanDaysTextStr = string.Empty;
     private string _deleteDaysTextStr = string.Empty;
@@ -554,29 +555,12 @@
         }
     }
 
-    private void SetRadioTextColor()
-    {
-        // the option not chosen is still one to choose, so it stays readable
-        string enabledStr = "color: var(--mud-palette-text-primary)";
-        string disabledStr = "color: var(--mud-palette-text-secondary)";
-
-        _immediateTextStyleStr = LocalSettings.CleanUpImmediately ? enabledStr : disabledStr;
-        _cleanDaysTextStyleStr = LocalSettings.CleanUpImmediately ? disabledStr : enabledStr;
-    }
-
-    private void SetDaysTextColor()
-    {
-        _cleanDaysTextStyleStr = !LocalSettings.CleanUpImmediately ?
-            "color: var(--mud-palette-text-primary)" : "color: var(--mud-palette-text-secondary)";
-    }
-
     protected void LoadLocalSettingsData()
     {
         if (DataService.IsDataStateLoaded())
         {
             LocalSettings = DataService.GetDataStateUserSettings()!;
             LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!; // subscribe to property changed event
-            SetRadioTextColor();
             _cleanDaysTextStr = LocalSettings.CleanUpDelayDays > 1 ? "days" : "day";
             _cleanDaysNumFieldStyleStr = LocalSettings.CleanUpDelayDays > 9 ? "max-width: 45px;" : "max-width: 35px;";
             _deleteDaysTextStr = LocalSettings.DeleteDelayDays > 1 ? "days" : "day";

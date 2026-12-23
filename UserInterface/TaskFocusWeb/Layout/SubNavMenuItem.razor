@@ -23,6 +23,7 @@
     </MudNavLink>
 
     <MudMenu @ref="_itemEditMenu"
+             AriaLabel="@($"Options for {(IsProjectsSubMenu ? ProjectParam.ProjectName : ContextParam.ContextName)}")"
              Icon="@Icons.Material.Filled.MoreVert"
              Class=""
              AnchorOrigin="Origin.TopLeft"
@@ -61,7 +62,7 @@
 
     <DialogContent>
         <MudPaper Outlined 
-                  Style="background-color: var(--mud-palette-surface);" 
+                  Style="background-color: var(--mud-palette-surface);"
                   Class="pb-2 px-2 pt-n1" 
                   Elevation="3">
 
@@ -96,7 +97,7 @@ Style="background-color: var(--mud-palette-background)">
 
     <DialogContent>
         <MudPaper Outlined 
-                  Style="background-color: var(--mud-palette-surface);" 
+                  Style="background-color: var(--mud-palette-surface);"
                   Class="pa-3 ma-0 mb-1" 
                   Elevation="3">
             <MudText>

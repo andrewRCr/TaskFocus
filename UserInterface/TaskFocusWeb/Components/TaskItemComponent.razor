@@ -13,6 +13,7 @@
 
         <!-- completed input -->
         <MudCheckBox Value="TaskParam.Completed" ValueChanged="@((bool value) => CommitField(nameof(TaskDisplayModel.Completed), value))"
+        AriaLabel="@($"Done: {TaskParam.TaskName}")"
         Class="task-done"
         Size="Size.Small" />
 
@@ -41,6 +42,7 @@
                 Size="Size.Medium"
                 Color="Color.Default"
                 Disabled="TaskParam.Completed"
+                AriaLabel="@($"Starred: {TaskParam.TaskName}")"
                 CheckedIcon="@Icons.Material.Filled.Star"
                 UncheckedIcon="@Icons.Material.Filled.StarOutline" />
             </div>
@@ -170,7 +172,7 @@ Style="background-color: var(--mud-palette-background)">
 
     <DialogContent>
         <MudPaper Outlined 
-        Style="background-color: var(--mud-palette-surface);" 
+        Style="background-color: var(--mud-palette-surface);"
         Class="pa-2 ma-0 mb-1" 
         Elevation="3">
             <MudText>"@TaskParam!.TaskName" will be permanently deleted.</MudText>
