@@ -57,7 +57,7 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
         }
         catch (Exception error) when (AccountSessions.IsStoreFailure(error))
         {
-            logger.LogWarning("Could not create a demo account ({FailureType}).", error.GetBaseException().GetType().Name);
+            logger.LogWarning("Could not create a demo account ({FailureType}).", AccountSessions.FailureType(error));
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 

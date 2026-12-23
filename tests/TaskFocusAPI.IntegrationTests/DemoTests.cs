@@ -166,7 +166,7 @@ public sealed partial class DemoTests(ApiFixture fixture)
         await Expect(client.PostAsync("/api/task/post", body, Ct), HttpStatusCode.RequestEntityTooLarge);
         using var form = new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["username"] = demo.Email!, ["password"] = new string('x', 70_000), ["grant_type"] = "password"
+            ["username"] = demo.Email!, ["password"] = ApiFixture.Password, ["padding"] = new string('x', 70_000)
         });
         await Expect(client.PostAsync("/token", form, Ct), HttpStatusCode.BadRequest);
         await SignIn(client, new Credentials(account.Email!, ApiFixture.Password));
