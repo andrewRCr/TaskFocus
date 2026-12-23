@@ -108,7 +108,8 @@
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
     {
-        if (!base.HandleDataStateChanged(propertyName, dataState)) return false;
+        // the empty page names both delays
+        if (propertyName != nameof(EDataRefreshType.Settings) && !base.HandleDataStateChanged(propertyName, dataState)) return false;
 
         LoadCurrentSettingsStrings();
         return true;
