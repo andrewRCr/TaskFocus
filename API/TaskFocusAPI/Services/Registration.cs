@@ -67,12 +67,12 @@ public sealed class Registration(ApplicationDbContext db, UserManager<IdentityUs
         if (pending is not null)
         {
             var names = JsonSerializer.Deserialize<string[]>(pending.Value!)!;
-            data.EnsureProfile(user.Id, names[0], names[1], user.Email!);
+            await data.EnsureProfileAsync(user.Id, names[0], names[1], user.Email!);
         }
         else
         {
             if (user.EmailConfirmed) return true;
-            if (data.GetUserById(user.Id).Count == 0 || data.GetUserSettingsById(user.Id) is null) return false;
+            if ((await data.GetUserByIdAsync(user.Id)).Count == 0 || await data.GetUserSettingsByIdAsync(user.Id) is null) return false;
         }
 
         await using (var transaction = await db.Database.BeginTransactionAsync())

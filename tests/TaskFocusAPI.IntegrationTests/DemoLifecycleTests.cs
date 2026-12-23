@@ -256,7 +256,13 @@ public sealed partial class DemoTests
         protected override object? Invoke(MethodInfo? method, object?[]? arguments)
         {
             var result = method!.Invoke(_data, BindingFlags.DoNotWrapExceptions, null, arguments, null);
-            return method.Name == nameof(ISqlDataAccess.CommitTransaction) ? throw new IOException("Connection lost.") : result;
+            return method.Name == nameof(ISqlDataAccess.CommitTransactionAsync) ? LoseAnswerAsync((Task)result!) : result;
+        }
+
+        private static async Task LoseAnswerAsync(Task commit)
+        {
+            await commit;
+            throw new IOException("Connection lost.");
         }
     }
 

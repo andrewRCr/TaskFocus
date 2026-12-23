@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dapper;
 using TaskFocusAPI.Library.Models;
 
@@ -15,40 +16,40 @@ namespace TaskFocusAPI.Library.DataAccess
             _sqlDataAccess = sqlDataAccess;
         }
 
-        public ProjectModel GetProjectById(int projectId, string userId)
+        public async Task<ProjectModel> GetProjectByIdAsync(int projectId, string userId)
         {
             var p = new { Id = projectId, UserId = userId };
-            var project = _sqlDataAccess.LoadData<ProjectModel, dynamic>("dbo.spProject_GetByIdForUser", p, "TaskFocusData").FirstOrDefault();
+            var project = (await _sqlDataAccess.LoadDataAsync<ProjectModel, dynamic>("dbo.spProject_GetByIdForUser", p, "TaskFocusData")).FirstOrDefault();
 
             return project;
         }
 
-        public List<ProjectModel> GetAllProjectsForUser(string userId)
+        public async Task<List<ProjectModel>> GetAllProjectsForUserAsync(string userId)
         {
             var p = new { Id = userId };
-            var projects = _sqlDataAccess.LoadData<ProjectModel, dynamic>("dbo.spProject_GetAllForUser", p, "TaskFocusData");
+            var projects = await _sqlDataAccess.LoadDataAsync<ProjectModel, dynamic>("dbo.spProject_GetAllForUser", p, "TaskFocusData");
 
             return projects;
         }
 
-        public ProjectModel AddProject(ProjectModel newProject, string userId, Guid? createKey = null)
+        public async Task<ProjectModel> AddProjectAsync(ProjectModel newProject, string userId, Guid? createKey = null)
         {
             newProject.UserId = userId;
             if (newProject.Completed) { newProject.DateCompleted = DateTime.Now; }
 
             var parameters = new DynamicParameters(newProject);
             parameters.Add("CreateKey", createKey);
-            var insertedRow = _sqlDataAccess.LoadData<ProjectModel, DynamicParameters>("dbo.spProject_InsertForUser", parameters, "TaskFocusData");
+            var insertedRow = await _sqlDataAccess.LoadDataAsync<ProjectModel, DynamicParameters>("dbo.spProject_InsertForUser", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
-        public ResourceUpdateResult UpdateProjectData(ProjectModel frontEndProject, string userId)
+        public async Task<ResourceUpdateResult> UpdateProjectDataAsync(ProjectModel frontEndProject, string userId)
         {
             if (frontEndProject.Id == null)
             {
                 return ResourceUpdateResult.NotFound;
             }
 
-            var dbProject = GetProjectById(frontEndProject.Id.Value, userId);
+            var dbProject = await GetProjectByIdAsync(frontEndProject.Id.Value, userId);
 
             if (dbProject == null)
             {
@@ -71,13 +72,13 @@ namespace TaskFocusAPI.Library.DataAccess
             dbProject.ServerLastUpdated = frontEndProject.ServerLastUpdated;
 
             dbProject.UserId = userId;
-            return (ResourceUpdateResult)_sqlDataAccess.LoadData<int, ProjectModel>("dbo.spProject_UpdateForUser", dbProject, "TaskFocusData").Single();
+            return (ResourceUpdateResult)(await _sqlDataAccess.LoadDataAsync<int, ProjectModel>("dbo.spProject_UpdateForUser", dbProject, "TaskFocusData")).Single();
         }
 
-        public bool DeleteProject(int? projectId, string userId)
+        public async Task<bool> DeleteProjectAsync(int? projectId, string userId)
         {
             var p = new { Id = projectId, UserId = userId };
-            return _sqlDataAccess.LoadData<int, dynamic>("dbo.spProject_DeleteForUser", p, "TaskFocusData").Single() != 0;
+            return (await _sqlDataAccess.LoadDataAsync<int, dynamic>("dbo.spProject_DeleteForUser", p, "TaskFocusData")).Single() != 0;
         }
     }
 }

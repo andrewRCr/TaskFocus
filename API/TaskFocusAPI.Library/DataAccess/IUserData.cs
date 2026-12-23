@@ -7,13 +7,13 @@ namespace TaskFocusAPI.Library.DataAccess
 {
     public interface IUserData
     {
-        void CreateUser(UserModel user);
-        void EnsureProfile(string id, string firstName, string lastName, string email);
+        Task CreateUserAsync(UserModel user);
+        Task EnsureProfileAsync(string id, string firstName, string lastName, string email);
         Task<bool> ProjectEmailAsync(string id, string email, long revision, CancellationToken ct);
-        List<UserModel> GetUserById(string id);
-        UserSettingsModel GetUserSettingsById(string id);
-        bool UpdateSettingsData(UserSettingsModel frontEndSettings, string userId);
-        void UpdateUser(UserModel user);
-        bool UpdateUserName(UserModel user);
+        Task<List<UserModel>> GetUserByIdAsync(string id);
+        Task<UserSettingsModel> GetUserSettingsByIdAsync(string id);
+        Task<bool> UpdateSettingsDataAsync(UserSettingsModel frontEndSettings, string userId);
+        Task UpdateUserAsync(UserModel user);
+        Task<bool> UpdateUserNameAsync(UserModel user);
     }
 }

@@ -1,18 +1,19 @@
 ﻿using System.Collections.Generic;
 using System;
+using System.Threading.Tasks;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
 {
     public interface ITaskData
     {
-        TaskModel GetTaskById(int taskId, string userId);
-        List<TaskModel> GetAllTasksForUser(string userId);
-        List<TaskModel> GetInboxTasksForUser(string userId);
-        TaskModel AddTask(TaskModel newTask, string userId, Guid? createKey = null);
-        bool DeleteTask(int? taskId, string userId);
-        ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false);
-        List<TaskModel> GetAllProjectTasksById(int projectId, string userId);
-        List<TaskModel> GetAllContextTasksById(int contextId, string userId);
+        Task<TaskModel> GetTaskByIdAsync(int taskId, string userId);
+        Task<List<TaskModel>> GetAllTasksForUserAsync(string userId);
+        Task<List<TaskModel>> GetInboxTasksForUserAsync(string userId);
+        Task<TaskModel> AddTaskAsync(TaskModel newTask, string userId, Guid? createKey = null);
+        Task<bool> DeleteTaskAsync(int? taskId, string userId);
+        Task<ResourceUpdateResult> UpdateTaskDataAsync(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false);
+        Task<List<TaskModel>> GetAllProjectTasksByIdAsync(int projectId, string userId);
+        Task<List<TaskModel>> GetAllContextTasksByIdAsync(int contextId, string userId);
     }
 }

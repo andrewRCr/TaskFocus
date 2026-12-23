@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Dapper;
 using TaskFocusAPI.Library.Models;
 
@@ -15,47 +16,47 @@ namespace TaskFocusAPI.Library.DataAccess
             _sqlDataAccess = sqlDataAccess;
         }
 
-        public TaskModel GetTaskById(int taskId, string userId)
+        public async Task<TaskModel> GetTaskByIdAsync(int taskId, string userId)
         {
             var p = new { Id = taskId, UserId = userId };
-            var task = _sqlDataAccess.LoadData<TaskModel, dynamic>("dbo.spTask_GetByIdForUser", p, "TaskFocusData").FirstOrDefault();
+            var task = (await _sqlDataAccess.LoadDataAsync<TaskModel, dynamic>("dbo.spTask_GetByIdForUser", p, "TaskFocusData")).FirstOrDefault();
 
             return task;
         }
 
-        public List<TaskModel> GetAllTasksForUser(string userId)
+        public async Task<List<TaskModel>> GetAllTasksForUserAsync(string userId)
         {
             var p = new { Id = userId };
-            var userTasks = _sqlDataAccess.LoadData<TaskModel, dynamic>("dbo.spTask_GetAllForUser", p, "TaskFocusData");
+            var userTasks = await _sqlDataAccess.LoadDataAsync<TaskModel, dynamic>("dbo.spTask_GetAllForUser", p, "TaskFocusData");
 
             return userTasks;
         }
 
-        public List<TaskModel> GetInboxTasksForUser(string userId)
+        public async Task<List<TaskModel>> GetInboxTasksForUserAsync(string userId)
         {
             var p = new { Id = userId };
-            var userInboxTasks = _sqlDataAccess.LoadData<TaskModel, dynamic>("dbo.spTask_GetInboxForUser", p, "TaskFocusData");
+            var userInboxTasks = await _sqlDataAccess.LoadDataAsync<TaskModel, dynamic>("dbo.spTask_GetInboxForUser", p, "TaskFocusData");
 
             return userInboxTasks;
         }
 
-        public List<TaskModel> GetAllProjectTasksById(int projectId, string userId)
+        public async Task<List<TaskModel>> GetAllProjectTasksByIdAsync(int projectId, string userId)
         {
             var p = new { Id = projectId, UserId = userId };
-            var allProjectTasks = _sqlDataAccess.LoadData<TaskModel, dynamic>("dbo.spTask_GetAllForProjectIdForUser", p, "TaskFocusData");
+            var allProjectTasks = await _sqlDataAccess.LoadDataAsync<TaskModel, dynamic>("dbo.spTask_GetAllForProjectIdForUser", p, "TaskFocusData");
 
             return allProjectTasks;
         }
 
-        public List<TaskModel> GetAllContextTasksById(int contextId, string userId)
+        public async Task<List<TaskModel>> GetAllContextTasksByIdAsync(int contextId, string userId)
         {
             var p = new { Id = contextId, UserId = userId };
-            var allContextTasks = _sqlDataAccess.LoadData<TaskModel, dynamic>("dbo.spTask_GetAllForContextIdForUser", p, "TaskFocusData");
+            var allContextTasks = await _sqlDataAccess.LoadDataAsync<TaskModel, dynamic>("dbo.spTask_GetAllForContextIdForUser", p, "TaskFocusData");
 
             return allContextTasks;
         }
 
-        public TaskModel AddTask(TaskModel newTask, string userId, Guid? createKey = null)
+        public async Task<TaskModel> AddTaskAsync(TaskModel newTask, string userId, Guid? createKey = null)
         {
             newTask.UserId = userId;
             // completion dates are UTC, which clients use to count the days a completed task is kept
@@ -63,24 +64,24 @@ namespace TaskFocusAPI.Library.DataAccess
 
             var parameters = new DynamicParameters(newTask);
             parameters.Add("CreateKey", createKey);
-            var insertedRow = _sqlDataAccess.LoadData<TaskModel, DynamicParameters>("dbo.spTask_InsertForUser", parameters, "TaskFocusData");
+            var insertedRow = await _sqlDataAccess.LoadDataAsync<TaskModel, DynamicParameters>("dbo.spTask_InsertForUser", parameters, "TaskFocusData");
             return insertedRow.FirstOrDefault();
         }
 
-        public bool DeleteTask(int? taskId, string userId)
+        public async Task<bool> DeleteTaskAsync(int? taskId, string userId)
         {
             var p = new { Id = taskId, UserId = userId };
-            return _sqlDataAccess.LoadData<int, dynamic>("dbo.spTask_DeleteForUser", p, "TaskFocusData").Single() != 0;
+            return (await _sqlDataAccess.LoadDataAsync<int, dynamic>("dbo.spTask_DeleteForUser", p, "TaskFocusData")).Single() != 0;
         }
 
-        public ResourceUpdateResult UpdateTaskData(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false)
+        public async Task<ResourceUpdateResult> UpdateTaskDataAsync(TaskModel frontEndTask, string userId, bool preserveUnchangedName = false)
         {
             if (frontEndTask.Id == null)
             {
                 return ResourceUpdateResult.NotFound;
             }
 
-            var dbTask = GetTaskById(frontEndTask.Id.Value, userId);
+            var dbTask = await GetTaskByIdAsync(frontEndTask.Id.Value, userId);
 
             if (dbTask == null)
             {
@@ -119,7 +120,7 @@ namespace TaskFocusAPI.Library.DataAccess
             dbTask.ServerLastUpdated = frontEndTask.ServerLastUpdated;
 
             dbTask.UserId = userId;
-            return (ResourceUpdateResult)_sqlDataAccess.LoadData<int, TaskModel>("dbo.spTask_UpdateForUser", dbTask, "TaskFocusData").Single();
+            return (ResourceUpdateResult)(await _sqlDataAccess.LoadDataAsync<int, TaskModel>("dbo.spTask_UpdateForUser", dbTask, "TaskFocusData")).Single();
         }
     }
 }

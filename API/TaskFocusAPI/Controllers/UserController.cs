@@ -97,7 +97,7 @@ namespace TaskFocusAPI.Controllers
                 var token = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                 string resetLink = BuildAccountLink("/resetpw", email, token);
 
-                UserModel recipient = GetRecoveryRecipient(existingUser.Id, email);
+                UserModel recipient = await GetRecoveryRecipientAsync(existingUser.Id, email);
                 await _emailSender.SendPasswordResetLinkAsync(recipient, resetLink);
 
                 return StatusCode(StatusCodes.Status200OK,
@@ -171,24 +171,24 @@ namespace TaskFocusAPI.Controllers
         }
 
         [HttpGet]
-        public UserModel GetCurrentUser()
+        public async Task<UserModel> GetCurrentUser()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            var profile = _userData.GetUserById(userId).First();
+            var profile = (await _userData.GetUserByIdAsync(userId)).First();
             if (Account is { } account) profile.Email = account.Email;
             return profile;
         }
 
         [HttpGet]
-        public UserSettingsModel GetCurrentUserSettings()
+        public async Task<UserSettingsModel> GetCurrentUserSettings()
         {
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _userData.GetUserSettingsById(userId);
+            return await _userData.GetUserSettingsByIdAsync(userId);
         }
 
         [HttpPut]
         [Route("settings")]
-        public IActionResult Put(UserSettingsModel updatedSettings)
+        public async Task<IActionResult> Put(UserSettingsModel updatedSettings)
         {
             if (updatedSettings.CleanUpDelayDays is < 1 or > 90 ||
                 updatedSettings.DeleteDelayDays is < 1 or > 90)
@@ -197,7 +197,7 @@ namespace TaskFocusAPI.Controllers
             }
 
             string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            return _userData.UpdateSettingsData(updatedSettings, userId) ? Ok() : NotFound();
+            return await _userData.UpdateSettingsDataAsync(updatedSettings, userId) ? Ok() : NotFound();
         }
 
         [HttpPost]
@@ -251,7 +251,7 @@ namespace TaskFocusAPI.Controllers
                         newUserModel.FirstName = user.FirstName;
                         newUserModel.LastName = user.LastName;
 
-                        _userData.CreateUser(newUserModel);
+                        await _userData.CreateUserAsync(newUserModel);
                         await _userManager.AddToRoleAsync(newIdentityUser, "User");
 
                         return await SendRegistrationConfirmationAsync(newIdentityUser, newUserModel);
@@ -291,7 +291,7 @@ namespace TaskFocusAPI.Controllers
                         ClientLastUpdated = updatedUser.ClientLastUpdated
                     };
 
-                    return _userData.UpdateUserName(updatedUserModel)
+                    return await _userData.UpdateUserNameAsync(updatedUserModel)
                         ? Ok()
                         : StatusCode(StatusCodes.Status500InternalServerError);
                 } 
@@ -312,7 +312,7 @@ namespace TaskFocusAPI.Controllers
             {
                 string? userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
                 if (DemoWorkspaces.StartedAt(userId) is not null) return BadRequest();
-                UserModel currentUser = _userData.GetUserById(userId).First();
+                UserModel currentUser = (await _userData.GetUserByIdAsync(userId)).First();
                 IdentityUser? existingIdentityUser = await _userManager.FindByIdAsync(userId!);
 
                 if (existingIdentityUser == null) { return BadRequest(); }
@@ -355,9 +355,9 @@ namespace TaskFocusAPI.Controllers
                 if (result.Succeeded)
                 {
                     // update TaskFocusData - email
-                    UserModel userModel = _userData.GetUserById(identityUser.Id).First();
+                    UserModel userModel = (await _userData.GetUserByIdAsync(identityUser.Id)).First();
                     userModel.Email = confirmUpdatedEmailModel.NewEmail;
-                    _userData.UpdateUser(userModel);
+                    await _userData.UpdateUserAsync(userModel);
 
                     return StatusCode(StatusCodes.Status200OK,
                         new Response { Status = "Success", Message = "Update email confirmed successfully." });
@@ -489,7 +489,7 @@ namespace TaskFocusAPI.Controllers
 
             try
             {
-                UserModel recipient = GetRecoveryRecipient(user.Id, email);
+                UserModel recipient = await GetRecoveryRecipientAsync(user.Id, email);
                 await _emailSender.SendEmailAsync(recipient, "Password changed", "Hello,<br><br>Your TaskFocus password has been successfully updated.");
             }
             catch (Exception ex)
@@ -507,10 +507,10 @@ namespace TaskFocusAPI.Controllers
             return _userManager.ResetPasswordAsync(user, token, password);
         }
 
-        private UserModel GetRecoveryRecipient(string userId, string email)
+        private async Task<UserModel> GetRecoveryRecipientAsync(string userId, string email)
         {
             if (EmailChanges is not null) return new UserModel { Id = userId, Email = email };
-            UserModel recipient = _userData.GetUserById(userId).FirstOrDefault() ?? new UserModel();
+            UserModel recipient = (await _userData.GetUserByIdAsync(userId)).FirstOrDefault() ?? new UserModel();
             recipient.Email = email;
             return recipient;
         }

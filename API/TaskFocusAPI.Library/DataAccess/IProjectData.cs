@@ -1,15 +1,16 @@
 ﻿using System.Collections.Generic;
 using System;
+using System.Threading.Tasks;
 using TaskFocusAPI.Library.Models;
 
 namespace TaskFocusAPI.Library.DataAccess
 {
     public interface IProjectData
     {
-        ProjectModel GetProjectById(int projectId, string userId);
-        List<ProjectModel> GetAllProjectsForUser(string userId);
-        ProjectModel AddProject(ProjectModel newProject, string userId, Guid? createKey = null);
-        bool DeleteProject(int? projectId, string userId);
-        ResourceUpdateResult UpdateProjectData(ProjectModel frontEndProject, string userId);
+        Task<ProjectModel> GetProjectByIdAsync(int projectId, string userId);
+        Task<List<ProjectModel>> GetAllProjectsForUserAsync(string userId);
+        Task<ProjectModel> AddProjectAsync(ProjectModel newProject, string userId, Guid? createKey = null);
+        Task<bool> DeleteProjectAsync(int? projectId, string userId);
+        Task<ResourceUpdateResult> UpdateProjectDataAsync(ProjectModel frontEndProject, string userId);
     }
 }
