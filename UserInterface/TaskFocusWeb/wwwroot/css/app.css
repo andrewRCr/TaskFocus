@@ -35,6 +35,11 @@ h1:focus {
     padding-inline-start: 14px;
 }
 
+/* the border and padding would round to different pixels on the way, nudging the icon, so the mark comes and goes at once */
+.mud-navmenu.nav-mini .mud-nav-link {
+    transition-property: background-color;
+}
+
 /* a touch puts this drop target in the list before the drag begins; without room of its own it can't move the rows out from under a tap */
 .mud-drop-item-preview-start {
     position: relative !important;
