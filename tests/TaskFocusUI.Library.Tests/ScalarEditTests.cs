@@ -181,6 +181,8 @@ public sealed class ScalarEditTests
         Assert.True(await f.Sync.TrySync());
         Assert.Contains(f.Account.Tasks, row => row.TaskName == name);
         Assert.DoesNotContain(f.Account.Tasks, row => string.IsNullOrWhiteSpace(row.TaskName));
+        Assert.Contains(f.Data.GetDataStateTasks()!, row => row.TaskName == name);
+        Assert.DoesNotContain(f.Data.GetDataStateTasks()!, row => string.IsNullOrWhiteSpace(row.TaskName));
     }
 
     [Theory]

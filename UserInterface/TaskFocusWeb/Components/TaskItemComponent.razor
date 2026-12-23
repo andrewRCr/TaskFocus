@@ -246,7 +246,12 @@ Style="background-color: var(--mud-palette-background)">
         {
             _savedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
             if (_preserveNewerName) SaveGuard.Rebase(_editor + "-name", _savedName);
-            else _name = _committedName = _savedName;
+            else
+            {
+                _name = _committedName = _savedName;
+                // whatever was typed here is gone from the box, so it no longer counts as unsaved
+                SaveGuard.Finish(_editor + "-name", SaveGuard.Capture(_editor + "-name"));
+            }
             _preserveNewerName = false;
         }
         UpdateProjectContextSelectionLists();
