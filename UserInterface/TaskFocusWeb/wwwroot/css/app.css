@@ -20,10 +20,6 @@ h1:focus {
     outline: none;
 }
 
-a {
-    color: #0071c1;
-}
-
 /* the open menu has its own icons */
 @media (min-width: 960px) {
     .mud-drawer-open-responsive-md-left .nav-rail {
@@ -31,10 +27,12 @@ a {
     }
 }
 
-/* the icon rail marks the current view on its outer edge, where the mark can't seem to point at the list beside it; a shadow, so the icon doesn't move */
+/* the icon rail marks the current view on its outer edge, where the mark can't seem to point at the list beside it; a border, not a shadow,
+   so high-contrast mode keeps it, and 2px less padding keeps the icon still */
 .mud-navmenu.nav-mini.mud-navmenu-bordered .mud-nav-link.active:not(.mud-nav-link-disabled) {
     border-inline-end-width: 0;
-    box-shadow: inset 2px 0 0 currentColor;
+    border-inline-start: 2px solid;
+    padding-inline-start: 14px;
 }
 
 /* a touch puts this drop target in the list before the drag begins; without room of its own it can't move the rows out from under a tap */

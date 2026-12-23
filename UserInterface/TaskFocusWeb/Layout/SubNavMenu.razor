@@ -4,7 +4,7 @@
 @inject ISnackbar Snackbar
 
 <MudNavMenu Bordered="true" Style="width: 300px;">
-    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ArrowBackIosNew" OnClick="HideSubMenu"/>
+    <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ArrowBackIosNew" aria-label="Back to menu" OnClick="HideSubMenu"/>
     <MudButton OnClick="ResetToAllItemsView" Color="Color.Inherit" Class="ml-2">@CollectionName</MudButton>
     <MudDivider DividerType="DividerType.Middle" />
 
@@ -30,7 +30,8 @@
         Disabled="@(!CanEditCollection)"
         Color="@_addNewCollectionButtonColor"
         Class="ml-1 mr-2"
-        Icon="@Icons.Material.Filled.Add" />
+        Icon="@Icons.Material.Filled.Add"
+        aria-label="@($"Add new {_collectionTypeName}")" />
 
         <MudText Typo="Typo.button" 
         Class="@_addCollectionTextClassStr">Add new @_collectionTypeName</MudText>
