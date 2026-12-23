@@ -89,7 +89,8 @@
             <Button Content="_DELETE" 
                     Command="{Binding ProcessSubmitActionCommand}"
                     Style="{StaticResource dialogSubmitButtonStyle}"
-                    Background="{StaticResource ErrorRedBrush}" />
+                    Background="{StaticResource ErrorRedBrush}"
+                    Foreground="{StaticResource ForegroundOnHighlightBrush}" />
 
         </StackPanel>
 

@@ -80,7 +80,7 @@
                                         <DataTrigger Binding="{Binding Path=LocalSettings.CleanUpImmediately}"
                                                      Value="False" >
                                             <DataTrigger.Setters>
-                                                <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundTertiaryBrush}" />
+                                                <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
 
                                             </DataTrigger.Setters>
                                         </DataTrigger>
@@ -115,7 +115,7 @@
                                 <DataTrigger Binding="{Binding Path=LocalSettings.CleanUpImmediately}"
                                              Value="True" >
                                     <DataTrigger.Setters>
-                                        <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundTertiaryBrush}" />
+                                        <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
 
                                     </DataTrigger.Setters>
                                 </DataTrigger>

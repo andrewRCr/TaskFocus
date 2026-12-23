@@ -118,7 +118,7 @@ namespace TaskFocusDesktop.CustomControls
 
         public static readonly DependencyProperty EnabledButtonColorProperty =
             DependencyProperty.Register("EnabledButtonColor", typeof(Brush), typeof(NumericUpDown), 
-                new PropertyMetadata(new SolidColorBrush(Color.FromRgb(119, 107, 231)), 
+                new PropertyMetadata(new SolidColorBrush(Color.FromRgb(171, 162, 247)), 
                     new PropertyChangedCallback(EnabledButtonColorProperty_PropertyChanged)));
 
         private static void EnabledButtonColorProperty_PropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)

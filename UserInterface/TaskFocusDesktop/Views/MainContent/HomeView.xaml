@@ -206,7 +206,7 @@
                             </DataTrigger>
 
                             <DataTrigger Binding="{Binding IsFeedbackError}" Value="False">
-                                <Setter Property="Foreground" Value="Green" />
+                                <Setter Property="Foreground" Value="{StaticResource SuccessGreenBrush}" />
                             </DataTrigger>
                         </Style.Triggers>
 

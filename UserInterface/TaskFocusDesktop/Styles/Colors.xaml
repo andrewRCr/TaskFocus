@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" >
 
+    <!-- text, the accent and control edges meet 4.5:1 (3:1 for edges) on these backgrounds, as on the web -->
     <Color x:Key="BackgroundDarkGrey">#27272f</Color> 
     <SolidColorBrush x:Key="BackgroundDarkGreyBrush" Color="{StaticResource BackgroundDarkGrey}" />
 
@@ -16,29 +17,40 @@
     <Color x:Key="BackgroundLightestGrey">#3f3f3f</Color>
     <SolidColorBrush x:Key="BackgroundLightestGreyBrush" Color="{StaticResource BackgroundLightestGrey}" />
 
-    <Color x:Key="ForegroundMain">#c2c2c5</Color>
+    <Color x:Key="ForegroundMain">#ececf1</Color>
     <SolidColorBrush x:Key="ForegroundMainBrush" Color="{StaticResource ForegroundMain}" />
 
-    <Color x:Key="ForegroundSecondary">#939397</Color>
+    <Color x:Key="ForegroundSecondary">#b6b6c2</Color>
     <SolidColorBrush x:Key="ForegroundSecondaryBrush" Color="{StaticResource ForegroundSecondary}" />
 
-    <Color x:Key="ForegroundTertiary">#737379</Color>
+    <Color x:Key="ForegroundTertiary">#9090a0</Color>
     <SolidColorBrush x:Key="ForegroundTertiaryBrush" Color="{StaticResource ForegroundTertiary}" /> 
 
-    <Color x:Key="ForegroundCompleted">#5e5e65</Color>
+    <Color x:Key="ForegroundCompleted">#b6b6c2</Color>
     <SolidColorBrush x:Key="ForegroundCompletedBrush" Color="{StaticResource ForegroundCompleted}" /> 
 
-    <Color x:Key="ForegroundHighlight">#776be7</Color>
+    <!-- a completed task's fields are disabled, which MaterialDesign draws at 56%: white comes out a readable grey, about 4.9:1 on a task row -->
+    <Color x:Key="ForegroundCompletedTask">#ffffff</Color>
+    <SolidColorBrush x:Key="ForegroundCompletedTaskBrush" Color="{StaticResource ForegroundCompletedTask}" />
+
+    <Color x:Key="ForegroundHighlight">#aba2f7</Color>
     <SolidColorBrush x:Key="ForegroundHighlightBrush" Color="{StaticResource ForegroundHighlight}" />
 
     <Color x:Key="ForegroundHighlightSecondary">#2c2b3a</Color>
     <SolidColorBrush x:Key="ForegroundHighlightSecondaryBrush" Color="{StaticResource ForegroundHighlightSecondary}" />
 
-    <Color x:Key="ErrorRed">#f64e62</Color>
+    <!-- for text and icons on the accent or the error colour, which are too light for white -->
+    <Color x:Key="ForegroundOnHighlight">#1b1a2b</Color>
+    <SolidColorBrush x:Key="ForegroundOnHighlightBrush" Color="{StaticResource ForegroundOnHighlight}" />
+
+    <Color x:Key="ErrorRed">#ff8795</Color>
     <SolidColorBrush x:Key="ErrorRedBrush" Color="{StaticResource ErrorRed}" />
 
     <Color x:Key="ErrorRedSecondary">#543c44</Color>
     <SolidColorBrush x:Key="ErrorRedSecondaryBrush" Color="{StaticResource ErrorRedSecondary}" />
+
+    <Color x:Key="SuccessGreen">#6fcf7c</Color>
+    <SolidColorBrush x:Key="SuccessGreenBrush" Color="{StaticResource SuccessGreen}" />
 
     <Color x:Key="WindowsFrame">#646464</Color>
     <SolidColorBrush x:Key="WindowsFrameBrush" Color="{StaticResource WindowsFrame}" />

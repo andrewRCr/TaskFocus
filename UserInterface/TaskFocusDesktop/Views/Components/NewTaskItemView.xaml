@@ -70,7 +70,7 @@
                                 <Setter TargetName="placeholderText" Property="FontStyle" Value="Italic"/>
                                 <Setter TargetName="placeholderText" 
                                         Property="Foreground" 
-                                        Value="{StaticResource ForegroundTertiaryBrush}"/>
+                                        Value="{StaticResource ForegroundSecondaryBrush}"/>
                             </DataTrigger>
 
                         </ControlTemplate.Triggers>
@@ -81,7 +81,7 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding NewTask.Completed}" Value="True">
                     <Setter Property="FontStyle" Value="Italic" />
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundCompletedTaskBrush}" />
                     <Setter Property="IsEnabled" Value="False" />
                     <Setter Property="materialDesign:TextFieldAssist.HasFilledTextField" Value="True" />
                     <Setter Property="Background" Value="Transparent" />
@@ -102,7 +102,7 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding NewTask.Completed}" Value="True">
                     <Setter Property="FontStyle" Value="Italic" />
-                    <Setter Property="Foreground" Value="{StaticResource ForegroundSecondaryBrush}" />
+                    <Setter Property="Foreground" Value="{StaticResource ForegroundCompletedTaskBrush}" />
                     <Setter Property="IsEnabled" Value="False" />
                     <Setter Property="materialDesign:TextFieldAssist.HasFilledTextField" Value="True" />
                     <Setter Property="Background" Value="Transparent" />
@@ -338,7 +338,7 @@
 
                             <DataTrigger Binding="{Binding NewTask.Completed}" Value="True">
                                 <Setter TargetName="placeholderText" Property="FontStyle" Value="Italic"/>
-                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundTertiaryBrush}"/>
+                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundSecondaryBrush}"/>
                             </DataTrigger>
 
                         </ControlTemplate.Triggers>
@@ -403,7 +403,7 @@
 
                             <DataTrigger Binding="{Binding NewTask.Completed}" Value="True">
                                 <Setter TargetName="placeholderText" Property="FontStyle" Value="Italic"/>
-                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundTertiaryBrush}"/>
+                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundSecondaryBrush}"/>
                             </DataTrigger>
 
                         </ControlTemplate.Triggers>
@@ -455,7 +455,7 @@
                                 <Setter TargetName="dueDatePicker" Property="materialDesign:TextFieldAssist.HasFilledTextField" Value="True" />
                                 <Setter TargetName="dueDatePicker" Property="Background" Value="Transparent" />
                                 <Setter TargetName="placeholderText" Property="FontStyle" Value="Italic"/>
-                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundTertiaryBrush}"/>
+                                <Setter TargetName="placeholderText" Property="Foreground" Value="{StaticResource ForegroundSecondaryBrush}"/>
                             </DataTrigger>
 
                             <MultiDataTrigger >

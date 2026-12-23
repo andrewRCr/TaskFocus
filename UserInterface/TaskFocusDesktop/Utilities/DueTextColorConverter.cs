@@ -14,12 +14,12 @@ namespace TaskFocusDesktop.Utilities
                 if (nullableDueDateValue != null)
                 {
                     DateTime dueDateValue = (DateTime)value;
-                    if (dueDateValue == DateTime.Today) { return "Green"; }
-                    else if (dueDateValue < DateTime.Today) { return "#f64e62"; }
-                    else return "#c2c2c5";  // foreground main
+                    if (dueDateValue == DateTime.Today) { return "#6fcf7c"; }  // success green
+                    else if (dueDateValue < DateTime.Today) { return "#ff8795"; }  // error red
+                    else return "#ececf1";  // foreground main
                 }
             }
-            return "c2c2c5"; // default: foreground main
+            return "#ececf1"; // default: foreground main
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)

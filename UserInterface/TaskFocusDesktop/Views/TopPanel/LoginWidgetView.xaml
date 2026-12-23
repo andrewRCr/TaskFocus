@@ -148,7 +148,7 @@
                     VerticalAlignment="Center"
                     Background="{StaticResource ForegroundHighlightBrush}"
                     Style="{StaticResource MaterialDesignFlatButton}"
-                    Foreground="{StaticResource ForegroundMainBrush}"
+                    Foreground="{StaticResource ForegroundOnHighlightBrush}"
                     IsEnabled="{Binding EnableLoginFormControls}" >
                 LOGIN
             </Button>

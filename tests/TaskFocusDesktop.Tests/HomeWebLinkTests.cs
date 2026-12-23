@@ -28,6 +28,7 @@ public sealed class HomeWebLinkTests
             ["BackgroundLightGreyBrush"] = Brushes.LightGray,
             ["ForegroundSecondaryBrush"] = Brushes.Gray,
             ["ErrorRedBrush"] = Brushes.Red,
+            ["SuccessGreenBrush"] = Brushes.Green,
             ["BooleanToVisibilityConverter"] = new BooleanToVisibilityConverter(),
             ["InvertableBooleanToVisibilityConverter"] = new InvertableBooleanToVisibilityConverter(),
             ["IsNullConverterInstance"] = new IsNullConverter()

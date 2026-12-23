@@ -153,13 +153,22 @@
                                 HorizontalAlignment="Center"
                                 Orientation="Horizontal">
 
-                        <materialDesign:PackIcon Kind="CheckUnderlineCircle"
-                                                 Height="23"
-                                                 Width="23"
-                                                 Margin="3 6 3 3" 
-                                                 VerticalAlignment="Center"
-                                                 HorizontalAlignment="Center"
-                                                 Foreground="{StaticResource ForegroundHighlightBrush}" />
+                        <!-- the app's mark, as on the web: a tick inside a viewfinder, in the accent's filled-button colours -->
+                        <Viewbox Height="28"
+                                 Width="28"
+                                 Margin="3 5 3 3"
+                                 VerticalAlignment="Center"
+                                 HorizontalAlignment="Center" >
+                            <Canvas Width="32" Height="32">
+                                <Rectangle Width="32" Height="32" RadiusX="7" RadiusY="7" Fill="{StaticResource ForegroundHighlightBrush}" />
+                                <Path Data="M7 12.5V7H12.5M19.5 7H25V12.5M7 19.5V25H12.5M19.5 25H25V19.5"
+                                      Stroke="{StaticResource ForegroundOnHighlightBrush}" StrokeThickness="2.5"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                                <Path Data="M10.8 16.4L14.6 20.2L21.4 12.6"
+                                      Stroke="{StaticResource ForegroundOnHighlightBrush}" StrokeThickness="2.8"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
+                            </Canvas>
+                        </Viewbox>
                         <TextBlock FontSize="24"
                                    Foreground="{StaticResource ForegroundHighlightBrush}"
                                    FontWeight="Bold"
@@ -287,8 +296,7 @@
                                                  HorizontalAlignment="Center"
                                                  VerticalAlignment="Center"
                                                  Height="26"
-                                                 Width="26"
-                                                 Foreground="{StaticResource ForegroundMainBrush}" />
+                                                 Width="26" />
                         </customControls:CircularButton>
 
                     </StackPanel>

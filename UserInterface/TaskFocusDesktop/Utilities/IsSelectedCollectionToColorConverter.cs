@@ -11,10 +11,10 @@ namespace TaskFocusDesktop.Utilities
         {
             string sendingMenuItemCollectionName = values[0].ToString();
             string currentlySelectedCollectionName = values[1].ToString();
-            if (currentlySelectedCollectionName == null) return (SolidColorBrush)new BrushConverter().ConvertFrom("#c2c2c5")!;
+            if (currentlySelectedCollectionName == null) return (SolidColorBrush)new BrushConverter().ConvertFrom("#ececf1")!;
 
             bool isSelectedCollection = sendingMenuItemCollectionName == currentlySelectedCollectionName;
-            string hexValue = isSelectedCollection ? "#776be7" : "#c2c2c5"; // foreground highlight/main
+            string hexValue = isSelectedCollection ? "#aba2f7" : "#ececf1"; // foreground highlight/main
             return (SolidColorBrush)new BrushConverter().ConvertFrom(hexValue)!;
         }
 
