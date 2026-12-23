@@ -34,13 +34,18 @@ a:focus-visible,
     outline-offset: 2px;
 }
 
-/* inside the menus, where an outer ring would be cut off, and on checkboxes and radios, whose label starts right beside them */
+/* inside the menus, where an outer ring would be cut off */
 .mud-nav-link:focus-visible,
-.mud-menu-item:focus-visible,
+.mud-menu-item:focus-visible {
+    outline: 2px solid var(--mud-palette-primary, #aba2f7);
+    outline-offset: -2px;
+}
+
+/* a checkbox's or radio's label starts at the edge of its round button, so the ring sits inside it, clear of both */
 .mud-checkbox .mud-button-root:has(input:focus-visible),
 .mud-radio .mud-button-root:has(input:focus-visible) {
     outline: 2px solid var(--mud-palette-primary, #aba2f7);
-    outline-offset: -2px;
+    outline-offset: -4px;
 }
 
 /* the open menu has its own icons */
