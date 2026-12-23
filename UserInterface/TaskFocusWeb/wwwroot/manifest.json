@@ -1,11 +1,11 @@
 {
-  "name": "TaskFocusWeb",
-  "short_name": "TaskFocusWeb",
+  "name": "TaskFocus",
+  "short_name": "TaskFocus",
   "id": "./",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#03173d",
+  "background_color": "#27272f",
+  "theme_color": "#27272f",
   "prefer_related_applications": false,
   "icons": [
     {

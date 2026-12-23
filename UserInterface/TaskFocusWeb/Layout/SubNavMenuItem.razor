@@ -121,6 +121,10 @@ Style="background-color: #27272f">
     [Parameter]
     public ContextDisplayModel ContextParam { get; set; } = default!;
 
+    // the stored order can start anywhere, so the list says which row is on top
+    [Parameter]
+    public bool IsFirst { get; set; }
+
     private Func<ICollectionDisplayModel?>? _dialogTarget;
     private string _itemName = string.Empty;
     private string _collectionTypeName = string.Empty;
@@ -236,7 +240,7 @@ Style="background-color: #27272f">
         _iconStr = IsProjectsSubMenu ?
         Icons.Material.Filled.List : Icons.Material.Filled.AlternateEmail;
 
-        _stackClass = (IsProjectsSubMenu ? ProjectParam.OrderIndex : ContextParam.OrderIndex) == 0 ? "pt-1" : string.Empty;
+        _stackClass = IsFirst ? "pt-1" : string.Empty;
     }
 
     private void SetLinkColor()

@@ -1,5 +1,9 @@
+/* MudBlazor gives the body its typeface only once the theme has loaded, so the loading screen takes it from here */
+html {
+    font-family: Roboto, Helvetica, Arial, sans-serif;
+}
+
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
     background-color: #27272f;
 }
 
@@ -16,41 +20,24 @@ h1:focus {
     outline: none;
 }
 
-a, .btn-link {
-    color: #0071c1;
-}
-
-.btn-primary {
-    color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
-}
-
-.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
-}
-
-.content {
-    padding-top: 1.1rem;
-}
-
-.valid.modified:not([type=checkbox]) {
-    outline: 1px solid #26b050;
-}
-
-.invalid {
-    outline: 1px solid red;
-}
-
-.validation-message {
-    color: red;
-}
-
 /* the open menu has its own icons */
 @media (min-width: 960px) {
     .mud-drawer-open-responsive-md-left .nav-rail {
         display: none !important;
     }
+}
+
+/* the icon rail marks the current view on its outer edge, where the mark can't seem to point at the list beside it; a border, not a shadow,
+   so high-contrast mode keeps it, and 2px less padding keeps the icon still */
+.mud-navmenu.nav-mini.mud-navmenu-bordered .mud-nav-link.active:not(.mud-nav-link-disabled) {
+    border-inline-end-width: 0;
+    border-inline-start: 2px solid;
+    padding-inline-start: 14px;
+}
+
+/* the border and padding would round to different pixels on the way, nudging the icon, so the mark comes and goes at once */
+.mud-navmenu.nav-mini .mud-nav-link {
+    transition-property: background-color;
 }
 
 /* a touch puts this drop target in the list before the drag begins; without room of its own it can't move the rows out from under a tap */
@@ -193,10 +180,6 @@ a, .btn-link {
         transition: none;
         animation: none;
     }
-}
-
-code {
-    color: #c02d76;
 }
 
 /* notices: the card colour, the severity on the edge, the text in the page's own colour */
