@@ -23,6 +23,7 @@
     </MudNavLink>
 
     <MudMenu @ref="_itemEditMenu"
+             AriaLabel="@($"Options for {(IsProjectsSubMenu ? ProjectParam.ProjectName : ContextParam.ContextName)}")"
              Icon="@Icons.Material.Filled.MoreVert"
              Class=""
              AnchorOrigin="Origin.TopLeft"
@@ -48,7 +49,7 @@
 <MudDialog @ref="_renameDialog"
             @bind-Visible="_renameDialogVisible"
             Options="dialogOptions" 
-            Style="background-color: #27272f">
+            Style="background-color: var(--mud-palette-background)">
 
     <TitleContent>
         <MudStack Row="true" Spacing="1">
@@ -61,7 +62,7 @@
 
     <DialogContent>
         <MudPaper Outlined 
-                  Style="background-color: #373740;" 
+                  Style="background-color: var(--mud-palette-surface);"
                   Class="pb-2 px-2 pt-n1" 
                   Elevation="3">
 
@@ -85,7 +86,7 @@
 <MudDialog @ref="_deleteDialog"
 @bind-Visible="_deleteDialogVisible"
 Options="dialogOptions" 
-Style="background-color: #27272f">
+Style="background-color: var(--mud-palette-background)">
 
     <TitleContent>
         <MudStack Row="true" Spacing="1">
@@ -96,7 +97,7 @@ Style="background-color: #27272f">
 
     <DialogContent>
         <MudPaper Outlined 
-                  Style="background-color: #373740;" 
+                  Style="background-color: var(--mud-palette-surface);"
                   Class="pa-3 ma-0 mb-1" 
                   Elevation="3">
             <MudText>

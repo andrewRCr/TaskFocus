@@ -10,6 +10,7 @@ Elevation="0" >
     @if (!InitialLoadFailed && DataService.IsDataStateLoaded())
     {
         <MudIconButton Class="rounded-circle ml-sm-n3"
+        aria-label="Add task"
         Icon="@Icons.Material.Filled.Add"
         Color="Color.Primary"
         Variant="Variant.Filled"
@@ -36,7 +37,7 @@ Elevation="0" >
 
 <MudDialog @bind-Visible=_newTaskInputsVisible
 Options="dialogOptions"
-Style="background-color: #27272f" >
+Style="background-color: var(--mud-palette-background)" >
 
     <TitleContent>
         <MudStack Row="true" Spacing="1">
@@ -47,7 +48,7 @@ Style="background-color: #27272f" >
 
     <DialogContent>
 
-        <MudPaper Outlined Style="background-color: #373740;" Class="pa-4 ma-0" Elevation="3">
+        <MudPaper Outlined Style="background-color: var(--mud-palette-surface);" Class="pa-4 ma-0" Elevation="3">
 
             <MudStack Row="true">
 

@@ -42,7 +42,7 @@
 <!-- addNewCollection dialog -->
 <MudDialog @bind-Visible="_newCollectionDialogVisible"
 Options="dialogOptions" 
-Style="background-color: #27272f" >
+Style="background-color: var(--mud-palette-background)" >
 
     <TitleContent>
         <MudIcon Icon="@Icons.Material.Filled.Add" Class="mr-1 mb-1" />
@@ -52,7 +52,7 @@ Style="background-color: #27272f" >
     </TitleContent>
 
     <DialogContent>
-        <MudPaper Outlined Style="background-color: #373740;" Class="pb-2 px-2 pt-n1" Elevation="3">
+        <MudPaper Outlined Style="background-color: var(--mud-palette-surface);" Class="pb-2 px-2 pt-n1" Elevation="3">
             <MudTextField @bind-Value="_newCollectionName"
             data-save-editor="@(_newCollectionDialogVisible ? _addEditor : null)"
             Immediate="true"
@@ -79,7 +79,7 @@ Style="background-color: #27272f" >
     .subNavLinkActive .mud-nav-link {
     font-size: 1.0rem;
     align-items: center;
-    color: #7e6fff;
+    color: var(--mud-palette-primary);
     }
 
     .mud-icon-button {
