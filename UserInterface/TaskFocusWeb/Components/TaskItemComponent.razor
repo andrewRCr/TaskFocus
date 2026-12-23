@@ -246,7 +246,12 @@ Style="background-color: var(--mud-palette-background)">
         {
             _savedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
             if (_preserveNewerName) SaveGuard.Rebase(_editor + "-name", _savedName);
-            else _name = _committedName = _savedName;
+            else
+            {
+                _name = _committedName = _savedName;
+                // whatever was typed here is gone from the box, so it no longer counts as unsaved
+                SaveGuard.Finish(_editor + "-name", SaveGuard.Capture(_editor + "-name"));
+            }
             _preserveNewerName = false;
         }
         UpdateProjectContextSelectionLists();
@@ -284,6 +289,13 @@ Style="background-color: var(--mud-palette-background)">
     {
         _name ??= string.Empty;
         if (_name == _committedName) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(_name))
+        {
+            // a task can't be nameless: show the name it keeps, which may still be on its way
+            _name = _committedName;
+            SaveGuard.Mark(_editor + "-name", _name);
+            return Task.CompletedTask;
+        }
         return Commit(CanUseSession ? DataService.CaptureTaskField(TaskParam, nameof(TaskDisplayModel.TaskName),
             _committedName = _name) : null, _editor + "-name");
     }

@@ -28,13 +28,6 @@ namespace TaskFocusUI.Library.Data.Utilities
         private IMapper _mapper;
         private IDataState _dataState;
 
-        // tracking front-end data focus
-        // note: on interface (IDataHelper), these setters are internal (i.e., front-end read-only)
-        public ProjectDisplayModel? FocusedProject { get; set; }
-        public List<TaskDisplayModel>? FocusedProjectTasks { get; set; }
-        public ContextDisplayModel? FocusedContext { get; set; }
-        public List<TaskDisplayModel>? FocusedContextTasks { get; set; }
-
         // task helpers
         // ====================
 

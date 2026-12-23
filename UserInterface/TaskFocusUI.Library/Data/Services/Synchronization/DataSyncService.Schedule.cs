@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.State;
 using TaskFocusUI.Library.Data.Utilities;
-using TaskFocusUI.Library.Models;
 
 namespace TaskFocusUI.Library.Data.Services.Synchronization
 {
@@ -167,7 +166,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
                 catch (Exception ex)
                 {
                     if (session.Token.IsCancellationRequested || session.Leaving) return false;
-                    LogError($"Sync retry attempt {i + 1}: Exception : {ex.Message}");
+                    LogError($"Sync attempt {i + 1} failed: {ex.Message}");
                     if (!initial || i == 2)
                     {
                         if (SaveImmediately) session.RetryBlocked = BlocksRetry(ex);

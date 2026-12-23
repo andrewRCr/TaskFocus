@@ -43,20 +43,6 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Contexts));
         }
 
-        public async Task FetchRemoteContextAndTasksById(int id)
-        {
-            var session = _dataState.GetSession();
-            var context = await _contextEndpoint.GetContextById(id);
-            session.Check();
-            var displayContext = _mapper.Map<ContextDisplayModel>(context);
-            _dataHelper.FocusedContext = displayContext;
-
-            var contextTasks = await _taskEndpoint.GetAllContextTasksById(id);
-            session.Check();
-            var displayContextTasks = _mapper.Map<List<TaskDisplayModel>>(contextTasks);
-            _dataHelper.FocusedContextTasks = displayContextTasks;
-        }
-
         // validates request, processes local add, flags for sync, refreshes UI
         public ContextDisplayModel? AddContext(ContextModel newContext)
         {

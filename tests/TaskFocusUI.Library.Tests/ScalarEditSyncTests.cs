@@ -108,7 +108,7 @@ public sealed class ScalarEditSyncTests
         await held.Arrived;
         f.Admit(f.Change(task, () => task.TaskName = "Discard me"));
         f.Data.UpdateTaskData(task);
-        Assert.True(await f.Sync.SaveBeforeLeavingAsync(() => Task.FromResult(true), false, Task.CompletedTask));
+        Assert.True(await f.Sync.SaveBeforeLeavingAsync(() => Task.FromResult(true), Task.CompletedTask));
 
         f.Data.ResetDataStateOnLogout();
         f.Authorization = "second";
@@ -157,7 +157,7 @@ public sealed class ScalarEditSyncTests
         Assert.Single(f.Api.Writes);
         using var held = f.Api.Hold(kind, "Put");
         var choice = new TaskCompletionSource<bool>();
-        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, false, Task.CompletedTask);
+        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, Task.CompletedTask);
         await held.Arrived;
         var draining = f.State.GetSession().ActiveSync!;
         choice.SetResult(false);
@@ -214,7 +214,7 @@ public sealed class ScalarEditSyncTests
         Assert.False(await f.Sync.TrySync());
         using var held = f.Api.Hold("task", "Put");
         var choice = new TaskCompletionSource<bool>();
-        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, false, Task.CompletedTask);
+        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, Task.CompletedTask);
         await held.Arrived;
         var draining = f.State.GetSession().ActiveSync!;
         choice.SetResult(false);
@@ -260,7 +260,7 @@ public sealed class ScalarEditSyncTests
         Assert.False(await f.Sync.TrySync());
         using var held = f.Api.Hold(kind, "Put");
         var choice = new TaskCompletionSource<bool>();
-        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, false, Task.CompletedTask);
+        var leaving = f.Sync.SaveBeforeLeavingAsync(() => choice.Task, Task.CompletedTask);
         await held.Arrived;
         var draining = f.State.GetSession().ActiveSync!;
         choice.SetResult(false);

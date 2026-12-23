@@ -69,6 +69,76 @@ public sealed class TaskEditorCommitTests
         }
     });
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public Task ANameLeftEmptyShowsTheOldNameAgain(string blank) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var fixture = new EditFixture();
+        var app = new AppState { IsAuthenticated = true, AppWindowHeight = 800 };
+        var model = new InboxViewModel(new EventAggregator(), app, null!,
+            fixture.State, fixture.Data, fixture.Helper);
+        try
+        {
+            await fixture.SignIn();
+            var row = fixture.Task();
+            var name = row.TaskName;
+            var view = new TaskItemView { DataContext = row };
+            var list = new ListBox { DataContext = model, Items = { view } };
+            using var source = new HwndSource(new HwndSourceParameters("Task editor")
+            {
+                WindowStyle = unchecked((int)0x80000000), Width = 1800, Height = 600
+            }) { RootVisual = list };
+            list.Measure(new Size(1800, 600));
+            list.Arrange(new Rect(0, 0, 1800, 600));
+            list.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            var editor = view.FindDescendant<TextBox>(view);
+            Keyboard.Focus(editor);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Same(editor, Keyboard.FocusedElement);
+            editor.SetCurrentValue(TextBox.TextProperty, blank);
+            editor.RaiseEvent(new RoutedEventArgs(UIElement.LostFocusEvent));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            Assert.Equal(name, row.TaskName);
+            Assert.Equal(name, editor.Text);
+            Assert.Empty(fixture.QueuedWrites(row.DataType));
+        }
+        finally
+        {
+            model.StopWatchingTaskData();
+        }
+    });
+
+    [Fact]
+    public Task CompletedTasksAreListedOldestFirst() => WpfThread.Run(async () =>
+    {
+        using var fixture = new EditFixture();
+        var today = DateTime.UtcNow.Date;
+        fixture.Account.Tasks.Clear();
+        foreach (var (id, days) in new[] { (1, 2), (2, 5), (3, 1) })
+            fixture.Account.Tasks.Add(new()
+            {
+                Id = id, UserId = "first", TaskName = $"Task {id}", Completed = true, DateCompleted = today.AddDays(-days)
+            });
+        await fixture.SignIn();
+        var model = new CompletedViewModel(new EventAggregator(), new AppState { IsAuthenticated = true, AppWindowHeight = 800 },
+            null!, fixture.State, fixture.Data, fixture.Helper);
+        try
+        {
+            typeof(CompletedViewModel).GetMethod("LoadLocalTaskData", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(model, null);
+            Assert.Equal([2, 1, 3], model.CompletedTasks!.Select(task => task.Id!.Value));
+        }
+        finally
+        {
+            model.StopWatchingTaskData();
+        }
+    });
+
     private static void LoadResources()
     {
         var resources = Application.Current.Resources;

@@ -34,8 +34,6 @@ namespace TaskFocusUI.Library.Data.Services.Access
         Task FetchRemoteTaskData();
         Task FetchRemoteProjectData();
         Task FetchRemoteContextData();
-        Task FetchRemoteProjectAndTasksById(int id);
-        Task FetchRemoteContextAndTasksById(int id);
 
         UserDisplayModel? GetDataStateCurrentUser();
         Task<UserModel> GetRawCurrentUserData();
@@ -46,7 +44,7 @@ namespace TaskFocusUI.Library.Data.Services.Access
 
         void AddTask(TaskDisplayModel displayTask);
         void DeleteTask(TaskDisplayModel displayTask);
-        void UpdateTaskData(TaskDisplayModel displayTask, bool forceUpdate = false);
+        void UpdateTaskData(TaskDisplayModel displayTask);
         ScalarEdit? CaptureTaskField(TaskDisplayModel working, string field, object? value);
         ScalarEdit? CaptureTaskAssignment(TaskDisplayModel working, bool project, int? id);
         ScalarEdit?[] CaptureTaskRanks(string rank, IEnumerable<(TaskDisplayModel Row, int Position)> changes);

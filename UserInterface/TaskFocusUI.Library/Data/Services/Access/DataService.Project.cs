@@ -43,20 +43,6 @@ namespace TaskFocusUI.Library.Data.Services
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Projects));
         }
 
-        public async Task FetchRemoteProjectAndTasksById(int id)
-        {
-            var session = _dataState.GetSession();
-            var project = await _projectEndpoint.GetProjectById(id);
-            session.Check();
-            var displayProject = _mapper.Map<ProjectDisplayModel>(project);
-            _dataHelper.FocusedProject = displayProject;
-
-            var projectTasks = await _taskEndpoint.GetAllProjectTasksById(id);
-            session.Check();
-            var displayProjectTasks = _mapper.Map<List<TaskDisplayModel>>(projectTasks);
-            _dataHelper.FocusedProjectTasks = displayProjectTasks;
-        }
-
         // validates request, processes local add, flags for sync, refreshes UI
         public ProjectDisplayModel? AddProject(ProjectModel newProject)
         {
