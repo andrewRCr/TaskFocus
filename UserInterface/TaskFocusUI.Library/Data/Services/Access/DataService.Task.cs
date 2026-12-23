@@ -189,6 +189,18 @@ namespace TaskFocusUI.Library.Data.Services
             (row.DateCompleted == null || row.DateCompleted == DateTime.Now.Date) &&
             (row.Starred || row.DueDate <= DateTime.Now.Date);
 
+        private void RemoveDeletedParent(TaskDisplayModel task, string field, int? deletedId)
+        {
+            // an edit still waiting on the row goes first
+            UpdateTaskData(task);
+            var session = Session;
+            object? saved;
+            lock (session.Gate) saved = FindRow(_dataState.GetTasks(), task)?[field];
+            // a parent this device doesn't know the task in was given to it on another device, and stays. the saved one can
+            // be an earlier parent, when the task was put in the deleted one here and that hasn't been confirmed
+            AdmitAutomaticTaskEdit(task, field, null, row => row[field] is not int parent || parent == deletedId || Equals(parent, saved));
+        }
+
         private void AdmitAutomaticTaskEdit(TaskDisplayModel working, string field, object? value, Func<TaskDisplayModel, bool> guard)
         {
             var session = Session;

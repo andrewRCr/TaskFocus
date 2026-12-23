@@ -39,6 +39,7 @@ namespace TaskFocusUI.Library.Data.State
         internal int AccountRequest;
         internal DateTime? LastPageDecisionDate { get; set; }
         internal TaskDisplayModel? FailedCompletion { get; set; }
+        internal bool FoundMovedTask { get; set; }
         internal bool PushedUser { get; set; }
         internal bool PushedSettings { get; set; }
         internal Dictionary<(Type, int), RenameStamp> RenameStamps { get; } = new();

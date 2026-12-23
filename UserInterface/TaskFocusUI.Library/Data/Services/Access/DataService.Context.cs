@@ -110,10 +110,7 @@ namespace TaskFocusUI.Library.Data.Services
             ContextModel context = _mapper.Map<ContextModel>(workingContext);
 
             foreach (var task in ContextTasks(context.Id, context.ContextName))
-            {
-                task.ContextName = null;
-                UpdateTaskData(task);
-            }
+                RemoveDeletedParent(task, nameof(task.ContextId), context.Id);
 
             lock (session.Gate)
             {
