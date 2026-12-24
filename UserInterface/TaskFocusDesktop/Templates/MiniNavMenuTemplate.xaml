@@ -26,8 +26,10 @@
     <ControlTemplate x:Key="MiniNavMenuItem_Template"
                      TargetType="{x:Type MenuItem}" >
 
-        <Border x:Name="MenuItemBorder"              
+        <Border x:Name="MenuItemBorder"
+                Background="Transparent"
                 BorderThickness="0"
+                ToolTip="{TemplateBinding Header}"
                 Height="50"
                 Width="60" >
 
@@ -54,6 +56,12 @@
                             <Binding Path="DataContext.ActiveMainContentView" RelativeSource="{RelativeSource Mode=FindAncestor, AncestorType={x:Type Window}}"/>
                         </MultiBinding>
                     </Border.Visibility>
+
+                    <!-- the strip that the open menu shows beside its names -->
+                    <Rectangle x:Name="ClosedMenuIndicator"
+                               Width="3"
+                               HorizontalAlignment="Right"
+                               Fill="{StaticResource ForegroundHighlightBrush}" />
                 </Border>
 
             </Grid>
@@ -61,6 +69,11 @@
         </Border>
 
         <ControlTemplate.Triggers>
+
+            <DataTrigger Binding="{Binding DataContext.IsMenuOpen, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                         Value="True">
+                <Setter TargetName="ClosedMenuIndicator" Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
 
             <Trigger Property="IsHighlighted"
                      Value="True">

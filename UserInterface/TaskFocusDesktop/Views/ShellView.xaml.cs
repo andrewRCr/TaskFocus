@@ -29,6 +29,13 @@ namespace TaskFocusDesktop.Views
             InitializeComponent();
         }
 
+        // the button never takes the keyboard on a click: leaving a box would save half-typed text
+        private void MenuButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            ((Button)sender).Command.Execute(null);
+        }
+
         private bool _closePending;
         private bool _closeApproved;
 

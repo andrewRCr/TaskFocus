@@ -188,6 +188,20 @@ namespace TaskFocusDesktop.ViewModels
             get => !string.IsNullOrWhiteSpace(_loggedInUser.Token);        
         }
 
+        private bool _isMenuOpen = true;
+        public bool IsMenuOpen
+        {
+            get => _isMenuOpen;
+            set
+            {
+                _isMenuOpen = value;
+                NotifyOfPropertyChange(() => IsMenuOpen);
+                NotifyOfPropertyChange(() => ShowMenuPanel);
+            }
+        }
+
+        public bool ShowMenuPanel => IsUserLoggedIn && IsMenuOpen;
+
         private Screen? _topWidgetPanel;
         public Screen? TopWidgetPanel
         {
@@ -275,12 +289,12 @@ namespace TaskFocusDesktop.ViewModels
         public ICommand MinimizeCommand => new RelayCommand(execute => ShellWindowState = WindowState.Minimized);
         public ICommand MaximizeCommand => new RelayCommand(execute => ShellWindowState ^= WindowState.Maximized);
         public ICommand CloseCommand => new RelayCommand(execute => ((Window)GetView()).Close());
-        public ICommand TitleBarMenuCommand => new RelayCommand(execute => SystemCommands.ShowSystemMenu(Application.Current.MainWindow, GetSystemMenuPosition()));
+        public ICommand ToggleMenuCommand => new RelayCommand(execute => IsMenuOpen = !IsMenuOpen);
 
         public ICommand SwitchToInboxViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Inbox));
         public ICommand SwitchToTodayViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Today));
-        public ICommand SwitchToProjectsViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Projects));
-        public ICommand SwitchToContextsViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Contexts));
+        public ICommand SwitchToProjectsViewCommand => new RelayCommand(async execute => await ShowCollections(ViewCatalog.MainContentView.Projects, ViewCatalog.SidePanelView.ProjectSubNavMenu));
+        public ICommand SwitchToContextsViewCommand => new RelayCommand(async execute => await ShowCollections(ViewCatalog.MainContentView.Contexts, ViewCatalog.SidePanelView.ContextSubNavMenu));
         public ICommand SwitchToCompletedViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Completed));
         public ICommand SwitchToSettingsViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Settings));
 
@@ -301,27 +315,6 @@ namespace TaskFocusDesktop.ViewModels
 
             _appState.AppWindowHeight = newHeight;
             _events.PublishOnUIThreadAsync(new AppWindowHeightChangedEvent(newHeight));
-        }
-
-        private Point GetSystemMenuPosition()
-        {
-            Window appWindow = (Window)GetView();
-
-            // position of the mouse relative to the window
-            var position = Mouse.GetPosition(appWindow);
-
-            // ensure correct position when maximized on non-primary monitors
-            var currentScreen = WpfScreenHelper.Screen.FromWindow(appWindow);
-
-            // add the current screen's position so it's relative to that screen
-            Point maximizedPosition = new Point(
-                position.X + currentScreen.WpfWorkingArea.Left,
-                position.Y + currentScreen.WpfWorkingArea.Top);
-
-            // add the app window position so it's relative to the screen
-            Point normalPosition = new Point(position.X + appWindow.Left, position.Y + appWindow.Top);
-
-            return ShellWindowState == WindowState.Maximized ? maximizedPosition : normalPosition;
         }
 
         private void UpdateMiniNavIconColor()
@@ -662,6 +655,7 @@ namespace TaskFocusDesktop.ViewModels
             _focusedContextId = null;
             _dataService.ResetDataStateOnLogout();
             NotifyOfPropertyChange(() => IsUserLoggedIn);
+            IsMenuOpen = true;
             UpdateMiniNavIconColor();
 
             foreach (var view in oldViews)
@@ -690,6 +684,7 @@ namespace TaskFocusDesktop.ViewModels
         public async Task HandleLogIn()
         {
             NotifyOfPropertyChange(() => IsUserLoggedIn);
+            NotifyOfPropertyChange(() => ShowMenuPanel);
             _appState.IsAuthenticated = true;
             UpdateMiniNavIconColor();
 
@@ -736,6 +731,13 @@ namespace TaskFocusDesktop.ViewModels
             }
         }
 
+        // a closed menu's icon brings the list back; switching the page again would drop the picked project or context
+        private async Task ShowCollections(ViewCatalog.MainContentView page, ViewCatalog.SidePanelView list)
+        {
+            if (!IsMenuOpen && ActiveMainContentView == page && ActiveSidePanelView == list) IsMenuOpen = true;
+            else await SwitchMainContentView(page);
+        }
+
         public async Task SwitchMainContentView(ViewCatalog.MainContentView requestedMainContentView)
         {
             // while the page still listens: a menu leaves the box focused, and the page goes without it ever being left
@@ -768,6 +770,9 @@ namespace TaskFocusDesktop.ViewModels
                     MainContentPanel = IoC.Get<HomeViewModel>();
                     break;
             }
+
+            // these pages show what is picked from the menu's list
+            if (requestedMainContentView is ViewCatalog.MainContentView.Projects or ViewCatalog.MainContentView.Contexts) IsMenuOpen = true;
 
             // activate appropriate side panel view first so it can consume ViewSwitchedEvent
             if (requestedMainContentView == ViewCatalog.MainContentView.Projects)

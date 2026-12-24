@@ -503,6 +503,16 @@ public sealed class SessionSignInTests
     });
 
     [Fact]
+    public Task LoggingOutOpensAClosedMenuForTheNextSignIn() => WpfThread.Run(async () =>
+    {
+        using var f = await Fixture.Start();
+        f.Shell.IsMenuOpen = false;
+        await f.LogOut();
+        Assert.True(f.Shell.IsMenuOpen);
+        Assert.False(f.Shell.ShowMenuPanel);
+    });
+
+    [Fact]
     public Task LoggingOutDuringRenewalLeavesTheNextSignInInPlace() => WpfThread.Run(async () =>
     {
         using var f = await Fixture.Start();
