@@ -225,8 +225,13 @@ namespace TaskFocusDesktop.ViewModels.MainContent
         {
             if (_dataService.IsDataStateLoaded())
             {
-                LocalSettings = _dataService.GetDataStateUserSettings()!;
-                LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!; // subscribe to property changed event
+                var settings = _dataService.GetDataStateUserSettings()!;
+                if (settings != LocalSettings)
+                {
+                    if (LocalSettings != null) LocalSettings.PropertyChanged -= OnExistingSettingsPropertyChanged!;
+                    LocalSettings = settings;
+                    LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!; // subscribe to property changed event
+                }
 
                 CleanDaysTextStr = LocalSettings.CleanUpDelayDays > 1 ? "days after completion" : "day after completion";
                 DeleteDaysTextStr = LocalSettings.DeleteDelayDays > 1 ? "days after completion" : "day after completion";
@@ -237,8 +242,13 @@ namespace TaskFocusDesktop.ViewModels.MainContent
         {
             if (_dataService.IsDataStateLoaded())
             {
-                LocalCurrentUser = _dataService.GetDataStateCurrentUser()!;
-                LocalCurrentUser.PropertyChanged += OnExistingUserPropertyChanged!; // subscribe to property changed event
+                var user = _dataService.GetDataStateCurrentUser()!;
+                if (user != LocalCurrentUser)
+                {
+                    if (LocalCurrentUser != null) LocalCurrentUser.PropertyChanged -= OnExistingUserPropertyChanged!;
+                    LocalCurrentUser = user;
+                    LocalCurrentUser.PropertyChanged += OnExistingUserPropertyChanged!; // subscribe to property changed event
+                }
             }
         }
 
@@ -278,6 +288,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 return false;
             }
 
+            // every sync comes by here, so what is already shown stays: showing it again puts the saved name over one being typed
             LoadLocalSettingsData();
             LoadLocalUserData();
             LoadSyncMetaData();

@@ -63,7 +63,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             {
                 List<TaskDisplayModel> unorderedInboxTasks = _dataService.GetDataStateTasks()!.Where(
                     x => (x.ProjectId == null || x.ContextId == null) && !x.CleanedUp).ToList();
-                InboxTasks = new ObservableCollection<TaskDisplayModel>(unorderedInboxTasks.OrderBy(x => x.InboxIndex).ToList());
+                InboxTasks = ShowTasks(InboxTasks, unorderedInboxTasks.OrderBy(x => x.InboxIndex));
                 LocalTasks = InboxTasks;
 
                 ShowEmptyTaskListTutorialText = InboxTasks.Count == 0;

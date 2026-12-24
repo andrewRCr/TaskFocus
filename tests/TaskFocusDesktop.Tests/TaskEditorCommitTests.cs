@@ -8,7 +8,6 @@ using Caliburn.Micro;
 using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusDesktop.ViewModels.MainContent;
-using TaskFocusDesktop.Views;
 using TaskFocusDesktop.Views.Components;
 using TaskFocusUI.Library.Tests;
 
@@ -56,8 +55,8 @@ public sealed class TaskEditorCommitTests
             Keyboard.Focus(editor);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Assert.Same(editor, Keyboard.FocusedElement);
-            var shell = (ShellView)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(ShellView));
-            shell.CommitFocusedEditor();
+            TypedText.Commit(list);
+            Assert.Null(Keyboard.FocusedElement);
             Assert.True(await fixture.FinalSave(() => Task.FromResult(false), null));
             var stored = fixture.Account.Tasks.Single(task => task.Id == row.Id);
             Assert.Equal((changed ? "Keep the date" : "  Remember  ", due), (stored.TaskName, stored.DueDate));
@@ -139,7 +138,7 @@ public sealed class TaskEditorCommitTests
         }
     });
 
-    private static void LoadResources()
+    internal static void LoadResources()
     {
         var resources = Application.Current.Resources;
         if (resources.Contains("TaskPickerResourcesLoaded")) return;

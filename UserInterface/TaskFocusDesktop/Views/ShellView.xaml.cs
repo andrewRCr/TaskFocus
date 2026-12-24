@@ -54,13 +54,6 @@ namespace TaskFocusDesktop.Views
             }
         }
 
-        internal void CommitFocusedEditor()
-        {
-            if (Keyboard.FocusedElement is TextBox editor)
-                editor.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
-            Keyboard.ClearFocus();
-        }
-
         void Window_SourceInitialized(object sender, EventArgs e)
         {
             IntPtr mWindowHandle = (new WindowInteropHelper(this)).Handle;
