@@ -106,6 +106,8 @@ public sealed class SessionLogout(
             var generation = auth.Generation;
             Browser.InvokeVoid("taskFocus.setLogoutInProgress", true);
             Browser.InvokeVoid("taskFocus.commitFocusedInput");
+            // the field's change arrives once this call returns, and leaving turns edits away
+            await Task.Yield();
             app.CanRefresh = true;
             Changed?.Invoke();
 

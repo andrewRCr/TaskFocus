@@ -144,3 +144,19 @@
         flex: 1 1 40%;
     }
 }
+
+/* below 360 px a whole date fits only without the space around its icon */
+@container (max-width: 335.98px) {
+    .task-fields {
+        gap: 0 4px;
+    }
+
+    .task-due ::deep .mud-input-adornment-end {
+        margin-inline-start: 0;
+    }
+
+    .task-due ::deep .mud-icon-button {
+        margin-inline-end: 0;
+        padding-inline: 0;
+    }
+}

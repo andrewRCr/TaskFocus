@@ -83,11 +83,11 @@
                     <MudDivider Vertical />
                 </div>
 
-                @* a closed menu keeps its links out of the Tab order *@
+                @* a closed menu keeps its links out of the Tab order; on the narrowest phones an open one leaves a strip of the page to tap, which closes it *@
                 <MudDrawer @bind-Open="@_drawerOpen" 
                 inert="@(!_drawerOpen)"
                 Elevation="25" 
-                Width="360px" 
+                Width="min(360px, 100vw - 48px)"
                 Variant="@DrawerVariant.Responsive" 
                 Breakpoint="DrawerBreakpoint"
                 OnBreakpointChanged="RestoreDesktopDrawer">
@@ -141,10 +141,10 @@
                     <div class="content-column px-2 pb-16" inert="@Logout.IsActive">
                         @if (DemoSignIn.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
                         {
-                            <!-- the address and the password move to a new line whole, so they don't break at their hyphens -->
+                            <!-- the address and the password move to a new line whole, so they don't break at their hyphens; the narrowest phones break the address before its domain -->
                             <Notice Class="mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
                                 This demo is yours alone and is deleted after a day. To open it on another device, sign in with
-                                <b style="display: inline-block;">@SignedInUser.Email</b> and the password
+                                <b style="display: inline-block;"><span style="display: inline-block;">@SignedInUser.Email.Split('@')[0]</span><span style="display: inline-block;">@("@" + SignedInUser.Email.Split('@')[^1])</span></b> and the password
                                 @if (Demo.PasswordFor(SignedInUser.Email) is { } password) { <span style="white-space: nowrap;"><b>@password</b>.</span> } else { @("shown when it started.") }
                             </Notice>
                         }

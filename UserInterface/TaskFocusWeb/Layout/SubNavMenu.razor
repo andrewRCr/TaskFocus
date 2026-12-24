@@ -3,7 +3,7 @@
 @inject IDataSyncService DataSyncService
 @inject ISnackbar Snackbar
 
-<MudNavMenu Bordered="true" Style="width: 300px;">
+<MudNavMenu Bordered="true" Style="width: 300px; min-width: 0;">
     <MudIconButton Size="Size.Small" Icon="@Icons.Material.Filled.ArrowBackIosNew" aria-label="Back to menu" OnClick="HideSubMenu"/>
     <MudButton OnClick="ResetToAllItemsView" Color="Color.Inherit" Class="ml-2">@CollectionName</MudButton>
     <MudDivider DividerType="DividerType.Middle" />
@@ -74,6 +74,11 @@ Style="background-color: var(--mud-palette-background)" >
     .subNavLink .mud-nav-link {
     font-size: 1.0rem;
     align-items: center;
+    }
+
+    /* a long word breaks, so the button beside it stays in the menu */
+    .subNavLink .mud-nav-link-text {
+    overflow-wrap: anywhere;
     }
 
     .subNavLinkActive .mud-nav-link {
