@@ -37,9 +37,6 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
         if (request.Date is not { } date || Math.Abs(date.DayNumber - today.DayNumber) > 1)
             return Results.BadRequest();
 
-        if ((await Candidates(context.RequestAborted)).Count(id => StartedAt(id) is not null) >= 100)
-            return Results.Text(Busy, statusCode: StatusCodes.Status429TooManyRequests);
-
         var email = $"demo-{RandomNumberGenerator.GetString(Readable, 8)}@demo.invalid";
         // the prefix meets the password rules
         var password = "Demo-1" + RandomNumberGenerator.GetString(Readable, 12);
@@ -49,10 +46,19 @@ internal sealed partial class DemoWorkspaces(ApplicationDbContext db, UserManage
             Email = email,
             EmailConfirmed = true
         };
-        await using (var transaction = await db.Database.BeginTransactionAsync())
+        try
         {
+            if ((await Candidates(context.RequestAborted)).Count(id => StartedAt(id) is not null) >= 100)
+                return Results.Text(Busy, statusCode: StatusCodes.Status429TooManyRequests);
+
+            await using var transaction = await db.Database.BeginTransactionAsync();
             if (!await registration.CreateUserWithRoleAsync(user, password)) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             await transaction.CommitAsync();
+        }
+        catch (Exception error) when (AccountSessions.IsStoreFailure(error))
+        {
+            logger.LogWarning("Could not create a demo account ({FailureType}).", AccountSessions.FailureType(error));
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
 
         try { await SeedWorkspaceAsync(user.Id, email, date, now); }
@@ -164,9 +170,11 @@ internal sealed class DemoCleanupWorker(IServiceScopeFactory scopes, TimeProvide
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
+        // soon after a start, then hourly: restarts less than an hour apart would otherwise keep putting it off
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            timer.Period = TimeSpan.FromHours(1);
             try
             {
                 await using var scope = scopes.CreateAsyncScope();

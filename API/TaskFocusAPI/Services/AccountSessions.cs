@@ -73,12 +73,22 @@ internal sealed class AccountSessions(ApplicationDbContext db, UserManager<Ident
 
     internal static string CredentialVersion(string source) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(source)));
 
-    internal static bool IsStoreFailure(Exception error) => error is SqlException
-        or DbUpdateException { InnerException: SqlException } or InvalidOperationException { Source: "Microsoft.Data.SqlClient" };
+    internal static bool IsStoreFailure(Exception error) =>
+        error is SqlException or DbUpdateException { InnerException: SqlException } or InvalidOperationException { Source: "Microsoft.Data.SqlClient" } ||
+        // EF wraps a failure that it expects to pass
+        error is InvalidOperationException { Source: "Microsoft.EntityFrameworkCore.SqlServer", InnerException: { } cause } && IsStoreFailure(cause);
+
+    // the kind of failure and the database's number for it, without the message
+    internal static string FailureType(Exception error)
+    {
+        for (var cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is SqlException sql) return $"{nameof(SqlException)}, SQL {sql.Number}";
+        return error.GetBaseException().GetType().Name;
+    }
 
     internal void ReportStoreFailure(Exception error, string? accountId = null) =>
         logger.LogError("Could not read or update the account session for account {AccountId} ({FailureType}).",
-            accountId, error.GetBaseException().GetType().Name);
+            accountId, FailureType(error));
 
     internal static void RetryLater(HttpResponse response)
     {

@@ -26,6 +26,9 @@ namespace TaskFocusAPI.Controllers
         [HttpPost]
         public async Task<IActionResult> Create(string username, string password, string grant_type)
         {
+            // also empty when the body was too large to read
+            if (string.IsNullOrEmpty(username) || string.IsNullOrEmpty(password)) return BadRequest();
+
             var sessions = HttpContext.RequestServices.GetService<AccountSessions>();
             if (sessions is null) return await CreateTokenAsync(username, password, null);
 

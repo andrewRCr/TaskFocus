@@ -52,6 +52,9 @@ namespace TaskFocusAPI.IntegrationTests
             {
                 services.AddControllers().AddApplicationPart(typeof(TaskFocusApiFactory).Assembly);
                 if (projectionEnabled) services.AddHostedService<EmailProjectionWorker>();
+                // the fixture's own host lives for the whole run and must not clean up a demo that another test made
+                if (settings is null)
+                    services.Remove(services.Single(service => service.ImplementationType == typeof(DemoCleanupWorker)));
                 if (settings?.ContainsKey("SignIn:Enabled") != true)
                     services.PostConfigure<RegistrationOptions>(options => options.Enabled = true);
                 services.RemoveAll<IEmailSender>();

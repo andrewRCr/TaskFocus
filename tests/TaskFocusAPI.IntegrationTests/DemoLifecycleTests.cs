@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Reflection;
@@ -6,7 +7,9 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using TaskFocusAPI.Data;
 using TaskFocusAPI.Library.DataAccess;
 using TaskFocusAPI.Library.Models;
@@ -19,6 +22,10 @@ public sealed partial class DemoTests
     private const string ProfileInsertFailure = """
         CREATE TRIGGER dbo.DemoProfileInsertTest ON dbo.UserSettings AFTER INSERT AS
         THROW 50100, 'Settings temporarily unavailable.', 1;
+        """;
+    private const string RoleInsertFailure = """
+        CREATE TRIGGER dbo.DemoRoleInsertTest ON dbo.AspNetUserRoles AFTER INSERT AS
+        THROW 50100, 'Role assignment temporarily unavailable.', 1;
         """;
     private const string AccountDeleteFailure = """
         CREATE TRIGGER dbo.DemoAccountDeleteTest ON dbo.AspNetUsers AFTER DELETE AS
@@ -72,6 +79,68 @@ public sealed partial class DemoTests
         {
             db.Users.RemoveRange(temporary);
             await db.SaveChangesAsync(Ct);
+        }
+    }
+
+    [Theory]
+    [InlineData("refused login", 18456)]
+    [InlineData("locked table", 1222)]
+    [InlineData("unsaved role", 50100)]
+    public async Task AFailingAccountStoreIsReportedAsUnavailable(string failure, int number)
+    {
+        await using var factory = fixture.CreateFactory(settings: Settings());
+        await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<AccountTestLogs>();
+            services.AddSingleton<ILoggerProvider>(provider => provider.GetRequiredService<AccountTestLogs>());
+            services.ConfigureDbContext<ApplicationDbContext>(options => options.AddInterceptors(new StoreFault(failure)));
+        }));
+        using var client = Open(host);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var logs = host.Services.GetRequiredService<AccountTestLogs>().Entries;
+        var accounts = await db.Users.CountAsync(Ct);
+        if (failure == "unsaved role") await db.Database.ExecuteSqlRawAsync(RoleInsertFailure, Ct);
+        try
+        {
+            await using var held = await db.Database.BeginTransactionAsync(Ct);
+            if (failure == "locked table")
+                await db.Database.ExecuteSqlRawAsync("SELECT TOP 1 Id FROM dbo.AspNetUsers WITH (TABLOCKX, HOLDLOCK)", Ct);
+
+            await Expect(Post(client, Today), HttpStatusCode.ServiceUnavailable);
+            if (failure != "unsaved role")
+            {
+                await Expect(ApiFixture.RequestTokenAsync(client, ApiFixture.NewEmail(), ApiFixture.Password), HttpStatusCode.ServiceUnavailable);
+                Assert.Contains(logs, entry => entry.Error is null && entry.Message.StartsWith("Could not read or update the account session ")
+                    && entry.Message.EndsWith($"(SqlException, SQL {number})."));
+            }
+        }
+        finally
+        {
+            if (failure == "unsaved role") await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.DemoRoleInsertTest", Ct);
+        }
+
+        Assert.Equal(accounts, await db.Users.CountAsync(Ct));
+        Assert.Contains(logs, entry => entry.Error is null && entry.Message == $"Could not create a demo account (SqlException, SQL {number}).");
+    }
+
+    private sealed class StoreFault(string failure) : DbConnectionInterceptor
+    {
+        public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection,
+            ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (failure == "refused login")
+                connection.ConnectionString = new SqlConnectionStringBuilder(connection.ConnectionString)
+                {
+                    Password = "wrong-password", Pooling = false
+                }.ConnectionString;
+            return ValueTask.FromResult(result);
+        }
+
+        public override async Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            if (failure == "locked table") await connection.ExecuteAsync("SET LOCK_TIMEOUT 0");
         }
     }
 
@@ -216,6 +285,7 @@ public sealed partial class DemoTests
         await Expect(WriteTask(client), HttpStatusCode.OK);
         await clock.Tick();
         await WaitUntil(async () => await fixture.FindIdentityUserAsync(old.Id) is null);
+        Assert.Equal([TimeSpan.FromMinutes(1), TimeSpan.FromHours(1)], clock.Waits);
         Assert.Empty((await client.GetFromJsonAsync<List<TaskModel>>(Tasks, Ct))!);
         using var refused = await WriteTask(client);
         Assert.False(refused.IsSuccessStatusCode);

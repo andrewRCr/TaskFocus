@@ -74,6 +74,21 @@ namespace TaskFocusAPI.IntegrationTests
             await AssertInvalidLoginAsync(response);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task TokenRejectsAMissingAddressOrPassword(bool missingPassword)
+        {
+            var user = await fixture.CreateUserAsync();
+            using var client = fixture.CreateClient();
+            using var response = await ApiFixture.RequestTokenAsync(client,
+                missingPassword ? user.Email! : "", missingPassword ? "" : ApiFixture.Password);
+            using var empty = await client.PostAsync("/token", null, CancellationToken);
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, empty.StatusCode);
+        }
+
         [Fact]
         public async Task TokenRejectsUnknownUser()
         {
