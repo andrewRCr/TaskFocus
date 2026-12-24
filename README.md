@@ -22,6 +22,8 @@ The demo takes one click and no sign-up, and provides sample tasks to change; th
 - **Completed tasks clean up after themselves:** you choose when they're hidden and when deleted.
 - **Works on a phone too,** and the web app follows your device's light or dark setting.
 - **Full accounts,** with a confirmed email address, password reset and change of address.
+- **A private demo:** every visitor gets an account of their own
+  ([#65](https://github.com/andrewRCr/TaskFocus/pull/65)).
 
 ## How it's built
 
@@ -67,12 +69,14 @@ You need the .NET 10 SDK, plus Docker or Podman for the API tests. From the repo
 ```sh
 scripts/check.sh unit            # the shared client library
 scripts/check.sh integration     # the API, against a real SQL Server in a container
+scripts/check.sh web-tests       # the web app, in a real browser
 scripts/check.sh desktop-tests   # the Windows app's screens (Windows only)
 scripts/check.sh build-api       # also build-desktop and publish-web
 ```
 
 - **Client library:** what happens to an edit when a save is slow, fails or meets a change from elsewhere.
 - **API:** accounts, sessions, limits and who can see what. Some tests run the real client as two devices.
+- **Web app:** the published app in Chromium, from signing in to a save that fails with an edit still waiting.
 - **Windows app:** the real screens and view models, typing and dragging included.
 
 Every pull request runs all of these. Merging to `main` tests again, then deploys the databases, the API and the web
@@ -90,4 +94,3 @@ sign-in, a refreshed web app and a proper set of tests.
 - Unsaved changes are held in memory. The apps warn you before closing, but a crash loses them.
 - A change made on one device shows on another at its next sync, not at once.
 - Every sync fetches the whole list. That's simple, and suits one person's tasks better than a team's.
-- The web pages have no automated tests here; the code they share with the Windows app does.
