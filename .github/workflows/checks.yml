@@ -49,6 +49,21 @@ jobs:
       - run: scripts/check.sh build-desktop
       - run: scripts/check.sh publish-web
 
+  web-tests:
+    name: Web browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *dotnet
+      - *nuget-cache
+      # the project file names the Playwright release, which decides the Chromium build
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/TaskFocusWeb.Tests/TaskFocusWeb.Tests.csproj') }}
+      - run: scripts/check.sh web-tests
+
   api:
     name: API publish and auth migrations
     runs-on: ubuntu-latest
@@ -102,7 +117,7 @@ jobs:
     name: PR checks
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [integration, clients, api, desktop-tests, sql]
+    needs: [integration, clients, web-tests, api, desktop-tests, sql]
     if: ${{ always() }}
     steps:
       - name: Require every job to succeed
@@ -111,4 +126,4 @@ jobs:
         # The count makes a job added to or dropped from "needs" fail here until it's updated.
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$RESULTS"
-          jq -e 'length == 5 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null
+          jq -e 'length == 6 and all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null

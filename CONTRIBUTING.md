@@ -42,5 +42,5 @@ users keep normal capitalization.
 
 The API, web app and libraries build with the .NET 10 SDK on any platform; the desktop app targets Windows and
 cross-builds elsewhere. `scripts/check.sh` runs each check (`unit`, `integration`, `build-api`, `build-desktop`,
-`publish-web`) the way CI does, and `probe` runs a Python Playwright script; see [tests/README.md](tests/README.md). The API integration tests need Docker or Podman
-for a SQL Server container.
+`publish-web`, `web-tests`) the way CI does, and `probe` runs a Python Playwright script; see
+[tests/README.md](tests/README.md). The API integration tests need Docker or Podman for a SQL Server container.
