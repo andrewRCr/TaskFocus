@@ -85,9 +85,7 @@
 
             </Expander.Header>
 
-            <ScrollViewer Grid.Row="1"  
-                          MaxHeight="{Binding MaxTaskScrollHeight}"
-                          VerticalScrollBarVisibility="Disabled" >
+            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" >
 
                 <components:TaskItemContainerView ContainerTasks="{Binding FocusedProjectTasks}" 
                                                   IsProjectContainer="True"

@@ -38,6 +38,30 @@ namespace TaskFocusDesktop.Views.Components
             };
         }
 
+        private const double NarrowRow = 800;
+        private bool? _narrow;
+
+        protected override Size MeasureOverride(Size constraint)
+        {
+            ShowNarrow(constraint.Width < NarrowRow);
+            // a scrolling list keeps its rows as wide as the widest it has seen, so a row asks for no width and takes what there is
+            return new(0, base.MeasureOverride(constraint).Height);
+        }
+
+        // a narrow row puts project and context on a second line, so that every name stays readable
+        private void ShowNarrow(bool narrow)
+        {
+            if (narrow == _narrow) return;
+            _narrow = narrow;
+            // the two weights are also the columns' widest sizes in a one-line row
+            nameColumn.MaxWidth = narrow ? double.PositiveInfinity : nameColumn.Width.Value;
+            collectionsColumn.MaxWidth = narrow ? 0 : collectionsColumn.Width.Value;
+            Grid.SetRow(collections, narrow ? 1 : 0);
+            Grid.SetColumn(collections, narrow ? 3 : 4);
+            Grid.SetColumnSpan(collections, narrow ? 4 : 1);
+            collections.Margin = narrow ? new(10, 0, 0, 0) : default;
+        }
+
         public event PropertyChangedEventHandler? PropertyChanged;
         // a save can refresh the row while its name is being typed again
         private void RefreshEditor(object? sender, PropertyChangedEventArgs e) =>

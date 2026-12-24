@@ -49,7 +49,11 @@ namespace TaskFocusDesktop.ViewModels.Base
         }
 
         public string? OrderingIndex { get; set; }
-        public RelayCommand DeleteTaskCommand => new RelayCommand(execute => TryDeleteSelectedTask());
+        // takes the row to delete: the selected one can be another row, or one that a sync has replaced. a second press finds its row gone
+        public RelayCommand DeleteTaskCommand => new RelayCommand(row =>
+        {
+            if (row is TaskDisplayModel task && LocalTasks?.Contains(task) == true) _dataService.DeleteTask(task);
+        });
 
         private int _appWindowHeight;
         public int AppWindowHeight
@@ -62,17 +66,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             }
         }
 
-        private int _maxTaskScrollHeight;
-        public int MaxTaskScrollHeight
-        {
-            get { return _maxTaskScrollHeight; }
-            set
-            {
-                _maxTaskScrollHeight = value;
-                NotifyOfPropertyChange(() => MaxTaskScrollHeight);
-            }
-        }
-
         private int _listBoxHeight;
         public int ListBoxHeight
         {
@@ -81,17 +74,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             {
                 _listBoxHeight = value;
                 NotifyOfPropertyChange(() => ListBoxHeight);
-            }
-        }
-
-        private int _taskCount;
-        public int TaskCount
-        {
-            get { return _taskCount; }
-            set
-            {
-                _taskCount = value;
-                NotifyOfPropertyChange(() => TaskCount);
             }
         }
 
@@ -128,17 +110,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             }
         }
 
-        private TaskDisplayModel? _selectedTaskItem;
-        public TaskDisplayModel? SelectedTaskItem
-        {
-            get { return _selectedTaskItem; }
-            set
-            {
-                _selectedTaskItem = value;
-                NotifyOfPropertyChange(() => SelectedTaskItem);
-            }
-        }
-
         private ProjectDisplayModel? _selectedProject;
         public ProjectDisplayModel? SelectedProject
         {
@@ -162,14 +133,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             {
                 _selectedContext = value;
                 NotifyOfPropertyChange(() => SelectedContext);
-            }
-        }
-
-        protected void TryDeleteSelectedTask()
-        {
-            if (SelectedTaskItem != null)
-            {
-                _dataService.DeleteTask(SelectedTaskItem);
             }
         }
 
@@ -210,7 +173,6 @@ namespace TaskFocusDesktop.ViewModels.Base
             if (_dataService.IsDataStateLoaded())
             {
                 LocalTasks = ShowTasks(LocalTasks, _dataService.GetDataStateTasks()!);
-                TaskCount = LocalTasks.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
         }
@@ -310,23 +272,10 @@ namespace TaskFocusDesktop.ViewModels.Base
             return false;
         }
 
-        // updates task listbox and containing scrollviewer height values dynamically
+        // a task list is as tall as its rows, up to what the window leaves
         protected virtual void UpdateScrollHeight(int appWindowHeight)
         {
-            int fixedTotalOtherWindowElementsHeight = 250;
-            int requiredTaskListHeight = 70 * TaskCount;
-            MaxTaskScrollHeight = requiredTaskListHeight;
-
-            if (appWindowHeight - fixedTotalOtherWindowElementsHeight < requiredTaskListHeight)
-            {
-                int difference = requiredTaskListHeight - (appWindowHeight - fixedTotalOtherWindowElementsHeight);
-                ListBoxHeight = requiredTaskListHeight - difference;
-            }
-            else
-            {
-                ListBoxHeight = requiredTaskListHeight;
-            }
-
+            ListBoxHeight = Math.Max(0, appWindowHeight - 250);
             AppWindowHeight = appWindowHeight;
         }
 

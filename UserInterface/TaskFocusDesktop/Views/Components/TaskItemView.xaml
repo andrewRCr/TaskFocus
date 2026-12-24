@@ -16,9 +16,10 @@
                BasedOn="{StaticResource MaterialDesignTextBox}">
             <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{StaticResource ForegroundMainBrush}" />
-            <Setter Property="Width" Value="350" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="TextAlignment" Value="Left" />
             <Setter Property="materialDesign:TextFieldAssist.TextBoxViewMargin" Value="0 0 0 2" />
 
             <Setter Property="BorderThickness" Value="0 0 0 1" />
@@ -27,6 +28,7 @@
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Completed}" Value="True">
                     <Setter Property="FontStyle" Value="Italic" />
+                    <Setter Property="TextDecorations" Value="Strikethrough" />
                     <Setter Property="Foreground" Value="{StaticResource ForegroundCompletedTaskBrush}" />
                     <Setter Property="IsEnabled" Value="False" />
                     <Setter Property="materialDesign:TextFieldAssist.HasFilledTextField" Value="True" />
@@ -40,7 +42,7 @@
                BasedOn="{StaticResource MaterialDesignComboBox}" >
             <Setter Property="FontSize" Value="14" />
             <Setter Property="Foreground" Value="{StaticResource ForegroundMainBrush}" />
-            <Setter Property="Width" Value="250" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="IsEditable" Value="True" />
             <Setter Property="materialDesign:TextFieldAssist.TextBoxViewMargin" Value="0 0 0 2" />
@@ -464,8 +466,22 @@
                 Margin="2"
                 Padding="10" >
 
-            <StackPanel Orientation="Horizontal"
-                        ScrollViewer.CanContentScroll="True" >
+            <Grid>
+
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                    <!-- name, project and context share what the other parts leave -->
+                    <ColumnDefinition x:Name="nameColumn" Width="380*" />
+                    <ColumnDefinition x:Name="collectionsColumn" Width="540*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
                 <!-- drag indicator -->
                 <materialDesign:PackIcon Kind="Drag"
@@ -474,7 +490,7 @@
                                          Margin="0 0 0 0" />
 
                 <!-- starred "checkbox" -->
-                <customControls:CheckBoxButton IsChecked="{Binding Starred, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                <customControls:CheckBoxButton Grid.Column="1" IsChecked="{Binding Starred, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                                                CheckBoxFocusEllipseHoverColor="{StaticResource BackgroundLightestGreyBrush}"
                                                CheckBoxFocusEllipsePressedColor="{StaticResource BackgroundLightestGreyBrush}"
                                                Style="{StaticResource taskItemCheckBoxButtonTemplate}"
@@ -503,31 +519,32 @@
                 </customControls:CheckBoxButton>
 
                 <!--completion checkbox-->
-                <CheckBox IsChecked="{Binding Completed, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                <CheckBox Grid.Column="2" IsChecked="{Binding Completed, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                           Margin="6 0 0 0"
                           Style="{StaticResource completedCheckBoxStyle}" />
 
                 <!--task name value-->
-                <TextBox Text="{Binding TaskName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
-                         Margin="15 5 15 5"    
+                <TextBox Grid.Column="3" Text="{Binding TaskName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
+                         Margin="15 5 15 5"
                          Style="{StaticResource taskTextInputStyle}" />
 
-                <!--project dropdown-->
-                <ComboBox x:Name="projectComboBox" 
-                          Style="{StaticResource projectComboBoxTemplate}" 
-                          />
-
-                <!--context dropdown-->
-                <ComboBox
-                          Style="{StaticResource contextComboBoxTemplate}"
-                          />
+                <!-- project and context: beside the name, or under it in a narrow row -->
+                <Grid x:Name="collections" Grid.Column="4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <ComboBox Style="{StaticResource projectComboBoxTemplate}" />
+                    <ComboBox Grid.Column="1" Style="{StaticResource contextComboBoxTemplate}" />
+                </Grid>
 
                 <!--due date datepicker-->
-                <DatePicker Style="{StaticResource dueDatePickerTemplate}" />
+                <DatePicker Grid.Column="5" Width="82" Style="{StaticResource dueDatePickerTemplate}" />
 
                 <!--delete task button-->
-                <customControls:CircularButton Command="{Binding Path=DataContext.DeleteTaskCommand,
+                <customControls:CircularButton Grid.Column="6" Command="{Binding Path=DataContext.DeleteTaskCommand,
                                                          RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                               CommandParameter="{Binding}"
                                                FocusEllipseHoverColor="{StaticResource ErrorRedSecondaryBrush}"
                                                FocusEllipsePressedColor="{StaticResource BackgroundLightestGreyBrush}"
                                                Style="{StaticResource taskItemIconButtonTemplate}"
@@ -539,7 +556,7 @@
 
                 </customControls:CircularButton>
 
-            </StackPanel>
+            </Grid>
 
         </Border>
 

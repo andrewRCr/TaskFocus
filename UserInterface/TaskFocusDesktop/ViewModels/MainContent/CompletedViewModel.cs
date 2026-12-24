@@ -106,7 +106,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
                 LocalTasks = CompletedTasks;
 
                 ShowEmptyTaskListTutorialText = CompletedTasks.Count == 0;
-                TaskCount = CompletedTasks.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
         }

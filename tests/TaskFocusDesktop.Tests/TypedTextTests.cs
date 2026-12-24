@@ -335,7 +335,7 @@ public sealed class TypedTextTests
     });
 
     // the shell with a menu and one real page, in a window off the screen
-    private sealed class Fixture : IDisposable
+    internal sealed class Fixture : IDisposable
     {
         private readonly EventAggregator _events = new();
         private readonly AppState _app = new() { IsAuthenticated = true, AppWindowHeight = 800 };
@@ -355,7 +355,8 @@ public sealed class TypedTextTests
         internal TextBox FirstName => (TextBox)_page.FindName("firstNameInput");
         internal TextBox LastName => (TextBox)_page.FindName("lastNameInput");
         internal IEnumerable<TaskDisplayModel> Tasks => List.Items.Cast<TaskDisplayModel>();
-        private ListBox List => ((TaskItemContainerView)_page).TaskContainerListBox;
+        internal TaskItemContainerView Page => (TaskItemContainerView)_page;
+        internal ListBox List => Page.TaskContainerListBox;
 
         internal static async Task<Fixture> Open(MainContentView page, Action<SessionApi.Account>? prepare = null)
         {
@@ -503,10 +504,10 @@ public sealed class TypedTextTests
         internal TextBox DueDate(int id) => Descendants<TextBox>(Descendants<DatePicker>(View(id)).First()).First();
         internal TextBox Project(int id) => Descendants<TextBox>(Descendants<CollectionPicker>(View(id)).Single(picker => picker.IsProject)).First();
 
-        private TaskItemView View(int? id) =>
+        internal TaskItemView View(int? id) =>
             Descendants<TaskItemView>(List.ItemContainerGenerator.ContainerFromItem(Row(id))).Single();
 
-        private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
+        internal static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
         {
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             {
