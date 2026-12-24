@@ -81,12 +81,15 @@ a:focus-visible,
     margin-inline-start: 0;
 }
 
-/* the icon rail runs the window's full height, under the app bar as before, and stays as the page scrolls */
-.nav-rail {
-    position: sticky;
-    top: 0;
-    align-self: flex-start;
-    height: 100dvh;
+/* the icon rail runs the window's full height, under the app bar as before, and stays as the page scrolls; a shorter window, such as a phone
+   held sideways, would hide its last links behind the bottom bar, so there it scrolls with the page as before */
+@media (min-height: 480px) {
+    .nav-rail {
+        position: sticky;
+        top: 0;
+        align-self: flex-start;
+        height: 100dvh;
+    }
 }
 
 /* the open menu has its own icons */

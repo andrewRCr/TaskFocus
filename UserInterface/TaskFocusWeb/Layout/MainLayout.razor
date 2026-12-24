@@ -83,7 +83,9 @@
                     <MudDivider Vertical />
                 </div>
 
+                @* a closed menu keeps its links out of the Tab order *@
                 <MudDrawer @bind-Open="@_drawerOpen" 
+                inert="@(!_drawerOpen)"
                 Elevation="25" 
                 Width="360px" 
                 Variant="@DrawerVariant.Responsive" 
