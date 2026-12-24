@@ -386,7 +386,7 @@ public sealed class TypedTextTests
 
         private object Create(Type type)
         {
-            if (type == typeof(AuthWidgetViewModel)) return new AuthWidgetViewModel(_user, _events, _app, Edits.Data);
+            if (type == typeof(AuthWidgetViewModel)) return new AuthWidgetViewModel(_user, _events, _app, Edits.Data, Edits.State);
             if (type == typeof(NavMenuViewModel)) return new NavMenuViewModel(_events, _app);
             var model = (TaskViewModelBase)Activator.CreateInstance(type, _events, _app, null, Edits.State, Edits.Data, Edits.Helper)!;
             _models.Add(model);

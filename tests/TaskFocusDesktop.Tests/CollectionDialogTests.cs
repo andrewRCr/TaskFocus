@@ -539,7 +539,7 @@ public sealed class CollectionDialogTests
             var user = new LoggedInUserModel { Token = "first", FirstName = "first" };
             var getInstance = IoC.GetInstance;
             IoC.GetInstance = (type, _) => type == typeof(AuthWidgetViewModel)
-                ? new AuthWidgetViewModel(user, _events, _app, Edits.Data)
+                ? new AuthWidgetViewModel(user, _events, _app, Edits.Data, Edits.State)
                 : type == typeof(NavMenuViewModel)
                     ? new NavMenuViewModel(_events, _app)
                     : new InboxViewModel(_events, _app, null!, Edits.State, Edits.Data, Edits.Helper);
