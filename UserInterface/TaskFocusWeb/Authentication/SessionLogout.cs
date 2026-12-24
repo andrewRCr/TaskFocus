@@ -3,6 +3,7 @@ using Microsoft.JSInterop;
 using MudBlazor;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.Services.Synchronization;
+using TaskFocusUI.Library.Models;
 using TaskFocusWeb.Models;
 
 namespace TaskFocusWeb.Authentication;
@@ -52,7 +53,7 @@ public sealed class SessionLogout(
     internal void ObserveSignInRequired(int generation, CancellationToken session)
     {
         if (!IsActive && Notice is null && IsCurrent(generation, session))
-            SetNotice(DemoSignIn.IsDemo(user.Id) ? "The demo has ended." : "Sign in again to resume syncing.", generation, session);
+            SetNotice(DemoAccount.IsDemo(user.Id) ? "The demo has ended." : "Sign in again to resume syncing.", generation, session);
     }
 
     private void SetNotice(string notice, int generation, CancellationToken session)

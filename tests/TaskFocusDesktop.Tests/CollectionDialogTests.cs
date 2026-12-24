@@ -646,11 +646,19 @@ public sealed class CollectionDialogTests
         internal StatusInfoViewModel? OpenNotice => _notices.ActiveItem;
         internal List<StatusInfoViewModel> Notices { get; } = [];
         internal DialogViewModelBase? Dialog { get; private set; }
+        internal List<SignInAgainDialogViewModel> SignInDialogs { get; } = [];
+        internal bool ShowsViews { get; set; }
         private TaskCompletionSource? _closed;
 
         internal override Task PresentDialog(DialogViewModelBase dialog, bool bindView)
         {
             Dialog = dialog;
+            if (dialog is SignInAgainDialogViewModel signIn)
+            {
+                // it opens and closes on its own, so it gets the real host, usually without its view
+                SignInDialogs.Add(signIn);
+                return base.PresentDialog(dialog, bindView && ShowsViews);
+            }
             _closed = new TaskCompletionSource();
             return _closed.Task;
         }

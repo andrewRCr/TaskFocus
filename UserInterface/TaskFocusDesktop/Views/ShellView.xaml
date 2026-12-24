@@ -318,11 +318,25 @@
                                    HorizontalAlignment="Right" 
                                    Text="Status:" />
 
-                        <TextBlock FontSize="14"  
-                                   Foreground="{Binding SyncStatusColor}"
-                                   VerticalAlignment="Center"
-                                   HorizontalAlignment="Right" 
-                                   Text="{Binding SyncStatusStr}" />
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right" >
+
+                            <TextBlock FontSize="14"
+                                       Foreground="{Binding SyncStatusColor}"
+                                       VerticalAlignment="Center"
+                                       Text="{Binding SyncStatusStr}" />
+
+                            <Button Content="Sign in again"
+                                    Command="{Binding SignInAgainCommand}"
+                                    Style="{StaticResource HyperlinkStyleButton}"
+                                    Foreground="{StaticResource ForegroundHighlightBrush}"
+                                    VerticalAlignment="Center"
+                                    Margin="10 0 0 0"
+                                    Visibility="{Binding CanSignInAgain,
+                                                         Converter={StaticResource BooleanToVisibilityConverter},
+                                                         FallbackValue=Collapsed}" />
+
+                        </StackPanel>
 
                     </StackPanel>
 

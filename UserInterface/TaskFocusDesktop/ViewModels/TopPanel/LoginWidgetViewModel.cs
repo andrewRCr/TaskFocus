@@ -14,6 +14,8 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
 {
     public class LoginWidgetViewModel : ViewModelBase
     {
+        internal const string RefusedMessage = "There was an error when attempting to log in. Please try again.";
+
         private string _username = string.Empty;
         private string _password = string.Empty;
         private IAPIHelper _apiHelper;
@@ -158,7 +160,7 @@ namespace TaskFocusDesktop.ViewModels.TopPanel
                         if (session.IsCancellationRequested) return;
                         if (result == null)
                         {
-                            _appState.AlertMessage = "There was an error when attempting to log in. Please try again.";
+                            _appState.AlertMessage = RefusedMessage;
                             await _events.PublishOnUIThreadAsync(new AuthErrorNotifyEvent());
                         }
                         else

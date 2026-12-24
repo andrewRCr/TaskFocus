@@ -15,6 +15,8 @@ using TaskFocusUI.Library.Models;
 
 namespace TaskFocusDesktop.Utilities;
 
+public enum SignInAgainResult { SignedIn, Refused, OtherAccount, Abandoned }
+
 internal sealed class SessionSignInHandler(ILoggedInUserModel user, ISavedSignIn saved,
     Func<CancellationToken> currentSession, IEventAggregator events, HttpMessageHandler transport) : DelegatingHandler(transport)
 {
@@ -67,7 +69,10 @@ internal sealed class SessionSignInHandler(ILoggedInUserModel user, ISavedSignIn
             response.Dispose();
             var retried = await base.SendAsync(request, cancellationToken);
             if (IsCurrent(session)) ObserveFreshReply(state, renewed, retried);
-            return retried;
+            if (retried.StatusCode != HttpStatusCode.Unauthorized || _recovery == state) return retried;
+            // the person signed in again meanwhile, so this refusal is of an old sign-in too
+            (bearer, response) = (renewed, retried);
+            return await HandleReply();
         }
     }
 
@@ -104,13 +109,37 @@ internal sealed class SessionSignInHandler(ILoggedInUserModel user, ISavedSignIn
         return false;
     }
 
+    // swaps the sign-in inside the running session, so everything typed or waiting stays
+    private async Task<SignInAgainResult> SignInAgainAsync(Recovery ended, string username, string password, Func<bool> isWanted)
+    {
+        bool CanReplace() => isWanted() && _recovery == ended && IsCurrent(ended.Session);
+
+        var login = await _api.AuthenticateAsync(username, password);
+        if (!CanReplace()) return SignInAgainResult.Abandoned;
+        if (login == null) return SignInAgainResult.Refused;
+        if (AccountId(login.AccessToken) != user.Id) return SignInAgainResult.OtherAccount;
+        try
+        {
+            if (!await _api.GetLoggedInUserInfoAsync(login.AccessToken, () => Task.FromResult(CanReplace())) || !IsCurrent(ended.Session))
+                return SignInAgainResult.Abandoned;
+        }
+        catch (HttpRequestException error) when (error.StatusCode == HttpStatusCode.Unauthorized) { return SignInAgainResult.Refused; }
+
+        _recovery = null;
+        // a locker that can't be written costs the next automatic renewal, not this sign-in
+        try { saved.Save(username, password); }
+        catch (Exception) { }
+        return SignInAgainResult.SignedIn;
+    }
+
     private bool IsCurrent(CancellationToken session) => !session.IsCancellationRequested && currentSession() == session;
 
     private void End(Recovery state)
     {
         if (!IsCurrent(state.Session) || state.Ended) return;
         state.Ended = true;
-        _ = events.PublishOnCurrentThreadAsync(new SignInEndedEvent(state.Session));
+        _ = events.PublishOnCurrentThreadAsync(new SignInEndedEvent(state.Session,
+            (username, password, isWanted) => SignInAgainAsync(state, username, password, isWanted)));
     }
 
     private static string? AccountId(string? token)

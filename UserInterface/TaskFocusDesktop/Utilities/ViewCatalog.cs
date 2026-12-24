@@ -37,7 +37,8 @@
             RenameContextDialog,
             DeleteContextDialog,
             UpdateEmailDialog,
-            ChangePasswordDialog
+            ChangePasswordDialog,
+            SignInAgainDialog
         }
     }
 }

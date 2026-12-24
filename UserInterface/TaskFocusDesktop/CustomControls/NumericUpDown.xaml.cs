@@ -185,6 +185,8 @@ namespace TaskFocusDesktop.CustomControls
             if (e.Key == Key.Enter) ApplyTypedValue();
         }
 
+        internal bool HasTyping => txtNum.Text != Value.ToString();
+
         private void ApplyTypedValue()
         {
             if (int.TryParse(txtNum.Text, out var typed)) Value = Math.Max(Minimum, Math.Min(Maximum, typed));

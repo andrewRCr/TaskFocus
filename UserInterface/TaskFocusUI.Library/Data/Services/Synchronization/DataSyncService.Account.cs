@@ -133,7 +133,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         {
             _dataState.SetCurrentUser(user);
             if (_dataState.GetWorkingCurrentUser() is not UserDisplayModel workingUser) return false;
-            if (_dataHelper.HasUserDataChanged(workingUser))
+            if (_dataHelper.HasUserDataChanged(workingUser) || workingUser.Email != user.Email)
             {
                 _dataState.SetWorkingCurrentUser(user.Clone(), notify);
                 return true;

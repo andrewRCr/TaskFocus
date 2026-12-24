@@ -112,6 +112,17 @@ namespace TaskFocusUI.Library.Tests
             Assert.Equal(("Elsewhere", "Changed"), (_api.User.FirstName, _api.User.LastName));
         }
 
+        // the server changes an address without touching the row's timestamps
+        [Fact]
+        public async Task AnAddressChangedElsewhereIsShownHereAfterTheNextSync()
+        {
+            await _client.Sync(); // signing in
+            _api.User.Email = "changed@example.test";
+            await _client.Sync();
+            Assert.Equal("changed@example.test", _client.Data.GetDataStateCurrentUser()!.Email);
+            Assert.Empty(_api.Writes);
+        }
+
         // the later edit wins: another device saved its change after the one made here
         [Fact]
         public async Task AChangeSavedOnAnotherDeviceAfterOneMadeHereIsKeptAndShownHere()

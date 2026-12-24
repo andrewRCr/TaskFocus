@@ -14,8 +14,6 @@ public sealed class DemoSignIn(HttpClient http, IConfiguration config, IAuthenti
     public HashSet<string> NoteDismissedFor { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool StartRequested { get; set; }
 
-    public static bool IsDemo(string? accountId) => accountId?.StartsWith("demo-", StringComparison.Ordinal) == true;
-
     public string? PasswordFor(string? email) =>
         _demo is { } demo && string.Equals(demo.Email, email, StringComparison.OrdinalIgnoreCase) ? demo.Password : null;
 

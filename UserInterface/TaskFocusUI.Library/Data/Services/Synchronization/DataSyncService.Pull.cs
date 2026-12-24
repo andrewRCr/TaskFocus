@@ -21,7 +21,8 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             if (interrupted()) return pullResult;
             UserModel serverUser = await _userEndpoint.GetCurrentUserData();
             session.Check();
-            if (!SyncRowComparison.SameStamps(serverUser, _dataState.GetCurrentUser()!)) // remote changes have occurred
+            // a changed address leaves the row's stamps as they were
+            if (!SyncRowComparison.SameStamps(serverUser, _dataState.GetCurrentUser()!) || serverUser.Email != _dataState.GetCurrentUser()!.Email)
             {
                 if (interrupted()) return pullResult;
                 await PullSyncableUserData(session, serverUser);
