@@ -92,7 +92,6 @@ namespace TaskFocusDesktop.ViewModels.MainContent
 
             ShowNoFocusedProjectTutorialText = project == null;
             LocalTasks = FocusedProjectTasks;
-            TaskCount = LocalTasks?.Count ?? 0;
             UpdateScrollHeight(AppWindowHeight);
         }
 

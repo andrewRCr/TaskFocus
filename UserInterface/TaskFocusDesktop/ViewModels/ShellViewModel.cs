@@ -110,8 +110,8 @@ namespace TaskFocusDesktop.ViewModels
         // app appearance props
         // ====================
 
-        public double WindowMinimumWidth { get; set; } = 600;
-        public double WindowMinimumHeight { get; set; } = 400;
+        public double WindowMinimumWidth { get; set; } = 800;
+        public double WindowMinimumHeight { get; set; } = 500;
         public bool Borderless { get => (ShellWindowState == WindowState.Maximized); }
         public int TitleBarHeight { get; set; } = 26;
         public GridLength TitleBarHeightGridLength { get => new GridLength(TitleBarHeight + ResizeBorder); }

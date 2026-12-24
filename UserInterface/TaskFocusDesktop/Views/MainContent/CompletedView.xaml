@@ -79,9 +79,7 @@
 
         </WrapPanel>
 
-        <ScrollViewer  Grid.Row="1"  
-                       MaxHeight="{Binding MaxTaskScrollHeight}"
-                       VerticalScrollBarVisibility="Disabled" >
+        <ScrollViewer  Grid.Row="1" VerticalScrollBarVisibility="Disabled" >
 
             <components:TaskItemContainerView Grid.Row="1"
                                               Margin="15 0 0 0"

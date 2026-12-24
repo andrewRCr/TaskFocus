@@ -70,9 +70,7 @@
 
         </WrapPanel>
 
-        <ScrollViewer Grid.Row="1"  
-                      MaxHeight="{Binding MaxTaskScrollHeight}"
-                      VerticalScrollBarVisibility="Disabled" >
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" >
 
             <!-- today (starred + due) tasks -->
             <components:TaskItemContainerView Grid.Row="1"
