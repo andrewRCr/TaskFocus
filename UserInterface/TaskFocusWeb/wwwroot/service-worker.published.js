@@ -9,7 +9,8 @@ self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
 const cacheNamePrefix = 'offline-cache-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
 const offlineAssetsInclude = [ /\.dll$/, /\.pdb$/, /\.wasm$/, /\.html$/, /\.m?js$/, /\.json$/, /\.css$/, /\.woff2?$/, /\.png$/, /\.jpe?g$/, /\.gif$/, /\.ico$/, /\.blat$/, /\.dat$/ ];
-const offlineAssetsExclude = [ /^service-worker\.js$/ ];
+// the link-preview picture is for other sites, so the app never downloads it
+const offlineAssetsExclude = [ /^service-worker\.js$/, /^img\/link-preview\.png$/ ];
 
 // replace with your base path if you are hosting on a subfolder. ensure there is a trailing '/'.
 const base = "/";
