@@ -48,6 +48,12 @@ namespace TaskFocusUI.Library.Data.State
         }
 
         private int _syncInterval = 180;
+        public int SyncIntervalSeconds
+        {
+            get => _syncInterval;
+            init => _syncInterval = value;
+        }
+
         int IDataStateInternal.SyncInterval
         {
             get => _syncInterval;

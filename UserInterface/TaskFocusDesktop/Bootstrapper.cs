@@ -28,6 +28,8 @@ namespace TaskFocusDesktop
         private SimpleContainer _container = new SimpleContainer();
         public bool ShouldHandleEx { get; set; } = true;
 
+        internal static IDataState CreateDataState() => new DataState { SyncIntervalSeconds = 60 };
+
         public Bootstrapper()
         {
             Initialize();
@@ -117,7 +119,7 @@ namespace TaskFocusDesktop
                 .Singleton<ILoggedInUserModel, LoggedInUserModel>()
                 .Singleton<ISavedSignIn, SavedSignIn>()
                 .Singleton<IDataHelper, DataHelper>()
-                .Singleton<IDataState, DataState>()
+                .Instance<IDataState>(CreateDataState())
                 .Singleton<IAppState, AppState>()
                 .Singleton<IDataService, DataService>()
                 .Singleton<IDataSyncService, DataSyncService>();
