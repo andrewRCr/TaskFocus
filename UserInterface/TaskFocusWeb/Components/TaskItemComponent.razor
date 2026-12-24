@@ -1,4 +1,5 @@
-﻿@inherits _ComponentStateAwareBase
+﻿@using System.Globalization
+@inherits _ComponentStateAwareBase
 @inject IDataService DataService
 @inject ISnackbar Snackbar
 @inject WorkspaceSaveGuard SaveGuard
@@ -52,11 +53,12 @@
                 {
                     <span class="@DueLabel.Class">@DueLabel.Text</span>
                 }
-                @if (Project != null)
+                @* the heading above a project's or context's list already names it *@
+                @if (Project != null && GroupedByParam != "Project")
                 {
                     <span>@Project.ProjectName</span>
                 }
-                @if (Context != null)
+                @if (Context != null && GroupedByParam != "Context")
                 {
                     <span>@Context.ContextName</span>
                 }
@@ -195,6 +197,9 @@ Style="background-color: var(--mud-palette-background)">
     [Parameter]
     public List<ContextDisplayModel> ContextsParam { get; set; } = default!;
 
+    [Parameter]
+    public string? GroupedByParam { get; set; }
+
     private bool _itemClicked = false;
 
     private readonly string _editor = Guid.NewGuid().ToString("N");
@@ -220,9 +225,12 @@ Style="background-color: var(--mud-palette-background)">
         0 => ("Today", "due-today"),
         1 => ("Tomorrow", ""),
         -1 => ("Yesterday", "overdue"),
-        < 0 => (due.ToShortDateString(), "overdue"),
-        _ => (due.ToShortDateString(), "")
+        < 0 => (MonthAndDay(due), "overdue"),
+        _ => (MonthAndDay(due), "")
     };
+
+    // in English, like the words beside it
+    private static string MonthAndDay(DateTime due) => due.ToString(due.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture);
 
     private bool _deleteDialogVisible = false;
     private void OpenDeleteDialog() => _deleteDialogVisible = CanUseSession;

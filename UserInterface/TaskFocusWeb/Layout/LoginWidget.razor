@@ -57,7 +57,7 @@
     <MudButton Disabled="_working"
     Class="mt-4"
     FullWidth="true"
-    Variant="Variant.Filled"
+    Variant="Variant.Outlined"
     Color="Color.Primary"
     OnClick="ValidateAndExecute">
         @if (_working && !_startingDemo)
@@ -67,7 +67,7 @@
         Sign in
     </MudButton>
 
-    <MudButton Disabled="_working" Class="mt-2" FullWidth="true" Variant="Variant.Outlined" Color="Color.Primary" OnClick="StartDemoAsync">
+    <MudButton Disabled="_working" Class="mt-2" FullWidth="true" Variant="Variant.Filled" Color="Color.Primary" OnClick="StartDemoAsync">
         @if (_startingDemo) { <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate aria-hidden="true" /> }
         Try the demo
     </MudButton>

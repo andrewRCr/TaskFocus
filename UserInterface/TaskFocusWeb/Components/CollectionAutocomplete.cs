@@ -20,14 +20,27 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         SearchFunc = (text, _) => Task.FromResult(Choices.Where(row =>
             row.Name.Contains(text?.Trim() ?? string.Empty, StringComparison.InvariantCultureIgnoreCase)));
         CoerceText = false;
-        ListItemClass = "pa-0";
-        OnBlur = EventCallback.Factory.Create<FocusEventArgs>(this, CommitText);
+        SetPickOnTab(false);
+        OnBlur = EventCallback.Factory.Create<FocusEventArgs>(this, () =>
+        {
+            SetPickOnTab(false);
+            return CommitText();
+        });
         OnKeyDown = EventCallback.Factory.Create<KeyboardEventArgs>(this, args =>
         {
-            if (args.Key is "ArrowUp" or "ArrowDown") SelectValueOnTab = true;
+            // with Alt they open and close the list instead
+            if (args.Key is "ArrowUp" or "ArrowDown") SetPickOnTab(!args.AltKey);
+            if (args.Key is "Escape") SetPickOnTab(false);
             return (args.Key is "Enter" or "NumpadEnter") && !SelectValueOnTab ? CommitText() : Task.CompletedTask;
         });
         base.OnInitialized();
+    }
+
+    // once the arrow keys choose an option, and until the list is left, Enter or Tab picks it and app.css rings it
+    private void SetPickOnTab(bool pick)
+    {
+        SelectValueOnTab = pick;
+        ListItemClass = pick ? "pa-0 arrow-keys" : "pa-0";
     }
 
     private async Task CommitText()
@@ -60,7 +73,7 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         var error = CollectionNames.LengthError(text, IsProject);
         await ErrorTextState.SetValueAsync(error);
         await ErrorState.SetValueAsync(error != null);
-        SelectValueOnTab = false;
+        SetPickOnTab(false);
 
         // keep rejected text visible without searching on it
         await base.SetTextAndUpdateValueAsync(text, updateValue && error == null);
