@@ -24,6 +24,7 @@ namespace TaskFocusAPI.Controllers
 
         [Route("/token")]
         [HttpPost]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> Create(string username, string password, string grant_type)
         {
             // also empty when the body was too large to read

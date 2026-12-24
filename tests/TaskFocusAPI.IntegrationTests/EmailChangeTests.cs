@@ -188,6 +188,39 @@ public sealed class EmailChangeTests(ApiFixture fixture)
         Assert.Equal(account.Email, (await fixture.FindIdentityUserAsync(account.Id))!.Email);
     }
 
+    [Fact]
+    public async Task OnlyAnAccountsOwnRequestsCountTowardsItsAddressChanges()
+    {
+        await using var host = ActiveHost(("MailPerVisitor", 1), ("MailPerAddress", 1), ("MailOverall", 1));
+        var account = await fixture.CreateUserAsync();
+        using var client = Open(host);
+        using var other = Open(host);
+        await SignIn(client, account.Email!);
+        await Expect(HttpClientJsonExtensions.PostAsJsonAsync(other, "/api/user/sendpasswordresetemail", new { account.Email }, Ct), HttpStatusCode.OK);
+        await Expect(HttpClientJsonExtensions.PostAsJsonAsync(other, "/api/user/sendpasswordresetemail", new { account.Email }, Ct), HttpStatusCode.TooManyRequests);
+
+        await Request(client, account.Id, ApiFixture.NewEmail());
+        await Expect(HttpClientJsonExtensions.PutAsJsonAsync(client, Change, new { account.Id, Email = ApiFixture.NewEmail() }, Ct), HttpStatusCode.TooManyRequests);
+        Assert.Equal(2, host.Emails.Messages.Count);
+    }
+
+    [Fact]
+    public async Task ANewAddressIsSentSoMuchMailWhoeverAsks()
+    {
+        await using var host = ActiveHost(("MailPerAddress", 2));
+        using var inbox = Open(host);
+        var next = ApiFixture.NewEmail();
+        foreach (var status in new[] { HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests })
+        {
+            var account = await fixture.CreateUserAsync();
+            using var client = Open(host);
+            await SignIn(client, account.Email!);
+            await Request(client, account.Id, next);
+            await Expect(Post(inbox, Approve, Proof(host.Emails.Messages.Last(), account.Email!)), status);
+        }
+        Assert.Equal(2, host.Emails.Messages.Count(message => message.To.Mailboxes.Single().Address == next));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -546,7 +579,12 @@ public sealed class EmailChangeTests(ApiFixture fixture)
         }
     }
 
-    private TaskFocusApiFactory ActiveHost() => fixture.CreateFactory(settings: ActiveSettings());
+    private TaskFocusApiFactory ActiveHost(params (string Name, int Value)[] limits)
+    {
+        var settings = ActiveSettings();
+        foreach (var (name, value) in limits) settings[$"RequestLimits:{name}"] = value.ToString();
+        return fixture.CreateFactory(settings: settings);
+    }
 
     private static Dictionary<string, string?> ActiveSettings() => new()
     {

@@ -49,7 +49,7 @@ namespace TaskFocusAPI
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<DemoWorkspaces>();
             builder.Services.AddHostedService<DemoCleanupWorker>();
-            if (demoEnabled) DemoRequests.AddLimits(builder.Services);
+            builder.Services.AddRequestLimits(builder.Configuration);
             if (signInEnabled)
             {
                 builder.Services.AddSingleton<VersionedJwtKeys>();
@@ -213,8 +213,8 @@ namespace TaskFocusAPI
             {
                 app.MapPost("/api/demo", (DemoStart request, DemoWorkspaces demos, HttpContext context) =>
                     demos.StartAsync(request, context)).WithName(DemoRequests.EndpointName);
-                app.UseRateLimiter();
             }
+            app.UseRateLimiter();
             app.UseAuthentication();
             app.Use(DemoRequests.LimitBodyAsync);
             app.UseAuthorization();

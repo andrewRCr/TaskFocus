@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using MimeKit;
 using System;
 using System.Text.Encodings.Web;
+using System.Threading;
 using System.Threading.Tasks;
 using TaskFocusAPI.Library.Models;
 
@@ -33,22 +34,14 @@ namespace TaskFocusAPI.Library.Utilities
                 SendMessageAsync(CreateMessage(recipientUser, subject, message));
         }
 
-        protected virtual async Task SendMessageAsync(MimeMessage message)
+        protected virtual Task SendMessageAsync(MimeMessage message) =>
+            DeliverAsync(message, "smtp.zeptomail.com", 465, ReadKeyAsync, TimeSpan.FromSeconds(30));
+
+        private async Task<string> ReadKeyAsync(CancellationToken ct)
         {
-            string emailAuthKey = null;
-            string keyVaultUrl = _config["AzureKeyVaultUrl"];
-            var secretsClient = new SecretClient(new Uri(keyVaultUrl), new DefaultAzureCredential());
-            emailAuthKey = secretsClient.GetSecret("ZeptoMailAuthKey").Value.Value;
-
-            if (string.IsNullOrWhiteSpace(emailAuthKey)) {  throw new Exception("Null emailAuthKey!"); }
-
-            await Execute(emailAuthKey, message);
-        }
-
-        public Task Execute(string emailAuthKey, UserModel recipientUser, string subject, string message)
-        {
-            return IsDemoAddress(recipientUser) ? Task.CompletedTask :
-                Execute(emailAuthKey, CreateMessage(recipientUser, subject, message));
+            var secretsClient = new SecretClient(new Uri(_config["AzureKeyVaultUrl"]), new DefaultAzureCredential());
+            string emailAuthKey = (await secretsClient.GetSecretAsync("ZeptoMailAuthKey", cancellationToken: ct)).Value.Value;
+            return string.IsNullOrWhiteSpace(emailAuthKey) ? throw new InvalidOperationException("The mail key is empty.") : emailAuthKey;
         }
 
         private static bool IsDemoAddress(UserModel user) =>
@@ -66,16 +59,18 @@ namespace TaskFocusAPI.Library.Utilities
             return email;
         }
 
-        private static async Task Execute(string emailAuthKey, MimeMessage email)
+        // the limit covers everything up to the server taking the message
+        internal static async Task DeliverAsync(MimeMessage email, string host, int port,
+            Func<CancellationToken, Task<string>> readKey, TimeSpan limit)
         {
-            using (var client = new SmtpClient())
-            {
-                client.Connect("smtp.zeptomail.com", 465, true);
-                client.Authenticate("emailapikey", emailAuthKey);
-
-                await client.SendAsync(email);
-                client.Disconnect(true);
-            }
+            using var timeout = new CancellationTokenSource(limit);
+            string emailAuthKey = await readKey(timeout.Token);
+            using var client = new SmtpClient();
+            await client.ConnectAsync(host, port, true, timeout.Token);
+            await client.AuthenticateAsync("emailapikey", emailAuthKey, timeout.Token);
+            await client.SendAsync(email, timeout.Token);
+            try { await client.DisconnectAsync(true, timeout.Token); }
+            catch (Exception) { } // the server has the message, so a failed goodbye must not report it unsent
         }
     }
 }

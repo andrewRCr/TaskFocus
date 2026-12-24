@@ -46,8 +46,15 @@ namespace TaskFocusAPI.Controllers
         private EmailChangeService? EmailChanges => HttpContext.RequestServices.GetService<EmailChangeService>();
         private ValidatedAccount? Account => HttpContext.Features.Get<ValidatedAccount>();
 
+        // by the stored address, as the database also finds an account by other spellings of it
+        private bool MayMail(IdentityUser account) =>
+            HttpContext.RequestServices.GetRequiredService<MailLimit>().Allows(account.NormalizedEmail ?? account.Id);
+
+        private ObjectResult TooManyRequests() => StatusCode(StatusCodes.Status429TooManyRequests, RequestLimits.TooMany);
+
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<bool> CheckUserEmailConfirmed(UserModel userModel)
         {
             IdentityUser? user = await _userManager.FindByEmailAsync(userModel.Email);
@@ -58,6 +65,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<bool> CheckUserExists(UserModel userModel)
         {
             if (Account is not null && EmailChanges is { } changes && userModel.Email is { Length: > 0 } address)
@@ -71,6 +79,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<bool> CheckPasswordValid(CheckPasswordModel checkPasswordModel)
         {
             var user = await _userManager.FindByEmailAsync(checkPasswordModel.Email);
@@ -89,11 +98,14 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Mail)]
         public async Task<IActionResult> SendPasswordResetEmail(UserModel userModel)
         {
             IdentityUser? existingUser = await _userManager.FindByEmailAsync(userModel.Email);
             if (existingUser?.Email is string email)
             {
+                if (!MayMail(existingUser)) return TooManyRequests();
+
                 var token = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                 string resetLink = BuildAccountLink("/resetpw", email, token);
 
@@ -110,6 +122,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> ConfirmEmail(ConfirmEmailModel confirmEmailModel)
         {
             IdentityUser? user = await _userManager.FindByEmailAsync(confirmEmailModel.Email);
@@ -134,6 +147,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> ResetPassword(ResetPasswordModel model)
         {
             IdentityUser? existingUser = await _userManager.FindByEmailAsync(model.Email);
@@ -157,6 +171,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> SendPasswordChangeSuccessEmail(UserModel userModel)
         {
             if (EmailChanges is not null)
@@ -202,16 +217,16 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Mail)]
         public async Task<IActionResult> SendEmailConfirmationLink(UserModel userModel)
         {
             var existingUser = await _userManager.FindByEmailAsync(userModel.Email);
 
             if (existingUser?.Email is string email)
             {
-                var token = await _userManager.GenerateEmailConfirmationTokenAsync(existingUser);
-                string confirmLink = BuildAccountLink("/unconfirmedemail", email, token);
-                userModel.Email = email;
-                await _emailSender.SendConfirmationLinkAsync(userModel, confirmLink);
+                if (existingUser.EmailConfirmed) return Ok();
+                if (!MayMail(existingUser)) return TooManyRequests();
+                await SendConfirmationAsync(existingUser, email);
                 return Ok();
             }
 
@@ -220,16 +235,14 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Mail)]
         public async Task<IActionResult> Register(UserRegistrationModel user)
         {
             if (_registration.Enabled)
             {
                 var account = await _registration.CreateAsync(user);
                 if (account is null) return BadRequest();
-                return await SendRegistrationConfirmationAsync(account, new UserModel
-                {
-                    Id = account.Id, Email = user.Email, FirstName = user.FirstName, LastName = user.LastName
-                });
+                return await SendRegistrationConfirmationAsync(account, user.Email);
             }
 
             if (ModelState.IsValid)
@@ -254,7 +267,7 @@ namespace TaskFocusAPI.Controllers
                         await _userData.CreateUserAsync(newUserModel);
                         await _userManager.AddToRoleAsync(newIdentityUser, "User");
 
-                        return await SendRegistrationConfirmationAsync(newIdentityUser, newUserModel);
+                        return await SendRegistrationConfirmationAsync(newIdentityUser, user.Email);
                     }
                 }
             }
@@ -262,12 +275,18 @@ namespace TaskFocusAPI.Controllers
             return BadRequest();
         }
 
-        private async Task<IActionResult> SendRegistrationConfirmationAsync(IdentityUser account, UserModel recipient)
+        private async Task<IActionResult> SendRegistrationConfirmationAsync(IdentityUser account, string email)
+        {
+            await SendConfirmationAsync(account, email);
+            return Ok(new Response { Status = "Success", Message = $"User successfully created and email confirmation link sent to {email}" });
+        }
+
+        // without a name: nothing typed by whoever asked goes into mail to an address they may not own
+        private async Task SendConfirmationAsync(IdentityUser account, string email)
         {
             var token = await _userManager.GenerateEmailConfirmationTokenAsync(account);
-            string confirmLink = BuildAccountLink("/unconfirmedemail", recipient.Email, token);
-            await _emailSender.SendConfirmationLinkAsync(recipient, confirmLink);
-            return Ok(new Response { Status = "Success", Message = $"User successfully created and email confirmation link sent to {recipient.Email}" });
+            await _emailSender.SendConfirmationLinkAsync(new UserModel { Id = account.Id, Email = email },
+                BuildAccountLink("/unconfirmedemail", email, token));
         }
 
         [HttpPut]
@@ -300,6 +319,8 @@ namespace TaskFocusAPI.Controllers
             return BadRequest();
         }
 
+        // limited per account further on: desktops 1.0.0 and 1.0.1 drop later edits once this is refused,
+        // so nobody else's requests may count towards it
         [HttpPut]
         public async Task<IActionResult> RequestUpdateEmail(ApplicationUserModel updatedUser, [FromQuery] bool resend = false)
         {
@@ -323,6 +344,8 @@ namespace TaskFocusAPI.Controllers
                     if (emailChanged) { previousEmail = existingIdentityUser.Email!; }
                     else { return BadRequest(); }
 
+                    if (!HttpContext.RequestServices.GetRequiredService<MailLimit>().Allows(existingIdentityUser.Id)) return TooManyRequests();
+
                     // send email confirmation link
                     var token = await _userManager.GenerateChangeEmailTokenAsync(existingIdentityUser, updatedUser.Email);
                     string confirmLink = BuildAccountLink("/unconfirmedupdatedemail", updatedUser.Email, token);
@@ -340,6 +363,7 @@ namespace TaskFocusAPI.Controllers
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> ConfirmUpdatedEmail(ConfirmUpdatedEmailModel confirmUpdatedEmailModel)
         {
             if (EmailChanges is not null) return InvalidEmailProof();
@@ -385,22 +409,26 @@ namespace TaskFocusAPI.Controllers
 
         [HttpGet]
         [AllowAnonymous]
+        [Limited(RequestKind.None)] // a fixed answer, and the web takes a refusal for the old flow
         public IActionResult EmailChangeFlow() => EmailChanges is null ? NotFound() : new JsonResult("two-inbox");
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Mail)]
         public async Task<IActionResult> ApproveEmailChange(EmailChangeProof model) => EmailChanges is { } changes
             ? EmailSendResponse(await changes.ApproveAsync(model.Proof, HttpContext.RequestAborted))
             : NotFound();
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> CheckEmailChangeProof(EmailChangeProof model) => EmailChanges is { } changes
             ? Ok(await changes.CheckAsync(model.Proof, Account, HttpContext.RequestAborted))
             : NotFound();
 
         [HttpPost]
         [AllowAnonymous]
+        [Limited(RequestKind.Check)]
         public async Task<IActionResult> CompleteEmailChange(EmailChangeProof model)
         {
             if (EmailChanges is not { } changes) return NotFound();
@@ -419,6 +447,7 @@ namespace TaskFocusAPI.Controllers
                 return StatusCode(StatusCodes.Status429TooManyRequests,
                     new Response { Status = "Error", Message = "Wait a minute before resending the email." });
             }
+            if (result == EmailSendResult.TooMany) return TooManyRequests();
             if (result == EmailSendResult.Unavailable)
             {
                 AccountSessions.RetryLater(Response);
