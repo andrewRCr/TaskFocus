@@ -87,7 +87,7 @@
 
                 </MenuItem>
 
-                <MenuItem Header="[ Completed ]"
+                <MenuItem Header="Completed"
                           IsCheckable="True"
                           IsChecked="{Binding NavMenuSelection, 
                                      ConverterParameter=5, 
