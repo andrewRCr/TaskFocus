@@ -12,10 +12,10 @@ using TaskFocusAPI.Library.Utilities;
 
 namespace TaskFocusAPI.Services;
 
-internal enum EmailSendResult { Invalid, Sent, Wait, Unavailable }
+internal enum EmailSendResult { Invalid, Sent, Wait, TooMany, Unavailable }
 
 internal sealed class EmailChangeService(ApplicationDbContext db, UserManager<IdentityUser> users,
-    EmailProjection projection, IDataProtectionProvider protection, IEmailSender mail, TimeProvider clock,
+    EmailProjection projection, IDataProtectionProvider protection, IEmailSender mail, MailLimit mailLimit, TimeProvider clock,
     ILogger<EmailChangeService> logger, [FromKeyedServices("AppUrl")] string appUrl)
 {
     private const string Provider = "TaskFocus.EmailChange";
@@ -59,6 +59,7 @@ internal sealed class EmailChangeService(ApplicationDbContext db, UserManager<Id
         }
 
         if (await IsTakenAsync(normalized, ct)) return EmailSendResult.Invalid;
+        if (!mailLimit.Allows(user.Id)) return EmailSendResult.TooMany;
 
         var accepted = await SendAsync(pending.Binding, Approve, user.Email, ct);
         if (accepted) pending = pending with { FirstSent = clock.GetUtcNow() };
@@ -83,6 +84,7 @@ internal sealed class EmailChangeService(ApplicationDbContext db, UserManager<Id
         if (!CanApply(proof, user, pending)) return EmailSendResult.Invalid;
         if (pending!.FinalSentAt is { } sent && clock.GetUtcNow() - sent < ResendDelay)
             return EmailSendResult.Sent;
+        if (!mailLimit.Allows(proof.Normalized)) return EmailSendResult.TooMany;
         if (!await SendAsync(proof, Confirm, proof.Destination, ct)) return EmailSendResult.Unavailable;
         row!.Value = JsonSerializer.Serialize(pending with { FinalSentAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);

@@ -32,7 +32,12 @@ namespace TaskFocusAPI.IntegrationTests
                     ["ConnectionStrings:DefaultConnection"] = authConnection,
                     ["ConnectionStrings:TaskFocusData"] = dataConnection,
                     ["JwtSecurityKey"] = "taskfocus-integration-test-signing-key-only",
-                    ["AzureKeyVaultUrl"] = "https://taskfocus-vault.example.invalid"
+                    ["AzureKeyVaultUrl"] = "https://taskfocus-vault.example.invalid",
+                    // every test shares one visitor's address; the tests of the limits set their own
+                    ["RequestLimits:MailPerVisitor"] = "1000000",
+                    ["RequestLimits:MailPerAddress"] = "1000000",
+                    ["RequestLimits:MailOverall"] = "1000000",
+                    ["RequestLimits:ChecksPerVisitor"] = "1000000"
                 }).AddInMemoryCollection(settings));
 
             return base.CreateHost(builder);
