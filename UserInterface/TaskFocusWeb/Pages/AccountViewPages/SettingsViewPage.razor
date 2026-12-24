@@ -560,8 +560,14 @@
     {
         if (DataService.IsDataStateLoaded())
         {
-            LocalSettings = DataService.GetDataStateUserSettings()!;
-            LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!; // subscribe to property changed event
+            var settings = DataService.GetDataStateUserSettings()!;
+            if (!ReferenceEquals(settings, LocalSettings))
+            {
+                if (LocalSettings != null) LocalSettings.PropertyChanged -= OnExistingSettingsPropertyChanged!;
+                LocalSettings = settings;
+                LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!;
+            }
+
             _cleanDaysTextStr = LocalSettings.CleanUpDelayDays > 1 ? "days" : "day";
             _cleanDaysNumFieldStyleStr = LocalSettings.CleanUpDelayDays > 9 ? "max-width: 45px;" : "max-width: 35px;";
             _deleteDaysTextStr = LocalSettings.DeleteDelayDays > 1 ? "days" : "day";
@@ -573,8 +579,13 @@
     {
         if (DataService.IsDataStateLoaded())
         {
-            LocalCurrentUser = DataService.GetDataStateCurrentUser()!;
-            LocalCurrentUser.PropertyChanged += OnExistingUserPropertyChanged!; // subscribe to property changed event
+            var user = DataService.GetDataStateCurrentUser()!;
+            if (!ReferenceEquals(user, LocalCurrentUser))
+            {
+                if (LocalCurrentUser != null) LocalCurrentUser.PropertyChanged -= OnExistingUserPropertyChanged!;
+                LocalCurrentUser = user;
+                LocalCurrentUser.PropertyChanged += OnExistingUserPropertyChanged!;
+            }
 
             _userModel.Id = LocalCurrentUser.Id;
             _userModel.FirstName = LocalCurrentUser.FirstName;
@@ -584,6 +595,13 @@
                 _userModel.Email = LocalCurrentUser.Email;
             }
         }
+    }
+
+    public override void Dispose()
+    {
+        base.Dispose();
+        if (LocalSettings != null) LocalSettings.PropertyChanged -= OnExistingSettingsPropertyChanged!;
+        if (LocalCurrentUser != null) LocalCurrentUser.PropertyChanged -= OnExistingUserPropertyChanged!;
     }
 
     private readonly string _editor = Guid.NewGuid().ToString("N");
