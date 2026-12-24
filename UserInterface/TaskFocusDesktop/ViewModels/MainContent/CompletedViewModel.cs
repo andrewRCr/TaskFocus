@@ -102,7 +102,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             {
                 List<TaskDisplayModel> unorderedCompletedTasks = _dataService.GetDataStateTasks()!.Where(x => x.Completed).ToList();
            
-                CompletedTasks = new ObservableCollection<TaskDisplayModel>(unorderedCompletedTasks.OrderBy(x => x.DateCompleted).ToList());
+                CompletedTasks = ShowTasks(CompletedTasks, unorderedCompletedTasks.OrderBy(x => x.DateCompleted));
                 LocalTasks = CompletedTasks;
 
                 ShowEmptyTaskListTutorialText = CompletedTasks.Count == 0;

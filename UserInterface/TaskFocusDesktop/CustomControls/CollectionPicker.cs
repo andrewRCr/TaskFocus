@@ -11,6 +11,7 @@ namespace TaskFocusDesktop.CustomControls;
 public class CollectionPicker : ComboBox
 {
     public bool IsProject { get; set; }
+    internal bool HasTyping => Text != ((SelectedItem as ICollectionDisplayModel)?.Name ?? string.Empty);
     internal string? NameError => HintAssist.GetHelperText(this) is string { Length: > 0 } error ? error : null;
 
     public CollectionPicker()

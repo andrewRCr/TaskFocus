@@ -209,11 +209,44 @@ namespace TaskFocusDesktop.ViewModels.Base
         {
             if (_dataService.IsDataStateLoaded())
             {
-                LocalTasks = new ObservableCollection<TaskDisplayModel>(_dataService.GetDataStateTasks()!);
+                LocalTasks = ShowTasks(LocalTasks, _dataService.GetDataStateTasks()!);
                 TaskCount = LocalTasks.Count;
                 UpdateScrollHeight(AppWindowHeight);
             }
         }
+
+        // a new collection rebuilds every row on the page. while the user types in one, the shown collection takes the new
+        // rows instead, so that the row and its boxes stay
+        protected ObservableCollection<TaskDisplayModel> ShowTasks(ObservableCollection<TaskDisplayModel>? shown, IEnumerable<TaskDisplayModel> tasks)
+        {
+            var rows = tasks.ToList();
+            if (shown == null || TypedText.BoxInUse(GetView())?.DataContext is not TaskDisplayModel typing ||
+                !shown.Contains(typing) || !rows.Exists(row => IsSameTask(row, typing))) return new(rows);
+
+            for (int i = shown.Count - 1; i >= 0; i--)
+                if (!rows.Exists(row => IsSameTask(row, shown[i]))) shown.RemoveAt(i);
+
+            for (int i = 0; i < rows.Count; i++)
+            {
+                int current = shown.ToList().FindIndex(row => IsSameTask(row, rows[i]));
+                if (current < 0)
+                {
+                    shown.Insert(i, rows[i]);
+                    continue;
+                }
+
+                // moving a row rebuilds it, so the others move past the one being typed in
+                if (shown[current] == typing) for (; current > i; current--) shown.Move(i, shown.Count - 1);
+                else if (current != i) shown.Move(current, i);
+                if (shown[i] != rows[i]) shown[i] = rows[i];
+            }
+
+            return shown;
+        }
+
+        // a sync replaces the row objects, and a new task gets its ID only once it is saved
+        private static bool IsSameTask(TaskDisplayModel left, TaskDisplayModel right) => left == right ||
+            (left.Id.HasValue ? left.Id == right.Id : right.Id == null && left.TempLocalId == right.TempLocalId);
 
         protected virtual void LoadLocalProjectData()
         {
@@ -263,7 +296,8 @@ namespace TaskFocusDesktop.ViewModels.Base
         private async void DataStateChanged(string propertyName, IDataState dataState)
         {
             if (!SessionIsCurrent) return;
-            bool changesOccured = HandleDataStateChanged(propertyName, dataState);
+            bool changesOccured = false;
+            TypedText.KeepDuring(GetView(), () => changesOccured = HandleDataStateChanged(propertyName, dataState));
             if (changesOccured)
             {
                 //await InvokeAsync(StateHasChanged);

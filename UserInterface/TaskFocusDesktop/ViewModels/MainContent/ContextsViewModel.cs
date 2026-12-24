@@ -81,7 +81,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             {
                 var tasks = _dataService.GetDataStateTasks();
                 FocusedContextName = context.ContextName.ToUpper();
-                FocusedContextTasks = new ObservableCollection<TaskDisplayModel>(tasks?.GetContextTasks(id) ?? []);
+                FocusedContextTasks = ShowTasks(FocusedContextTasks, tasks?.GetContextTasks(id) ?? []);
             }
             else
             {

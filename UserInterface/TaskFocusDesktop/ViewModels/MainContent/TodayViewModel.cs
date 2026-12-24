@@ -56,7 +56,7 @@ namespace TaskFocusDesktop.ViewModels.MainContent
             if (_dataService.IsDataStateLoaded())
             {
                 var combinedTodayTasks = _dataService.GetTodayTasks();
-                TodayTasks = new ObservableCollection<TaskDisplayModel>(combinedTodayTasks.OrderBy(x => x.TodayIndex).ToList());
+                TodayTasks = ShowTasks(TodayTasks, combinedTodayTasks.OrderBy(x => x.TodayIndex));
                 LocalTasks = TodayTasks;
 
                 ShowEmptyTaskListTutorialText = TodayTasks.Count == 0;

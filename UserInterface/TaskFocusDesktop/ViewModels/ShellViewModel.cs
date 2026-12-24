@@ -494,7 +494,8 @@ namespace TaskFocusDesktop.ViewModels
             bool accepted = false;
             try
             {
-                if (GetView() is ShellView shell) shell.CommitFocusedEditor();
+                TypedText.Commit(GetView());
+                Keyboard.ClearFocus();
                 NotifyOfPropertyChange(() => CanEditContent);
                 _ownedDialog?.Dismiss();
                 if (DialogHost.GetDialogSession(_dialogIdentifier) is { } existingDialog)
@@ -681,6 +682,9 @@ namespace TaskFocusDesktop.ViewModels
 
         public async Task SwitchMainContentView(ViewCatalog.MainContentView requestedMainContentView)
         {
+            // while the page still listens: a menu leaves the box focused, and the page goes without it ever being left
+            TypedText.Commit(GetView());
+
             switch (requestedMainContentView)
             {
                 case ViewCatalog.MainContentView.Home:

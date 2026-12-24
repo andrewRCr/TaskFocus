@@ -15,6 +15,7 @@ using System.Windows.Navigation;
 using System.Windows.Shapes;
 using MaterialDesignThemes.Wpf.Internal;
 using TaskFocusDesktop.CustomControls;
+using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusUI.Library.Models;
 
@@ -38,7 +39,9 @@ namespace TaskFocusDesktop.Views.Components
         }
 
         public event PropertyChangedEventHandler? PropertyChanged;
-        private void RefreshEditor(object? sender, PropertyChangedEventArgs e) => PropertyChanged?.Invoke(this, e);
+        // a save can refresh the row while its name is being typed again
+        private void RefreshEditor(object? sender, PropertyChangedEventArgs e) =>
+            TypedText.KeepDuring(this, () => PropertyChanged?.Invoke(this, e));
 
         private TaskDisplayModel? Row => DataContext as TaskDisplayModel;
         private TaskViewModelBase? Owner => FindAncestor<ListBox>(this)?.DataContext as TaskViewModelBase;
