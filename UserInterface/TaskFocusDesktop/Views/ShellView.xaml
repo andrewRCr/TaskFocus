@@ -73,7 +73,18 @@
                     <!-- main window grid defs -->
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="60" />
-                        <ColumnDefinition Width="250" />
+                        <ColumnDefinition>
+                            <ColumnDefinition.Style>
+                                <Style TargetType="ColumnDefinition">
+                                    <Setter Property="Width" Value="250" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMenuOpen}" Value="False">
+                                            <Setter Property="Width" Value="0" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ColumnDefinition.Style>
+                        </ColumnDefinition>
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
@@ -94,7 +105,7 @@
                           Background="Transparent" >
 
                         <Grid.ColumnDefinitions>
-                            <!-- icon -->
+                            <!-- menu button -->
                             <ColumnDefinition Width="Auto" />
                             <!-- title (empty, spacer) -->
                             <ColumnDefinition Width="*" />
@@ -103,9 +114,16 @@
 
                         </Grid.ColumnDefinitions>
 
-                        <!-- icon -->
-                        <Button Style="{StaticResource WindowControlButton}"
-                                Command="{Binding TitleBarMenuCommand}">
+                        <!-- menu button -->
+                        <Button x:Name="MenuButton"
+                                Style="{StaticResource WindowControlButton}"
+                                Command="{Binding ToggleMenuCommand}"
+                                PreviewMouseLeftButtonDown="MenuButton_PreviewMouseLeftButtonDown"
+                                ToolTip="Open or close the menu"
+                                AutomationProperties.Name="Open or close the menu"
+                                Visibility="{Binding IsUserLoggedIn,
+                                                     Converter={StaticResource BooleanToVisibilityConverter},
+                                                     FallbackValue=Visible}">
                             <materialDesign:PackIcon Kind="Menu"
                                                      VerticalAlignment="Center"
                                                      HorizontalAlignment="Center"
@@ -144,13 +162,13 @@
                     </Grid>
 
                     <!-- column 0, row 2  -->
-                    <!-- logo header -->
+                    <!-- logo header; it keeps its place when the menu closes -->
                     <StackPanel Grid.Column="0"
-                                Grid.ColumnSpan="2"
+                                Grid.ColumnSpan="3"
                                 Grid.Row="1"
-                                Margin="0 0 133 0"
+                                Margin="13 0 0 0"
                                 VerticalAlignment="Center"
-                                HorizontalAlignment="Center"
+                                HorizontalAlignment="Left"
                                 Orientation="Horizontal">
 
                         <!-- the app's mark, as on the web: a tick inside a viewfinder, in the accent's filled-button colours -->
@@ -204,7 +222,7 @@
                     <StackPanel Orientation="Vertical"
                                 Grid.Column="1" 
                                 Grid.Row="2"
-                                Visibility="{Binding IsUserLoggedIn, 
+                                Visibility="{Binding ShowMenuPanel,
                                                      Converter={StaticResource BooleanToVisibilityConverter}, 
                                                      FallbackValue=Visible}" >
 
@@ -248,7 +266,7 @@
                           Grid.Row="3"
                           VerticalAlignment="Bottom"
                           Margin="0 0 0 0"
-                          Visibility="{Binding IsUserLoggedIn, 
+                          Visibility="{Binding ShowMenuPanel,
                                        Converter={StaticResource BooleanToVisibilityConverter}, 
                                        FallbackValue=Visible}" >
 

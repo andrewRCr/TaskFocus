@@ -15,6 +15,7 @@ using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusDesktop.ViewModels.MainContent;
 using TaskFocusDesktop.ViewModels.SidePanel;
 using TaskFocusDesktop.ViewModels.TopPanel;
+using TaskFocusDesktop.Views;
 using TaskFocusDesktop.Views.Components;
 using TaskFocusDesktop.Views.MainContent;
 using TaskFocusUI.Library.API;
@@ -346,11 +347,14 @@ public sealed class TypedTextTests
         {
             WindowStyle = WindowStyle.None, ShowInTaskbar = false, ShowActivated = false, Width = 1800, Height = 800, Left = -20000, Top = -20000
         };
+        private readonly Func<Type, IEnumerable<object>> _getAllInstances = IoC.GetAllInstances;
+        private readonly object _taskTemplate = Application.Current.Resources["TaskItem_Template"];
         private FrameworkElement _page = null!;
         internal EditFixture Edits { get; } = new();
         internal CollectionDialogTests.TestShell Shell { get; private set; } = null!;
         internal MenuItem Today { get; } = new() { Header = "Today" };
         internal StackPanel Root { get; } = new();
+        internal Window Window => _window;
 
         internal TextBox FirstName => (TextBox)_page.FindName("firstNameInput");
         internal TextBox LastName => (TextBox)_page.FindName("lastNameInput");
@@ -358,7 +362,7 @@ public sealed class TypedTextTests
         internal TaskItemContainerView Page => (TaskItemContainerView)_page;
         internal ListBox List => Page.TaskContainerListBox;
 
-        internal static async Task<Fixture> Open(MainContentView page, Action<SessionApi.Account>? prepare = null)
+        internal static async Task<Fixture> Open(MainContentView page, Action<SessionApi.Account>? prepare = null, bool wholeWindow = false)
         {
             var f = new Fixture();
             try
@@ -370,7 +374,7 @@ public sealed class TypedTextTests
                 IoC.GetInstance = (type, _) => f.Create(type);
                 f.Shell = new(f.Edits, f._events, f._app, f._user);
                 if (page != MainContentView.Inbox) await f.Shell.SwitchMainContentView(page);
-                await f.Show();
+                await (wholeWindow ? f.ShowWholeWindow() : f.Show());
                 return f;
             }
             catch
@@ -412,6 +416,25 @@ public sealed class TypedTextTests
             _window.Content = Root;
             _window.Show();
             await Settle();
+        }
+
+        // the app's own window asks before it closes, so its content is shown in the one here
+        private async Task ShowWholeWindow()
+        {
+            LoadWindowResources();
+            Application.Current.Resources["TaskItem_Template"] = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(TaskItemView)) };
+            IoC.GetAllInstances = _ => [];
+            if (!AssemblySource.Instance.Contains(typeof(ShellView).Assembly)) AssemblySource.Instance.Add(typeof(ShellView).Assembly);
+            var shell = new ShellView();
+            ViewModelBinder.Bind(Shell, shell, null);
+            var content = shell.Content;
+            shell.Content = null;
+            ((IViewAware)Shell).AttachView(_window);
+            _window.DataContext = Shell;
+            _window.Content = content;
+            _window.Show();
+            await Settle();
+            _page = Descendants<FrameworkElement>(_window).First(part => part is TaskItemContainerView or SettingsView);
         }
 
         internal async Task Settle()
@@ -517,6 +540,16 @@ public sealed class TypedTextTests
             }
         }
 
+        private static void LoadWindowResources()
+        {
+            var resources = Application.Current.Resources;
+            if (resources.Contains("NavMenuItem_Template")) return;
+            resources["BooleanToVisibilityConverter"] = new BooleanToVisibilityConverter();
+            resources["InvertableBooleanToVisibilityConverter"] = new InvertableBooleanToVisibilityConverter();
+            foreach (string source in new[] { "Styles/Windows", "Templates/MiniNavMenuTemplate", "Templates/NavMenuItemTemplate" })
+                resources.MergedDictionaries.Add(new() { Source = new Uri($"pack://application:,,,/TaskFocusDesktop;component/{source}.xaml") });
+        }
+
         private static void LoadResources()
         {
             TaskEditorCommitTests.LoadResources();
@@ -528,6 +561,8 @@ public sealed class TypedTextTests
         public void Dispose()
         {
             IoC.GetInstance = _getInstance;
+            IoC.GetAllInstances = _getAllInstances;
+            Application.Current.Resources["TaskItem_Template"] = _taskTemplate;
             WpfThread.ShellHost.CurrentSession?.Close();
             foreach (var model in _models) model.StopWatchingTaskData();
             _window.Close();
