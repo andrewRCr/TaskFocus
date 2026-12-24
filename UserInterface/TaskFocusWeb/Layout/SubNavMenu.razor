@@ -215,17 +215,13 @@ Style="background-color: var(--mud-palette-background)" >
 
     private void SubmitNewCollection()
     {
-        if (IsProjectsSubMenu)
+        bool added = IsProjectsSubMenu
+            ? DataService.AddProject(new() { ProjectName = _newCollectionName }) is not null
+            : DataService.AddContext(new() { ContextName = _newCollectionName }) is not null;
+        if (!added)
         {
-            ProjectModel newProject = new();
-            newProject.ProjectName = _newCollectionName;
-            DataService.AddProject(newProject);
-        }
-        else
-        {
-            ContextModel newContext = new();
-            newContext.ContextName = _newCollectionName;
-            DataService.AddContext(newContext);
+            Snackbar.Add($"That {_collectionTypeName.ToLowerInvariant()} name is already in use.", Severity.Error);
+            return;
         }
 
         _newCollectionDialogVisible = false;
