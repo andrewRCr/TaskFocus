@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Threading;
 using TaskFocusDesktop.Commands;
 using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.Utilities;
@@ -45,7 +46,8 @@ namespace TaskFocusDesktop.ViewModels
         private AuthStatusChangedEvent? _accountChange;
         private DialogViewModelBase? _ownedDialog;
         private (CancellationToken Session, StatusInfoViewModel Dialog)? _collectionLossStatus;
-        private CancellationToken? _signInEnded;
+        private SignInEndedEvent? _signInEnded;
+        private bool _signInDue;
         private readonly ISavedSignIn _savedSignIn;
         private System.Action? _refreshSaveChoice;
 
@@ -255,6 +257,7 @@ namespace TaskFocusDesktop.ViewModels
             {
                 _syncStatusStr = value;
                 NotifyOfPropertyChange(() => SyncStatusStr);
+                NotifyOfPropertyChange(() => CanSignInAgain);
             }
         }
 
@@ -282,6 +285,11 @@ namespace TaskFocusDesktop.ViewModels
         public ICommand SwitchToSettingsViewCommand => new RelayCommand(async execute => await SwitchMainContentView(ViewCatalog.MainContentView.Settings));
 
         public ICommand OpenNewTaskDialogCommand => new RelayCommand(async execute => await ShowDialog(ViewCatalog.DialogView.AddNewTaskDialog));
+        public ICommand SignInAgainCommand => new RelayCommand(async execute =>
+        {
+            _signInDue = false; // opened by hand, so it needn't open by itself any more
+            await ShowDialog(ViewCatalog.DialogView.SignInAgainDialog);
+        });
 
         // app appearance methods
         // ====================
@@ -336,7 +344,7 @@ namespace TaskFocusDesktop.ViewModels
 
         private string GetSyncStatusString()
         {
-            if (_signInEnded == _dataService.SessionToken) return "Signed out";
+            if (IsSignInEnded) return "Signed out";
             string statusStr = "?";
             switch (_dataService.GetCurrentSyncStatus())
             {
@@ -423,13 +431,59 @@ namespace TaskFocusDesktop.ViewModels
 
         public bool CanEditContent => _transition == null;
 
+        private bool IsSignInEnded => _signInEnded?.Session == _dataService.SessionToken;
+
+        // an ended demo can't be signed in to again
+        public bool CanSignInAgain => IsSignInEnded && _transition == null && !DemoAccount.IsDemo(_loggedInUser.Id);
+
         public Task HandleAsync(SignInEndedEvent message, CancellationToken cancellationToken)
         {
-            _signInEnded = message.Session;
+            _signInEnded = message;
+            _signInDue = true;
             HandleDataStateChanged(nameof(EDataRefreshType.SyncStatus), _dataState);
-            ShowSessionStatus(message.Session,
-                "Your sign-in has ended, so new changes can't be saved. Log out and sign in again.", signInEnded: true);
+            ShowSignInWhenFree();
             return Task.CompletedTask;
+        }
+
+        // a leave, a dialog or a message that is open, and typing, come first, and each calls this again once it is over.
+        // background priority lets a dialog finish closing, which gives the keyboard back to the window.
+        private void ShowSignInWhenFree() => _ = Application.Current.Dispatcher.InvokeAsync(async () =>
+        {
+            if (!_signInDue || _transition != null || _ownedDialog != null || _collectionLossStatus != null) return;
+            // the dialog takes the keyboard, which would end an entry part-way: 4 of 45 days, say, and 4 would be saved
+            if (TypedText.BoxWithTyping(GetView()) is { } box)
+            {
+                box.LostFocus -= TypingEnded;
+                box.LostFocus += TypingEnded;
+                return;
+            }
+            _signInDue = false;
+            if (!IsSignInEnded) return;
+            if (!CanSignInAgain)
+            {
+                ShowSessionStatus(_dataService.SessionToken, "The demo has ended.", signInEnded: true);
+                return;
+            }
+            await ShowDialog(ViewCatalog.DialogView.SignInAgainDialog);
+        }, DispatcherPriority.Background);
+
+        private void TypingEnded(object sender, RoutedEventArgs e)
+        {
+            ((UIElement)sender).LostFocus -= TypingEnded;
+            ShowSignInWhenFree();
+        }
+
+        private async Task<SignInAgainResult> SignInAgainAsync(string email, string password, Func<bool> isWanted)
+        {
+            if (_signInEnded is not { } ended) return SignInAgainResult.Abandoned;
+            var result = await ended.SignInAgain(email, password, isWanted);
+            if (result == SignInAgainResult.SignedIn && _signInEnded == ended)
+            {
+                _signInEnded = null;
+                HandleDataStateChanged(nameof(EDataRefreshType.SyncStatus), _dataState);
+                _dataService.InvokeSyncRequest($"{this.ToString()}: {nameof(SignInAgainAsync)}");
+            }
+            return result;
         }
 
         internal Task<bool> RequestCloseAsync() => StartTransition(signOutFirst: false);
@@ -473,6 +527,7 @@ namespace TaskFocusDesktop.ViewModels
                 finally
                 {
                     if (_collectionLossStatus?.Dialog == status) _collectionLossStatus = null;
+                    ShowSignInWhenFree();
                 }
             });
         }
@@ -528,6 +583,7 @@ namespace TaskFocusDesktop.ViewModels
                 NotifyOfPropertyChange(() => CanEditContent);
                 SyncStatusStr = GetSyncStatusString();
                 UpdateSyncStatusColor();
+                if (!accepted) ShowSignInWhenFree();
                 completion.SetResult(accepted);
             }
         }
@@ -785,6 +841,7 @@ namespace TaskFocusDesktop.ViewModels
             {
                 ViewCatalog.DialogView.ChangePasswordDialog or ViewCatalog.DialogView.AddNewTaskDialog or
                     ViewCatalog.DialogView.AddNewProjectDialog or ViewCatalog.DialogView.AddNewContextDialog => true,
+                ViewCatalog.DialogView.SignInAgainDialog => CanSignInAgain,
                 ViewCatalog.DialogView.UpdateEmailDialog => _dataService.GetDataStateCurrentUser() != null,
                 ViewCatalog.DialogView.RenameProjectDialog or ViewCatalog.DialogView.DeleteProjectDialog =>
                     _dataService.GetDataStateProjects() != null && _dataService.GetDataStateTasks() != null,
@@ -841,6 +898,11 @@ namespace TaskFocusDesktop.ViewModels
                         _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _loggedInUser);
                     break;
 
+                case ViewCatalog.DialogView.SignInAgainDialog:
+                    extendedDialogVM = new SignInAgainDialogViewModel(
+                        _events, _appState, dummyWindow, _dataState, _dataService, _dataHelper, _loggedInUser.Email, SignInAgainAsync);
+                    break;
+
                 default:
                     break;
             }
@@ -856,6 +918,7 @@ namespace TaskFocusDesktop.ViewModels
             {
                 owned.Dismiss();
                 if (ReferenceEquals(_ownedDialog, owned)) _ownedDialog = null;
+                ShowSignInWhenFree();
             }
         }
 

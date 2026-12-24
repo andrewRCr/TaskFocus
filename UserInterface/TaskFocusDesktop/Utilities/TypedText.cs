@@ -39,6 +39,10 @@ internal static class TypedText
         box.Select(start, length);
     }
 
+    // counts half-typed numbers too, which KeepDuring leaves out: put back, they could be saved over a newer number
+    internal static TextBox? BoxWithTyping(object? view) => BoxInUse(view) is { } box &&
+        (HasTyping(box) || box.Parent is FrameworkElement { Parent: NumericUpDown { HasTyping: true } }) ? box : null;
+
     // only text its control hasn't taken yet: putting any other back would undo a change made elsewhere
     private static bool HasTyping(TextBox box) => box.TemplatedParent switch
     {

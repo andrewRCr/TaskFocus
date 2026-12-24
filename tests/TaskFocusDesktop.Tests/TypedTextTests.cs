@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Caliburn.Micro;
 using TaskFocusDesktop.CustomControls;
+using TaskFocusDesktop.EventModels;
 using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels.Base;
 using TaskFocusDesktop.ViewModels.MainContent;
@@ -249,6 +250,60 @@ public sealed class TypedTextTests
         finally { CultureInfo.CurrentCulture = previous; }
     });
 
+    // the 4 of 45 days, saved, would delete tasks
+    [Theory]
+    [InlineData("days", "4", "45")]
+    [InlineData("first name", "Half", "Half typed")]
+    [InlineData("name", "Half", "Half typed")]
+    [InlineData("date", "12/", "12/25/2037")]
+    [InlineData("project", "first proj", "first project")]
+    public Task SigningInAgainWaitsForWhatIsBeingTyped(string editor, string half, string whole) => WpfThread.Run(async () =>
+    {
+        var previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            using var f = await Fixture.Open(editor is "days" or "first name" ? MainContentView.Settings : MainContentView.Inbox);
+            var box = editor switch { "days" => f.DeleteDays, "first name" => f.FirstName, _ => f.Editor(editor, 1) };
+            await f.Type(box, half);
+            await f.Shell.HandleAsync(new SignInEndedEvent(f.Edits.Data.SessionToken, (_, _, _) => Task.FromResult(SignInAgainResult.SignedIn)), default);
+            await f.Settle();
+            Assert.Empty(f.Shell.SignInDialogs);
+            Assert.Same(box, Keyboard.FocusedElement);
+            Assert.Equal(half, box.Text);
+
+            await f.Type(box, whole);
+            Assert.Empty(f.Shell.SignInDialogs);
+            await f.Leave(box);
+            Assert.Single(f.Shell.SignInDialogs);
+            await f.Sync();
+            Assert.Equal(whole, editor switch
+            {
+                "days" => f.Edits.Account.Settings.DeleteDelayDays.ToString(),
+                "first name" => f.Edits.Account.User.FirstName,
+                "name" => f.Stored(1)!.TaskName,
+                "date" => f.Stored(1)!.DueDate?.ToShortDateString(),
+                _ => f.Edits.Account.Projects.Single(project => project.Id == f.Stored(1)!.ProjectId).ProjectName
+            });
+        }
+        finally { CultureInfo.CurrentCulture = previous; }
+    });
+
+    [Fact]
+    public Task DaysChangedElsewhereReplaceHalfTypedOnes() => WpfThread.Run(async () =>
+    {
+        using var f = await Fixture.Open(MainContentView.Settings);
+        await f.Type(f.DeleteDays, "4");
+        var settings = f.Edits.Account.Settings;
+        settings.DeleteDelayDays = 60;
+        settings.ClientLastUpdated = settings.ServerLastUpdated = DateTimeOffset.Now.AddMinutes(1);
+        await f.Sync();
+        Assert.Equal("60", f.DeleteDays.Text);
+        await f.Leave(f.DeleteDays);
+        await f.Sync();
+        Assert.Equal(60, f.Edits.Account.Settings.DeleteDelayDays);
+    });
+
     [Fact]
     public Task DaysChangedElsewhereShowInABoxNobodyTypedIn() => WpfThread.Run(async () =>
     {
@@ -472,6 +527,7 @@ public sealed class TypedTextTests
         public void Dispose()
         {
             IoC.GetInstance = _getInstance;
+            WpfThread.ShellHost.CurrentSession?.Close();
             foreach (var model in _models) model.StopWatchingTaskData();
             _window.Close();
             Edits.Dispose();

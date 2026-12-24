@@ -30,7 +30,7 @@ namespace TaskFocusDesktop.ViewModels.Base
         private bool _dismissed;
         protected bool CanSubmit => !_dismissed && CanUseSession;
 
-        internal void Dismiss() => _dismissed = true;
+        internal virtual void Dismiss() => _dismissed = true;
 
         public RelayCommand ProcessSubmitActionCommand => new RelayCommand(async execute =>
         {

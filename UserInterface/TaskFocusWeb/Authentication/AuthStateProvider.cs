@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
 using TaskFocusUI.Library.API;
+using TaskFocusUI.Library.Models;
 
 namespace TaskFocusWeb.Authentication
 {
@@ -83,7 +84,7 @@ namespace TaskFocusWeb.Authentication
             {
                 SessionRestoreFailed = false;
                 if (saved != null) await StoreAsync(null, saved);
-                if (generation == _generation) ShowSessionError(DemoSignIn.IsDemo(account) ? "The demo has ended." : "Session expired; please log in again.");
+                if (generation == _generation) ShowSessionError(DemoAccount.IsDemo(account) ? "The demo has ended." : "Session expired; please log in again.");
             }
             catch (HttpRequestException ex) when (ApiRequest.IsServiceFailure(ex) || ex.StatusCode == HttpStatusCode.TooManyRequests)
             {

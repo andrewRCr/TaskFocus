@@ -121,7 +121,7 @@
                 {
                     <Notice Class="mt-3" Severity="Severity.Warning">
                         @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
-                        @if (DemoSignIn.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
+                        @if (DemoAccount.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
                         else { <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton> }
                         <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
                     </Notice>
@@ -139,7 +139,7 @@
                 <Authorized>
                     <!-- the bottom padding lets the last row scroll clear of the bottom bar -->
                     <div class="content-column px-2 pb-16" inert="@Logout.IsActive">
-                        @if (DemoSignIn.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
+                        @if (DemoAccount.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
                         {
                             <!-- the address and the password move to a new line whole, so they don't break at their hyphens; the narrowest phones break the address before its domain -->
                             <Notice Class="mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">

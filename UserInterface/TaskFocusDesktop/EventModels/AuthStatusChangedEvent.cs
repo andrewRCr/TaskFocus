@@ -1,8 +1,13 @@
-﻿using System.Threading;
+﻿using System;
+using System.Threading;
+using System.Threading.Tasks;
+using TaskFocusDesktop.Utilities;
 
 namespace TaskFocusDesktop.EventModels
 {
-    public sealed record SignInEndedEvent(CancellationToken Session);
+    // SignInAgain takes the address, the password and whether its answer is still wanted
+    public sealed record SignInEndedEvent(CancellationToken Session,
+        Func<string, string, Func<bool>, Task<SignInAgainResult>> SignInAgain);
 
     public class AuthStatusChangedEvent
     {
