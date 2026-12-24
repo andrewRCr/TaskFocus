@@ -27,7 +27,7 @@
     }
     else
     {
-        <MudTreeView ReadOnly T="MudContainer" Width="75%">
+        <MudTreeView ReadOnly T="MudContainer" Width="100%">
 
             <MudTreeViewItem T="MudContainer"
             Expanded="true"
@@ -35,7 +35,7 @@
             Text="Completed"
             TextTypo="Typo.button">
 
-                <MudContainer MaxWidth="MaxWidth.Medium">
+                <MudContainer MaxWidth="MaxWidth.False" Gutters="false">
                     <MudPaper Elevation="25" Class="pa-0 my-2">
                         <MudText Class="pa-4" Align="Align.Center">
                             Completed tasks will appear here until deleted. 
