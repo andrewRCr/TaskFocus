@@ -92,6 +92,13 @@ a:focus-visible,
     }
 }
 
+/* in a shorter window the page must scroll far enough to lift the rail's last link above the bottom bar, as the content's bottom padding does */
+@media (max-height: 479.98px) {
+    .nav-rail {
+        padding-bottom: var(--mud-appbar-height);
+    }
+}
+
 /* the open menu has its own icons */
 @media (min-width: 960px) {
     .mud-drawer-open-responsive-md-left .nav-rail {
