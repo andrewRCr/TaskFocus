@@ -7,7 +7,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TaskFocus</title>
     <meta name="description" content="A Getting Things Done task manager, with projects, contexts and a Today list, on the web and on Windows, built with .NET. Try the demo in your browser." />
-    <meta name="theme-color" content="#27272f" />
+    <meta name="theme-color" content="#27272f" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f5f4fa" media="(prefers-color-scheme: light)" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://taskfocus.andrewcreekmore.dev/" />
     <meta property="og:title" content="TaskFocus" />
@@ -107,6 +108,7 @@
             window.taskFocus = {
                 isLogoutPage,
                 consumeLogout,
+                prefersDark: () => matchMedia("(prefers-color-scheme: dark)").matches,
                 setLogoutInProgress(active) {
                     logoutInProgress = active;
                 },
