@@ -40,8 +40,8 @@ its tasks.
 
 | | Web app | Windows app |
 |---|---|---|
-| **Sends** | a quarter of a second after an edit | every three minutes |
-| **Fetches** | every three minutes | every three minutes |
+| **Sends** | a quarter of a second after an edit | every minute |
+| **Fetches** | every three minutes | every minute |
 | **After a failed send** | tries again after 1, 4, 15, then every 30 seconds; if the server refused the change, after your next edit or at the next sync | tries again at the next sync |
 
 Both also sync when you ask for it in Settings, and the Windows app when you add a project or context.

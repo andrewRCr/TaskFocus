@@ -353,30 +353,98 @@ public sealed class SessionAccountRequestTests : IDisposable
         }
     }
 
-    private sealed class SessionClock : TimeProvider
+    [Theory]
+    [InlineData(true, 60)]
+    [InlineData(false, 180)]
+    public async Task PeriodicSyncUsesTheConfiguredInterval(bool useShortInterval, int seconds)
     {
+        var clock = new SessionClock(useRealTimers: false);
+        var state = useShortInterval ? new DataState { SyncIntervalSeconds = 60 } : new DataState();
+        using var f = new SessionFixture(clock, state: state);
+        try
+        {
+            Assert.True(await f.SignIn("first"));
+            f.RenameTask("Saved on the interval");
+            var synced = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            state.DataStateChanged += (kind, _) =>
+            {
+                if (kind == nameof(EDataRefreshType.SyncStatus) && f.Data.GetCurrentSyncStatus() == ESyncStatus.Synchronized)
+                    synced.TrySetResult();
+            };
+            var timer = Assert.Single(clock.Timers);
+
+            clock.Advance(TimeSpan.FromSeconds(seconds - 1));
+            Assert.Equal(0, timer.Ticks);
+            Assert.Empty(f.Api.TaskPuts);
+
+            clock.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(1, timer.Ticks);
+            await synced.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal("Saved on the interval", Assert.Single(f.Api.TaskPuts));
+            Assert.Equal("Saved on the interval", f.Api.Accounts["first"].Tasks.Single(task => task.Id == 1).TaskName);
+            Assert.Same(timer, Assert.Single(clock.Timers));
+        }
+        finally
+        {
+            f.Data.ResetDataStateOnLogout();
+        }
+    }
+
+    private sealed class SessionClock(bool useRealTimers = true) : TimeProvider
+    {
+        private DateTimeOffset _now = TimeProvider.System.GetUtcNow();
         public List<TrackedTimer> Timers { get; } = [];
+
+        public override DateTimeOffset GetUtcNow() => useRealTimers ? TimeProvider.System.GetUtcNow() : _now;
+
+        public void Advance(TimeSpan elapsed)
+        {
+            _now += elapsed;
+            foreach (var timer in Timers.ToArray())
+                timer.Advance(elapsed);
+        }
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
-            var timer = new TrackedTimer(TimeProvider.System.CreateTimer(callback, state, dueTime, period));
+            var systemTimer = useRealTimers ? TimeProvider.System.CreateTimer(callback, state, dueTime, period) : null;
+            var timer = new TrackedTimer(systemTimer, () => callback(state), dueTime, period);
             Timers.Add(timer);
             return timer;
         }
 
-        public sealed class TrackedTimer(ITimer timer) : ITimer
+        public sealed class TrackedTimer(ITimer? timer, Action tick, TimeSpan dueTime, TimeSpan period) : ITimer
         {
             public bool Disposed { get; private set; }
-            public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+            public int Ticks { get; private set; }
+
+            public void Advance(TimeSpan elapsed)
+            {
+                if (Disposed || dueTime == Timeout.InfiniteTimeSpan) return;
+                dueTime -= elapsed;
+                if (dueTime > TimeSpan.Zero) return;
+                dueTime = period;
+                Ticks++;
+                tick();
+            }
+
+            public bool Change(TimeSpan nextDueTime, TimeSpan nextPeriod)
+            {
+                if (Disposed) return false;
+                dueTime = nextDueTime;
+                period = nextPeriod;
+                return timer?.Change(nextDueTime, nextPeriod) ?? true;
+            }
+
             public void Dispose()
             {
                 Disposed = true;
-                timer.Dispose();
+                timer?.Dispose();
             }
+
             public ValueTask DisposeAsync()
             {
                 Disposed = true;
-                return timer.DisposeAsync();
+                return timer?.DisposeAsync() ?? ValueTask.CompletedTask;
             }
         }
     }
@@ -387,13 +455,14 @@ public sealed class SessionAccountRequestTests : IDisposable
 internal sealed class SessionFixture : IDisposable
 {
     internal SessionApi Api { get; } = new();
-    internal DataState State { get; } = new();
+    internal DataState State { get; }
     internal DataService Data { get; }
     internal DataSyncService Sync { get; }
     internal DataHelper Helper { get; }
 
-    internal SessionFixture(TimeProvider? clock = null, Func<SessionApi, IAPIHelper>? connect = null)
+    internal SessionFixture(TimeProvider? clock = null, Func<SessionApi, IAPIHelper>? connect = null, DataState? state = null)
     {
+        State = state ?? new();
         var mapper = new MapperConfiguration(cfg =>
         {
             cfg.CreateMap<UserModel, UserDisplayModel>().ReverseMap();
