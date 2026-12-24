@@ -28,6 +28,17 @@
                 Color="Color.Inherit" 
                 Class="ml-n3 ml-sm-n5"
                 OnClick="@((e) => DrawerToggle())" />
+                @* with the menu closed the app bar carries the mark, and on wider screens the name *@
+                @if (!_drawerOpen)
+                {
+                    <a href="/" class="taskfocus-title ml-2" aria-label="TaskFocus">
+                        <Logo Class="mr-sm-4" />
+                        <MudText Color="Color.Primary"
+                                 Typo="Typo.h5"
+                                 Class="mt-1 d-none d-sm-flex"
+                                 Style="font-family:Bahnschrift, 'DIN Alternate', Barlow, sans-serif; font-weight:700; font-size:x-large;">TaskFocus</MudText>
+                    </a>
+                }
             </Authorized>
             <NotAuthorized>
                 <a href="/" class="taskfocus-title ml-n3">
@@ -72,7 +83,9 @@
                     <MudDivider Vertical />
                 </div>
 
+                @* a closed menu keeps its links out of the Tab order *@
                 <MudDrawer @bind-Open="@_drawerOpen" 
+                inert="@(!_drawerOpen)"
                 Elevation="25" 
                 Width="360px" 
                 Variant="@DrawerVariant.Responsive" 
@@ -99,42 +112,44 @@
 
         <!-- body positioning; different if drawer visible (offset) -->
         <MudMainContent Style="min-width: 0;">
-            @if (Logout.IsSaving)
-            {
-                <Notice Class="mx-3 mt-3" Severity="Severity.Info">Saving your changes...</Notice>
-            }
-            @if (Logout.Notice is { } notice && !Logout.IsActive)
-            {
-                <Notice Class="mx-3 mt-3" Severity="Severity.Warning">
-                    @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
-                    @if (DemoSignIn.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
-                    else { <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton> }
-                    <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
-                </Notice>
-            }
-            @if (AuthProvider.SessionRestoreFailed || (_initialLoadError is not null && Logout.Notice is null))
-            {
-                <Notice Class="mx-3 mt-3" Severity="Severity.Warning">
-                    @(AuthProvider.SessionRestoreFailed ? ApiRequest.ServiceUnavailableMessage : _initialLoadError)
-                    <MudButton Disabled="@_retrying" OnClick="RetryAsync">Retry</MudButton>
-                </Notice>
-            }
+            <div class="content-column px-2">
+                @if (Logout.IsSaving)
+                {
+                    <Notice Class="mt-3" Severity="Severity.Info">Saving your changes...</Notice>
+                }
+                @if (Logout.Notice is { } notice && !Logout.IsActive)
+                {
+                    <Notice Class="mt-3" Severity="Severity.Warning">
+                        @notice Leaving discards unsent changes. Closing or reloading this tab loses them.
+                        @if (DemoSignIn.IsDemo(SignedInUser.Id)) { <MudButton OnClick="StartNewDemoAsync">Start a new demo</MudButton> }
+                        else { <MudButton OnClick="@(() => _signInAgain.Open())">Sign in again</MudButton> }
+                        <MudButton OnClick="Logout.RequestAsync">Sign out</MudButton>
+                    </Notice>
+                }
+                @if (AuthProvider.SessionRestoreFailed || (_initialLoadError is not null && Logout.Notice is null))
+                {
+                    <Notice Class="mt-3" Severity="Severity.Warning">
+                        @(AuthProvider.SessionRestoreFailed ? ApiRequest.ServiceUnavailableMessage : _initialLoadError)
+                        <MudButton Disabled="@_retrying" OnClick="RetryAsync">Retry</MudButton>
+                    </Notice>
+                }
+            </div>
 
             <AuthorizeView>
                 <Authorized>
                     <!-- the bottom padding lets the last row scroll clear of the bottom bar -->
-                    <MudContainer MaxWidth="MaxWidth.Large" Gutters="false" Class="ml-0 px-2 pb-16" inert="@Logout.IsActive">
+                    <div class="content-column px-2 pb-16" inert="@Logout.IsActive">
                         @if (DemoSignIn.IsDemo(SignedInUser.Id) && !Demo.NoteDismissedFor.Contains(SignedInUser.Email) && Logout.Notice is null)
                         {
                             <!-- the address and the password move to a new line whole, so they don't break at their hyphens -->
-                            <Notice Class="mx-1 mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
+                            <Notice Class="mt-3" Severity="Severity.Info" ShowCloseIcon="true" CloseIconClicked="@(() => Demo.NoteDismissedFor.Add(SignedInUser.Email))">
                                 This demo is yours alone and is deleted after a day. To open it on another device, sign in with
                                 <b style="display: inline-block;">@SignedInUser.Email</b> and the password
                                 @if (Demo.PasswordFor(SignedInUser.Email) is { } password) { <span style="white-space: nowrap;"><b>@password</b>.</span> } else { @("shown when it started.") }
                             </Notice>
                         }
                         @Body
-                    </MudContainer>
+                    </div>
                 </Authorized>
 
                 <NotAuthorized>

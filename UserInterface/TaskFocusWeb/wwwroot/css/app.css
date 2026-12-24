@@ -69,6 +69,36 @@ a:focus-visible,
     outline-offset: -4px;
 }
 
+/* one centred column, so a wide screen doesn't leave the tasks against the left */
+.content-column {
+    max-width: var(--content-column, 920px);
+    margin-inline: auto;
+}
+
+/* the view's heading, its list and an empty view's card share the column's left edge */
+.mud-main-content .mud-treeview-group {
+    margin-left: 0;
+    margin-inline-start: 0;
+}
+
+/* the icon rail runs the window's full height, under the app bar as before, and stays as the page scrolls; a shorter window, such as a phone
+   held sideways, would hide its last links behind the bottom bar, so there it scrolls with the page as before */
+@media (min-height: 480px) {
+    .nav-rail {
+        position: sticky;
+        top: 0;
+        align-self: flex-start;
+        height: 100dvh;
+    }
+}
+
+/* in a shorter window the page must scroll far enough to lift the rail's last link above the bottom bar, as the content's bottom padding does */
+@media (max-height: 479.98px) {
+    .nav-rail {
+        padding-bottom: var(--mud-appbar-height);
+    }
+}
+
 /* the open menu has its own icons */
 @media (min-width: 960px) {
     .mud-drawer-open-responsive-md-left .nav-rail {
@@ -101,10 +131,6 @@ a:focus-visible,
 }
 
 @media (max-width: 599.98px) {
-    .mud-main-content .mud-treeview-group {
-        margin-left: 0;
-    }
-
     /* a dialog takes nearly the whole width of a phone */
     .mud-dialog-width-full {
         width: calc(100% - 24px);
