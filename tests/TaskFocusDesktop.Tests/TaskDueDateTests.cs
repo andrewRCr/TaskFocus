@@ -1,0 +1,122 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Caliburn.Micro;
+using TaskFocusDesktop.Utilities;
+using TaskFocusDesktop.ViewModels.MainContent;
+using TaskFocusDesktop.Views.Components;
+using TaskFocusUI.Library.Tests;
+
+namespace TaskFocusDesktop.Tests;
+
+public sealed class TaskDueDateTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DueDateRemainsReadableWhileEditing(bool openCalendar) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var fixture = new EditFixture();
+        fixture.Account.Tasks[0].DueDate = DateTime.Today.AddDays(5);
+        var app = new AppState { IsAuthenticated = true, AppWindowHeight = 800 };
+        var model = new InboxViewModel(new EventAggregator(), app, null!,
+            fixture.State, fixture.Data, fixture.Helper);
+        try
+        {
+            await fixture.SignIn();
+            var view = new TaskItemView { DataContext = fixture.Task() };
+            var list = new ListBox { DataContext = model, Items = { view } };
+            using var source = new HwndSource(new HwndSourceParameters("Task due date")
+            {
+                WindowStyle = unchecked((int)0x80000000), Width = 1800, Height = 600
+            }) { RootVisual = list };
+            list.Measure(new Size(1800, 600));
+            list.Arrange(new Rect(0, 0, 1800, 600));
+            list.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            var outerPicker = view.FindDescendant<DatePicker>(view);
+            var picker = Assert.IsType<DatePicker>(outerPicker.Template.FindName("dueDatePicker", outerPicker));
+            var formatted = Assert.IsType<TextBlock>(outerPicker.Template.FindName("dueDateText", outerPicker));
+            var taskName = view.FindDescendant<TextBox>(view);
+
+            Keyboard.Focus(taskName);
+            Assert.Same(taskName, Keyboard.FocusedElement);
+            Assert.False(outerPicker.IsMouseOver);
+            Assert.False(picker.IsDropDownOpen);
+            AssertIdle();
+
+            var popup = Assert.IsType<Popup>(picker.Template.FindName("PART_Popup", picker));
+            if (openCalendar)
+            {
+                // keep popup mouse capture from exercising the hover trigger in the test window
+                popup.StaysOpen = true;
+                picker.IsDropDownOpen = true;
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Keyboard.Focus(taskName);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.Same(taskName, Keyboard.FocusedElement);
+                Assert.False(picker.IsKeyboardFocusWithin);
+                Assert.True(picker.IsDropDownOpen);
+            }
+            else
+            {
+                var input = Assert.IsAssignableFrom<TextBox>(picker.Template.FindName("PART_TextBox", picker));
+                Keyboard.Focus(input);
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Assert.Same(input, Keyboard.FocusedElement);
+                Assert.True(picker.IsKeyboardFocusWithin);
+            }
+
+            Assert.False(outerPicker.IsMouseOver);
+            Assert.Equal(Visibility.Hidden, formatted.Visibility);
+            Assert.NotEqual(Colors.Transparent, Assert.IsType<SolidColorBrush>(picker.Foreground).Color);
+            if (openCalendar)
+            {
+                var day = Assert.IsType<CalendarDayButton>(view.FindDescendant<CalendarDayButton>(popup.Child));
+                Assert.NotEqual(Colors.Transparent, Assert.IsType<SolidColorBrush>(day.Foreground).Color);
+            }
+
+            picker.IsDropDownOpen = false;
+            Keyboard.Focus(taskName);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Same(taskName, Keyboard.FocusedElement);
+            AssertIdle();
+
+            void AssertIdle()
+            {
+                Assert.Equal(Visibility.Visible, formatted.Visibility);
+                Assert.Equal(Colors.Transparent, Assert.IsType<SolidColorBrush>(picker.Foreground).Color);
+            }
+        }
+        finally
+        {
+            model.StopWatchingTaskData();
+        }
+    });
+
+    private static void LoadResources()
+    {
+        var resources = Application.Current.Resources;
+        if (resources.Contains("TaskPickerResourcesLoaded")) return;
+        foreach (string source in new[]
+        {
+            "MaterialDesignThemes.Wpf;component/Themes/MaterialDesign3.Defaults.xaml",
+            "TaskFocusDesktop;component/Styles/Colors.xaml",
+            "TaskFocusDesktop;component/Styles/Fonts.xaml",
+            "TaskFocusDesktop;component/Styles/Buttons.xaml",
+            "TaskFocusDesktop;component/Styles/Texts.xaml"
+        })
+            resources.MergedDictionaries.Add(new() { Source = new Uri("pack://application:,,,/" + source) });
+        resources["IsNullConverterInstance"] = new IsNullConverter();
+        resources["InverseBooleanConverter"] = new InverseBooleanConverter();
+        resources["DueTextStrConverter"] = new DueTextStrConverter();
+        resources["DueTextColorConverter"] = new DueTextColorConverter();
+        resources["TaskPickerResourcesLoaded"] = true;
+    }
+}

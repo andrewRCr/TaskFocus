@@ -403,6 +403,8 @@
                                                          Converter={StaticResource IsNullConverterInstance}}" 
                                                          Value="False" />
                                     <Condition Binding="{Binding RelativeSource={RelativeSource Self}, Path=IsMouseOver}" Value="False"/>
+                                    <Condition Binding="{Binding ElementName=dueDatePicker, Path=IsKeyboardFocusWithin}" Value="False" />
+                                    <Condition Binding="{Binding ElementName=dueDatePicker, Path=IsDropDownOpen}" Value="False" />
                                 </MultiDataTrigger.Conditions>
                                 <MultiDataTrigger.Setters>
                                     <Setter TargetName="dueDatePicker" Property="Foreground" Value="Transparent" />
