@@ -57,12 +57,12 @@ Style="background-color: var(--mud-palette-background)" >
                 @bind-Errors="@_newTaskErrors" 
                 Model="_newTask">
 
-                    <MudGrid Justify="Justify.SpaceAround" Spacing="@(_gridSpacing)">
+                    <MudGrid Justify="Justify.FlexStart" Spacing="@(_gridSpacing)">
 
                         @if (_newTaskInputsVisible)
                         {
                             <!-- taskName input -->
-                            <MudItem xs="12" sm="5" md="3" lg="3" xl="3">
+                            <MudItem xs="12">
 
                                 <MudTextField @bind-Value="_newTask.TaskName"
                                 data-save-editor="@(_draftEditor + "-name")"
@@ -76,7 +76,7 @@ Style="background-color: var(--mud-palette-background)" >
                             </MudItem>
 
                             <!-- projectName input-->
-                            <MudItem xs="12" sm="5" md="3" lg="3" xl="3">
+                            <MudItem xs="12" sm="6" md="5">
 
                                 <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
                                 SaveKey="@(_draftEditor + "-project")" data-save-editor="@(_draftEditor + "-project")"
@@ -101,7 +101,7 @@ Style="background-color: var(--mud-palette-background)" >
                             </MudItem>
 
                             <!-- contextName input-->
-                            <MudItem xs="12" sm="5" md="3" lg="3" xl="3">
+                            <MudItem xs="12" sm="6" md="4">
 
                                 <CollectionAutocomplete @ref="_contextSelectInput"
                                 SaveKey="@(_draftEditor + "-context")" data-save-editor="@(_draftEditor + "-context")"
@@ -126,7 +126,7 @@ Style="background-color: var(--mud-palette-background)" >
                             </MudItem>
 
                             <!-- due date input -->
-                            <MudItem xs="12" sm="5" md="2" lg="2" xl="2">
+                            <MudItem xs="12" sm="6" md="3">
 
                                 <div data-save-editor="@(_draftEditor + "-date")" data-confirm-date-on-space="true">
                                 <TaskDueDatePicker @ref="_datePicker"

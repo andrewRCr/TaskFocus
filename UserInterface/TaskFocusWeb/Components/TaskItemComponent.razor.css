@@ -90,6 +90,11 @@
     color: var(--mud-palette-text-secondary);
 }
 
+/* on the field itself: a line set around a field doesn't reach the text in it */
+.completed .task-name ::deep .mud-input-slot {
+    text-decoration: line-through;
+}
+
 .task-fields {
     display: flex;
     align-items: center;
