@@ -17,7 +17,8 @@ namespace TaskFocusDesktop.Utilities
                     if (dueDateValue == DateTime.Today) { return "Today"; }
                     else if (dueDateValue == DateTime.Today.AddDays(1)) { return "Tomorrow"; }
                     else if (dueDateValue == DateTime.Today.AddDays(-1)) { return "Yesterday"; }
-                    else { return dueDateValue.ToShortDateString()!; }
+                    // in English, like the words beside it
+                    else { return dueDateValue.ToString(dueDateValue.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture); }
                 }
             }
             

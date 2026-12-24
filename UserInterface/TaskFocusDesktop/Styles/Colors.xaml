@@ -26,9 +26,6 @@
     <Color x:Key="ForegroundTertiary">#9090a0</Color>
     <SolidColorBrush x:Key="ForegroundTertiaryBrush" Color="{StaticResource ForegroundTertiary}" /> 
 
-    <Color x:Key="ForegroundCompleted">#b6b6c2</Color>
-    <SolidColorBrush x:Key="ForegroundCompletedBrush" Color="{StaticResource ForegroundCompleted}" /> 
-
     <!-- a completed task's fields are disabled, which MaterialDesign draws at 56%: white comes out a readable grey, about 4.9:1 on a task row -->
     <Color x:Key="ForegroundCompletedTask">#ffffff</Color>
     <SolidColorBrush x:Key="ForegroundCompletedTaskBrush" Color="{StaticResource ForegroundCompletedTask}" />

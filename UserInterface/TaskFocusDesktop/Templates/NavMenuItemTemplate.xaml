@@ -88,17 +88,13 @@
                 <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundHighlightBrush}" />
             </Trigger>
 
-            <Trigger Property="Content" SourceName="HeaderText" Value="[ Completed ]">
-                <Setter Property="TextBlock.FontStyle" Value="Italic" />
-            </Trigger>
-
             <MultiTrigger>
                 <MultiTrigger.Conditions>
-                    <Condition Property="Content" SourceName="HeaderText" Value="[ Completed ]"/>
+                    <Condition Property="Content" SourceName="HeaderText" Value="Completed"/>
                     <Condition Property="IsChecked" Value="False" />
                 </MultiTrigger.Conditions>
                 <MultiTrigger.Setters>
-                    <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundCompletedBrush}" />
+                    <Setter Property="TextBlock.Foreground" Value="{StaticResource ForegroundMainBrush}" />
                 </MultiTrigger.Setters>
             </MultiTrigger>
 

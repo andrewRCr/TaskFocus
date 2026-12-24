@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -99,6 +100,30 @@ public sealed class TaskDueDateTests
             model.StopWatchingTaskData();
         }
     });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(-1)]
+    public void DueDateReadsAsMonthAndDay(int yearsAway)
+    {
+        // June, or September while June is close enough for a word such as "Today"
+        var (month, name) = DateTime.Today.Month == 6 ? (9, "Sep") : (6, "Jun");
+        var due = new DateTime(DateTime.Today.Year + yearsAway, month, 9);
+
+        var machine = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+        try
+        {
+            var text = new DueTextStrConverter().Convert(due, typeof(string), null!, CultureInfo.CurrentCulture);
+
+            Assert.Equal(yearsAway == 0 ? $"{name} 9" : $"{name} 9, {due.Year}", text);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = machine;
+        }
+    }
 
     private static void LoadResources()
     {

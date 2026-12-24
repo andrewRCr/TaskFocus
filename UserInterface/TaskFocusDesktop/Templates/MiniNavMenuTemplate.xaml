@@ -129,12 +129,12 @@
             </MenuItem>
 
             <MenuItem Header="Completed" 
-                      Foreground="{StaticResource ForegroundCompletedBrush}"
+                      Foreground="{StaticResource ForegroundMainBrush}"
                       Template="{StaticResource MiniNavMenuItem_Template}"
                       Command="{Binding SwitchToCompletedViewCommand}">
 
                 <MenuItem.Icon>
-                    <materialDesign:PackIcon Kind="PlaylistCheck" Foreground="{StaticResource ForegroundCompletedBrush}" Style="{StaticResource MiniNavMenuIconStyle}" />
+                    <materialDesign:PackIcon Kind="PlaylistCheck" Style="{StaticResource MiniNavMenuIconStyle}" />
                 </MenuItem.Icon>
 
             </MenuItem>
