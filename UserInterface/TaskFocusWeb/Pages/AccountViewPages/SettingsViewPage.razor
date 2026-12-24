@@ -133,6 +133,7 @@
                                 Variant="Variant.Text"
                                 Margin="Margin.Dense"
                                 HelperText="Email Address"
+                                Sizing="InputSizing.Auto"
                                 @bind-Value="LocalCurrentUser.Email" />
                             </div>
                         </div>
@@ -146,7 +147,7 @@
                             Update email
                         </MudButton>
 
-                        <MudButton Class="mt-5 ml-4"
+                        <MudButton Class="@(DemoSignIn.IsDemo(SignedInUser.Id) ? "d-none" : "mt-5 ml-4")"
                         Variant="Variant.Filled"
                         ButtonType="ButtonType.Button"
                         OnClick="OpenUpdatePasswordDialog"

@@ -70,6 +70,18 @@
                 document.querySelector(".mud-popover-open .calendar-cancel")?.click();
             }, true);
             app.addEventListener("focusout", event => event.target === typedOver && (typedOver = null), true);
+
+            // where a calendar fits neither above nor below its field, MudBlazor can leave its buttons under the window's edge, and a short page can't
+            // scroll to them, so it moves up by what is missing each time it is placed or the window changes size
+            const openCalendar = ".mud-popover-open:has(.mud-picker-calendar)";
+            const keepOnScreen = calendar => {
+                const moved = parseFloat(calendar.style.translate.split(" ")[1]) || 0;
+                const move = Math.min(0, Math.floor(innerHeight - 5 - (calendar.getBoundingClientRect().bottom - moved)));
+                if (move !== moved) calendar.style.translate = move ? `0 ${move}px` : "";
+            };
+            new MutationObserver(changes => new Set(changes.map(change => change.target)).forEach(target => target.matches(openCalendar) && keepOnScreen(target)))
+                .observe(app, { subtree: true, attributeFilter: ["style", "class"] });
+            window.addEventListener("resize", () => document.querySelectorAll(openCalendar).forEach(keepOnScreen));
         }
     </script>
     <script>
