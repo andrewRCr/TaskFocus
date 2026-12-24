@@ -32,8 +32,14 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
 
     private async Task CommitText()
     {
-        await CloseMenuAsync();
-        if (ErrorState.Value || ReadText == ReadValue?.Name) return;
+        // not awaited before the text is saved: Back or Log Out can take the field away while the list closes
+        var closing = CloseMenuAsync();
+        if (!ErrorState.Value && ReadText != ReadValue?.Name) await CommitChangedText();
+        await closing;
+    }
+
+    private async Task CommitChangedText()
+    {
         var version = SaveKey == null ? 0 : SaveGuard.Capture(SaveKey);
         if (CollectionNames.ResolvePickerText(Choices, ReadText, IsProject) is { } row)
         {
