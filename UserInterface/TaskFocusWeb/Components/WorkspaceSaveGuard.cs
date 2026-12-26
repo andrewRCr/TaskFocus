@@ -23,12 +23,13 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
             if (schedule.Retrying) return "Not saved. Trying again…";
             if (snapshot.Pending && schedule.Saving) return "Saving…";
             if (snapshot.Pending || _module?.Invoke<bool>("hasEditorChanges") == true) return "Not saved yet";
-            return _keptTask ? "New task not added" : Saved;
+            return _keptTask ? NotAdded : Saved;
         }
     }
 
-    private const string Saved = "Saved";
-    // without its module it can't tell
+    private const string Saved = "Saved", NotAdded = "New task not added";
+    // without its module it can't tell. a new task put aside isn't an edit
+    public bool EditsSaved => _module != null && Status is Saved or NotAdded;
     public bool AllSaved => _module != null && Status == Saved;
 
     public Task Initialize() => _initialization ??= LoadModule();

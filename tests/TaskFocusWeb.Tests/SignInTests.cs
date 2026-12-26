@@ -30,6 +30,19 @@ public sealed class SignInTests(WebFixture web) : WebTest(web)
         await Expect(LogOut).ToBeVisibleAsync();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("first")]
+    [InlineData("second")]
+    public async Task AUsedConfirmationLinkAsksForASignInUnlessThatAccountIsSignedIn(string? signedIn)
+    {
+        if (signedIn != null) await SignIn(signedIn);
+        await Page.GotoAsync($"/unconfirmedemail?email={WebApi.Email("first").ToUpperInvariant()}&token=used");
+        await Expect(Page.GetByRole(AriaRole.Status).Filter(new() { HasText = "Email confirmed." }))
+            .ToHaveTextAsync(signedIn == "first" ? "Email confirmed." : "Email confirmed. Please log in to continue.");
+        await Expect(signedIn == null ? Button("Sign in") : LogOut).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task LoggingOutReturnsToTheStartPageAndBackDoesNotBringTheTasksBack()
     {

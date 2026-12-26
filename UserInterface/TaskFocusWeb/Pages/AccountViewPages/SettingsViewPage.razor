@@ -354,11 +354,11 @@
         DateTimeOffset lastSync = DataService.GetDataStateLastSync();
         string dateStr = string.Empty;
 
-        if (lastSync.DateTime.Date == DateTime.Today) dateStr = "Today";
-        else if (lastSync.DateTime.Date == DateTime.Today.AddDays(-1)) dateStr = "Yesterday";
-        else dateStr = lastSync.DateTime.ToShortDateString();
+        if (lastSync.LocalDateTime.Date == DateTime.Today) dateStr = "Today";
+        else if (lastSync.LocalDateTime.Date == DateTime.Today.AddDays(-1)) dateStr = "Yesterday";
+        else dateStr = lastSync.LocalDateTime.ToShortDateString();
 
-        _lastSyncStr = dateStr + ", " + lastSync.DateTime.ToShortTimeString();
+        _lastSyncStr = dateStr + ", " + lastSync.LocalDateTime.ToShortTimeString();
     }
 
     private void GetLastSyncResultStr()

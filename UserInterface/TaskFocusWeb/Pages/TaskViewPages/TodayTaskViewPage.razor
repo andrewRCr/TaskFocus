@@ -65,6 +65,15 @@
         LoadAllLocalData();
     }
 
+    protected override bool HandleAppStateChanged(string propertyName, AppState appState)
+    {
+        if (propertyName != nameof(AppState.StartNewDay) || !DataService.IsDataStateLoaded()) return base.HandleAppStateChanged(propertyName, appState);
+        // rows that no longer belong go at once: by the next sync, which adds the new ones, someone could be typing in them
+        var today = DataService.GetTodayTasks();
+        _todayTasks = _todayTasks?.Where(today.Contains).ToList();
+        return true;
+    }
+
     protected override bool IsLocalDataLoaded()
     {
         return _todayTasks != null && LocalProjects != null && LocalContexts != null;
