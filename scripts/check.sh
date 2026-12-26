@@ -98,7 +98,8 @@ case "$check" in
     run=("$dotnet" test tests/TaskFocusDesktop.Tests/TaskFocusDesktop.Tests.csproj "${common[@]}"
       --runtime win-x64 -p:SelfContained=true --blame-hang-timeout 90s --blame-hang-dump-type none "$@")
     # the tests open windows, which would take the keyboard from whoever is using the computer; nobody uses GitHub's
-    if [ -z "${GITHUB_ACTIONS:-}" ]; then
+    if [ "${GITHUB_ACTIONS:-}" != true ]; then
+      run[0]=$(cygpath -w "$dotnet")
       run=(powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/hidden-desktop.ps1 -- "${run[@]}")
     fi
     exec "${run[@]}"

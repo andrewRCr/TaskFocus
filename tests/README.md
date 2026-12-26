@@ -41,9 +41,9 @@ requests into `main`. The web test project is outside the solution used by Azure
 
 The desktop tests run the WPF views and view models on a shared STA dispatcher, some of them in real windows. The
 script runs them on a Windows desktop of their own that isn't shown (`scripts/hidden-desktop.ps1`), so they don't take
-the keyboard from whoever is using the computer, and a locked screen or another program's window can't disturb them.
-They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows, on its usual desktop, for pull
-requests into `main`. The desktop test project is outside the solution used by Azure Pipelines.
+the keyboard from whoever is using the computer, and neither a locked screen nor another program's window takes it from
+them. They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows, on its usual desktop, for
+pull requests into `main`. The desktop test project is outside the solution used by Azure Pipelines.
 
 Azure Pipelines builds, tests and deploys `main`. Its Ubuntu `Test` job runs unit and integration tests through
 the script alongside the Windows build and publishes TRX and Cobertura results. Deployment requires the whole

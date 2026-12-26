@@ -477,8 +477,13 @@ public sealed class TypedTextTests
 
         internal async Task PressToday(bool menuHasTheKeyboard)
         {
-            if (menuHasTheKeyboard) GiveMenuTheKeyboard();
-            ((IInvokeProvider)new MenuItemAutomationPeer(Today)).Invoke();
+            if (menuHasTheKeyboard)
+            {
+                // a press would give the keyboard to the real menu
+                GiveMenuTheKeyboard();
+                Today.Command.Execute(null);
+            }
+            else ((IInvokeProvider)new MenuItemAutomationPeer(Today)).Invoke();
             for (int i = 0; i < 50 && Shell.ActiveMainContentView != MainContentView.Today; i++) await Settle();
             Assert.Equal(MainContentView.Today, Shell.ActiveMainContentView);
             Root.Children.Remove(_page);

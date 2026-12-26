@@ -15,28 +15,25 @@ public static class HiddenDesktop
 {
     public static int Run(string commandLine)
     {
-        // both close with this process, however it ends: the job then ends every program still running in it, and Windows
-        // removes a desktop nothing uses
+        // this process joins the job first, so everything it starts is in it too. the job closes when this process ends,
+        // however it ends, and takes the rest with it; Windows then removes the desktop, which nothing uses any more
         IntPtr job = Check(CreateJobObjectW(IntPtr.Zero, null));
-        string name = "TaskFocus-" + Process.GetCurrentProcess().Id;
-        Check(CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero));
-
         var limits = new JobLimits { LimitFlags = KillOnJobClose };
         Check(SetInformationJobObject(job, ExtendedLimitInformation, ref limits, Marshal.SizeOf(limits)));
+        Process self = Process.GetCurrentProcess();
+        Check(AssignProcessToJobObject(job, self.Handle));
+
+        string name = "TaskFocus-" + self.Id;
+        Check(CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero));
+
+        // Ctrl+C reaches the program as well: wait for it to stop, so its exit code counts and not PowerShell's 0
+        Console.CancelKeyPress += (sender, e) => e.Cancel = true;
 
         var startup = new StartupInfo { Desktop = name, Flags = UseStdHandles,
             StdInput = Inheritable(-10), StdOutput = Inheritable(-11), StdError = Inheritable(-12) };
         startup.Size = Marshal.SizeOf(startup);
         ProcessInformation program;
-        // suspended until it is in the job, so nothing it starts can be left out
-        Check(CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, CreateSuspended, IntPtr.Zero, null, ref startup, out program));
-        if (!AssignProcessToJobObject(job, program.Process))
-        {
-            var error = new Win32Exception();
-            TerminateProcess(program.Process, 1);
-            throw error;
-        }
-        ResumeThread(program.Thread);
+        Check(CreateProcessW(null, new StringBuilder(commandLine), IntPtr.Zero, IntPtr.Zero, true, 0, IntPtr.Zero, null, ref startup, out program));
 
         WaitForSingleObject(program.Process, Infinite);
         int exitCode;
@@ -54,7 +51,7 @@ public static class HiddenDesktop
     private static IntPtr Check(IntPtr handle) { Check(handle != IntPtr.Zero); return handle; }
     private static void Check(bool succeeded) { if (!succeeded) throw new Win32Exception(); }
 
-    private const uint GenericAll = 0x10000000, KillOnJobClose = 0x2000, CreateSuspended = 0x4, Infinite = 0xFFFFFFFF;
+    private const uint GenericAll = 0x10000000, KillOnJobClose = 0x2000, Infinite = 0xFFFFFFFF;
     private const int ExtendedLimitInformation = 9, UseStdHandles = 0x100, HandleFlagInherit = 1;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -96,8 +93,6 @@ public static class HiddenDesktop
         bool inheritHandles, uint flags, IntPtr environment, string directory, ref StartupInfo startup, out ProcessInformation information);
     [DllImport("kernel32.dll")] private static extern IntPtr GetStdHandle(int handle);
     [DllImport("kernel32.dll")] private static extern bool SetHandleInformation(IntPtr handle, int mask, int flags);
-    [DllImport("kernel32.dll")] private static extern uint ResumeThread(IntPtr thread);
-    [DllImport("kernel32.dll")] private static extern bool TerminateProcess(IntPtr process, int exitCode);
     [DllImport("kernel32.dll")] private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(IntPtr process, out int exitCode);
 }
