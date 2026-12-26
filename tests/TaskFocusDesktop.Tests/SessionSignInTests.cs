@@ -700,7 +700,7 @@ public sealed class SessionSignInTests
                 f.Server.SettingsBearers.Clear();
                 IoC.GetInstance = (type, _) => type.Name switch
                 {
-                    nameof(AuthWidgetViewModel) => new AuthWidgetViewModel(f.User, f._events, f._app, f.Session.Data),
+                    nameof(AuthWidgetViewModel) => new AuthWidgetViewModel(f.User, f._events, f._app, f.Session.Data, f.Session.State),
                     nameof(NavMenuViewModel) => new NavMenuViewModel(f._events, f._app),
                     nameof(InboxViewModel) => new InboxViewModel(f._events, f._app, null!, f.Session.State, f.Session.Data, f.Session.Helper),
                     nameof(LoginWidgetViewModel) => new LoginWidgetViewModel(f.Api, null!, f._events, f._app, f.Session.Data, f.SavedSignIn),
