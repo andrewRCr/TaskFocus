@@ -3,6 +3,7 @@
 @inject SessionLogout Logout
 @inject WorkspaceSaveGuard SaveGuard
 @inject IDataService DataService
+@inject IDataState DataState
 @inject IDataSyncService DataSyncService
 @inject AuthenticationStateProvider AuthenticationProvider
 @inject IBrowserViewportService BrowserViewport
@@ -216,6 +217,7 @@
         }
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
+        DataState.DataStateChanged += InitialLoadStateChanged;
     }
 
     protected override Task OnInitializedAsync() => SaveGuard.Initialize();
@@ -224,6 +226,24 @@
     {
         Logout.Changed -= LogoutChanged;
         DataSyncService.CollectionEditLost -= ShowCollectionLoss;
+        DataState.DataStateChanged -= InitialLoadStateChanged;
+    }
+
+    private void InitialLoadStateChanged(string propertyName, IDataState dataState)
+    {
+        if (propertyName != nameof(EDataRefreshType.SyncStatus) ||
+            DataService.GetCurrentSyncStatus() != ESyncStatus.Synchronized)
+            return;
+
+        var session = DataService.SessionToken;
+        _ = InvokeAsync(() =>
+        {
+            if (session.IsCancellationRequested || _initialLoadError is null || !DataService.IsDataStateLoaded())
+                return;
+
+            _initialLoadError = null;
+            StateHasChanged();
+        });
     }
 
     private void ShowCollectionLoss(CancellationToken session, string message) => _ = InvokeAsync(() =>
@@ -376,7 +396,7 @@
         {
             var success = await DataSyncService.TrySync(onFailure: error =>
             {
-                if (session.IsCancellationRequested) return;
+                if (session.IsCancellationRequested || DataService.IsDataStateLoaded()) return;
                 _initialLoadError = error switch
                 {
                     HttpRequestException requestError when ApiRequest.IsServiceFailure(requestError) =>

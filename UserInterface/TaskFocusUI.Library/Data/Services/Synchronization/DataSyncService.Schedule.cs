@@ -153,7 +153,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private async Task<bool> TrySyncCore(ClientSession session, Action<Exception>? onFailure)
         {
             bool initial = _dataState.GetLastSync() == DateTimeOffset.MinValue;
-            if (initial && _hasLoadedSession) StartTimer(session);
+            if (initial) StartTimer(session);
 
             for (int i = 0; i < 3; i++)
             {
@@ -199,8 +199,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
             _dataState.SetLastSync(Clock.GetLocalNow());
             _dataState.SetLastSyncResult(new DataSyncResult());
             _dataState.SetCurrentSyncStatus(ESyncStatus.Synchronized);
-            _hasLoadedSession = true;
-            StartTimer(session);
         }
 
         private void StartTimer(ClientSession session)
@@ -213,6 +211,7 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private async Task PeriodicSync(ClientSession session)
         {
             using var timer = new PeriodicTimer(TimeSpan.FromSeconds(_dataState.GetSyncIntervalSeconds()), Clock);
+            using var stopTimer = session.Token.Register(timer.Dispose);
             try
             {
                 while (await timer.WaitForNextTickAsync(session.Token))
