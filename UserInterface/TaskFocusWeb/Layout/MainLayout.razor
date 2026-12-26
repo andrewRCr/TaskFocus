@@ -235,10 +235,21 @@
         var day = DateTime.Today;
         while (await _everyMinute.WaitForNextTickAsync())
         {
+            FollowTimeZone();
             if (DateTime.Today == day) continue;
             day = DateTime.Today;
             AppState.StartNewDay();
         }
+    }
+
+    // the browser notices when the computer changes time zone, but .NET would keep the one it started with. a day that goes back takes rows out of
+    // Today, so this waits until nothing in them is half-typed or unsent
+    private void FollowTimeZone()
+    {
+        var zone = ((IJSInProcessRuntime)JS).Invoke<string>("taskFocus.timeZone");
+        if (zone == Environment.GetEnvironmentVariable("TZ") || !SaveGuard.EditsSaved || !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) return;
+        Environment.SetEnvironmentVariable("TZ", zone);
+        TimeZoneInfo.ClearCachedData();
     }
 
     public void Dispose()

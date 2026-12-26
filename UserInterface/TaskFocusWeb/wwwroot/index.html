@@ -136,6 +136,7 @@
                 isLogoutPage,
                 consumeLogout,
                 prefersDark: () => matchMedia("(prefers-color-scheme: dark)").matches,
+                timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
                 setLogoutInProgress(active) {
                     logoutInProgress = active;
                 },
