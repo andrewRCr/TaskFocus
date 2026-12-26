@@ -105,15 +105,9 @@ public sealed class TypedTextTests
     public Task AnotherPageLeavesTheKeyboardInTheMenu() => WpfThread.Run(async () =>
     {
         using var f = await Fixture.Open(MainContentView.Inbox);
-        // stands in for the menu, which gives the keyboard back when it can't capture the mouse, as while the screen is locked
-        var entry = new Button();
-        var menu = new StackPanel { Children = { entry } };
-        FocusManager.SetIsFocusScope(menu, true);
-        f.Root.Children.Insert(0, menu);
         var box = f.TaskName(1);
         await f.Type(box, "New name");
-        Keyboard.Focus(entry);
-        Assert.Same(entry, Keyboard.FocusedElement);
+        var entry = f.GiveMenuTheKeyboard();
         Assert.Same(box, TypedText.BoxInUse(f.Window));
 
         await f.Shell.SwitchMainContentView(MainContentView.Today);
@@ -128,7 +122,7 @@ public sealed class TypedTextTests
         using var f = await Fixture.Open(MainContentView.Inbox);
         var due = DateTime.Today.AddDays(9);
         await f.Type(f.DueDate(1), due.ToShortDateString());
-        if (menuHasTheKeyboard) Keyboard.Focus(f.Today);
+        if (menuHasTheKeyboard) f.GiveMenuTheKeyboard();
         Assert.True(await f.Shell.RequestCloseAsync());
         Assert.Equal(due, f.Stored(1)!.DueDate);
     });
@@ -469,9 +463,21 @@ public sealed class TypedTextTests
             await Settle();
         }
 
+        // a stand-in: the real menu gives the keyboard back when it can't capture the mouse, as on a desktop that isn't shown
+        internal Button GiveMenuTheKeyboard()
+        {
+            var entry = new Button();
+            var menu = new StackPanel { Children = { entry } };
+            FocusManager.SetIsFocusScope(menu, true);
+            Root.Children.Insert(0, menu);
+            Keyboard.Focus(entry);
+            Assert.Same(entry, Keyboard.FocusedElement);
+            return entry;
+        }
+
         internal async Task PressToday(bool menuHasTheKeyboard)
         {
-            if (menuHasTheKeyboard) Keyboard.Focus(Today);
+            if (menuHasTheKeyboard) GiveMenuTheKeyboard();
             ((IInvokeProvider)new MenuItemAutomationPeer(Today)).Invoke();
             for (int i = 0; i < 50 && Shell.ActiveMainContentView != MainContentView.Today; i++) await Settle();
             Assert.Equal(MainContentView.Today, Shell.ActiveMainContentView);
