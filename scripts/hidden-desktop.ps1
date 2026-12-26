@@ -26,8 +26,8 @@ public static class HiddenDesktop
         string name = "TaskFocus-" + self.Id;
         Check(CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, GenericAll, IntPtr.Zero));
 
-        // Ctrl+C reaches the program as well: wait for it to stop, so its exit code counts and not PowerShell's 0
-        Console.CancelKeyPress += (sender, e) => e.Cancel = true;
+        // PowerShell itself would end with 0 on Ctrl+C, as if the program had succeeded
+        Console.CancelKeyPress += (sender, e) => Environment.Exit(130);
 
         var startup = new StartupInfo { Desktop = name, Flags = UseStdHandles,
             StdInput = Inheritable(-10), StdOutput = Inheritable(-11), StdError = Inheritable(-12) };
