@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # run one TaskFocus check from the repository root, locally, in CI or on an arc-offload runner
 #
-#   scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web> [extra dotnet arguments...]
+#   scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web|web-tests> [extra dotnet arguments...]
 #   scripts/check.sh probe <script.py> [arguments...]
 #
 # arc-offload routes by this script's path and the subcommand, so keep both stable. the exit status is the
@@ -9,7 +9,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web> [extra dotnet arguments...]" >&2
+  echo "usage: scripts/check.sh <unit|integration|build-api|build-desktop|desktop-tests|publish-web|web-tests> [extra dotnet arguments...]" >&2
   echo "       scripts/check.sh probe <script.py> [arguments...]" >&2
   exit 2
 }
@@ -47,11 +47,15 @@ esac
 
 ulimit -n "$(ulimit -Hn)" 2>/dev/null || true
 
-# one Playwright release everywhere, so every runner drives the same Chromium build
+# one Playwright release everywhere, so every runner drives the same Chromium build; the web tests reference the .NET release
+# with that build, so change the two together
 playwright=playwright==1.65.2
 
 # Release builds, and no MSBuild node or compiler server outlives the run
 common=(--configuration Release --disable-build-servers -nodeReuse:false -p:UseSharedCompilation=false)
+
+# inside the checkout (ignored), because an offloaded run works in a snapshot of it
+publish_web=("$dotnet" publish UserInterface/TaskFocusWeb/TaskFocusWeb.csproj "${common[@]}" --output artifacts/publish-web)
 
 # with Ryuk off, a cancelled run leaves its SQL Server container behind. remove test containers older than
 # 30 minutes; younger ones may belong to a run that is still going.
@@ -95,9 +99,19 @@ case "$check" in
       --runtime win-x64 -p:SelfContained=true --blame-hang-timeout 90s --blame-hang-dump-type none "$@"
     ;;
   publish-web)
-    # inside the checkout (ignored), because an offloaded run works in a snapshot of it
-    exec "$dotnet" publish UserInterface/TaskFocusWeb/TaskFocusWeb.csproj "${common[@]}" \
-      --output artifacts/publish-web "$@"
+    exec "${publish_web[@]}" "$@"
+    ;;
+  web-tests)
+    # a runner keeps the last run's output, which could stand in for a file the app no longer has
+    rm -rf artifacts/publish-web
+    "${publish_web[@]}"
+    project=tests/TaskFocusWeb.Tests
+    "$dotnet" build "$project/TaskFocusWeb.Tests.csproj" "${common[@]}"
+    # Playwright's own installer, without its PowerShell wrapper; a no-op when this release's Chromium is already there
+    driver=$project/bin/Release/net10.0/.playwright
+    "$driver"/node/*/node "$driver/package/cli.js" install --only-shell chromium
+    # a run that finds no tests would pass otherwise
+    exec "$dotnet" test "$project/TaskFocusWeb.Tests.csproj" "${common[@]}" --no-build "$@" -- RunConfiguration.TreatNoTestsAsError=true
     ;;
   probe)
     # a Python Playwright script, such as a browser check against a published build. arc-offload runners get a

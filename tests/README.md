@@ -10,6 +10,7 @@ scripts/check.sh build-api
 scripts/check.sh build-desktop   # cross-targets win-x64 when not on Windows
 scripts/check.sh desktop-tests   # Windows only, run from Bash
 scripts/check.sh publish-web     # writes artifacts/publish-web
+scripts/check.sh web-tests       # publishes the web app and tests it in Chromium
 scripts/check.sh probe review-probes/check.py   # a Python Playwright script (needs uv)
 ```
 
@@ -29,6 +30,14 @@ removes test containers a cancelled run left behind more than 30 minutes earlier
 
 The API fixture uses a disposable SQL Server, applies the Identity migrations, and reads the TaskFocusData scripts
 directly from the checkout. Email stays in memory.
+
+The web tests drive the published web app in headless Chromium, through Playwright for .NET. A small server in the test
+process serves the app and answers its API requests from the client tests' in-memory fixtures, on one `localhost`
+address, so they need no API, database or network. Each test signs in to accounts of its own, and at most three run at
+once. The first run downloads Chromium; after that it is reused until the Playwright version changes. Keep that version
+on the Chromium build that `probe` uses. To run some of the tests, pass a filter:
+`scripts/check.sh web-tests --filter "FullyQualifiedName~SignInTests"`. GitHub Actions runs them on Linux for pull
+requests into `main`. The web test project is outside the solution used by Azure Pipelines.
 
 The desktop tests run the WPF views and view models on a shared STA dispatcher without opening a window.
 They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows for pull requests into
