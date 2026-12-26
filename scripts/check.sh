@@ -95,8 +95,13 @@ case "$check" in
       --runtime win-x64 -p:EnableWindowsTargeting=true "$@"
     ;;
   desktop-tests)
-    exec "$dotnet" test tests/TaskFocusDesktop.Tests/TaskFocusDesktop.Tests.csproj "${common[@]}" \
-      --runtime win-x64 -p:SelfContained=true --blame-hang-timeout 90s --blame-hang-dump-type none "$@"
+    run=("$dotnet" test tests/TaskFocusDesktop.Tests/TaskFocusDesktop.Tests.csproj "${common[@]}"
+      --runtime win-x64 -p:SelfContained=true --blame-hang-timeout 90s --blame-hang-dump-type none "$@")
+    # the tests open windows, which would take the keyboard from whoever is using the computer; nobody uses GitHub's
+    if [ -z "${GITHUB_ACTIONS:-}" ]; then
+      run=(powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/hidden-desktop.ps1 -- "${run[@]}")
+    fi
+    exec "${run[@]}"
     ;;
   publish-web)
     exec "${publish_web[@]}" "$@"

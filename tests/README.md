@@ -39,9 +39,11 @@ on the Chromium build that `probe` uses. To run some of the tests, pass a filter
 `scripts/check.sh web-tests --filter "FullyQualifiedName~SignInTests"`. GitHub Actions runs them on Linux for pull
 requests into `main`. The web test project is outside the solution used by Azure Pipelines.
 
-The desktop tests run the WPF views and view models on a shared STA dispatcher without opening a window.
-They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows for pull requests into
-`main`. The desktop test project is outside the solution used by Azure Pipelines.
+The desktop tests run the WPF views and view models on a shared STA dispatcher, some of them in real windows. The
+script runs them on a Windows desktop of their own that isn't shown (`scripts/hidden-desktop.ps1`), so they don't take
+the keyboard from whoever is using the computer, and a locked screen or another program's window can't disturb them.
+They use the client tests' in-memory HTTP fixtures. GitHub Actions runs them on Windows, on its usual desktop, for pull
+requests into `main`. The desktop test project is outside the solution used by Azure Pipelines.
 
 Azure Pipelines builds, tests and deploys `main`. Its Ubuntu `Test` job runs unit and integration tests through
 the script alongside the Windows build and publishes TRX and Cobertura results. Deployment requires the whole
