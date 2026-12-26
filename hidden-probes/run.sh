@@ -9,44 +9,11 @@ usual() { GITHUB_ACTIONS=true bash scripts/check.sh desktop-tests "$@"; }
 T=$(mktemp -d); say() { echo "##### $* $(date +%T)"; }
 ps hidden-probes/state.ps1 start
 
-say "pass-through"
-bash=$(command -v bash)
-script='printf "[%s]" "$@"; printf "ä\nno line end"; printf "to stderr: ä" >&2; exit 7'
-set -- "a b" 'c|d' 'e"f' "" '-p:X=true' '-nodeReuse:false' 'Name~A&B' 'back\slash\' '100%' '--' 'x -- y'
-"$bash" -c "$script" _ "$@" > $T/o1 2> $T/e1 < /dev/null; a=$?
-hidden "$bash" -c "$script" _ "$@" > $T/o2 2> $T/e2 < /dev/null; b=$?
-echo "RESULT exit direct=$a hidden=$b stdout $(cmp $T/o1 $T/o2 && echo same) stderr $(cmp $T/e1 $T/e2 && echo same)"; cat $T/o2; echo; cat $T/e2; echo
-echo typed | hidden "$bash" -c 'read -r x; echo "RESULT stdin $x"'
-hidden no-such-program.exe > $T/o 2>&1; echo "RESULT missing program exit=$?"; head -4 $T/o
-
-say "a run that can't start"
-real --no-such-option > $T/o1 2>&1; a=$?
-usual --no-such-option > $T/o2 2>&1; b=$?
-echo "RESULT exit hidden=$a direct=$b output $(diff $T/o1 $T/o2 > $T/d && echo same || head -5 $T/d)"; grep -m2 -i error $T/o1
-
-say "a passing and a failing test"
-real --filter "FullyQualifiedName~HiddenCheck.Passes" > $T/o 2>&1; echo "RESULT pass exit=$?"; grep -E 'Passed!|Failed!' $T/o
-real --filter "FullyQualifiedName~HiddenCheck.Fails|FullyQualifiedName~HiddenCheck.Passes" > $T/o 2>&1; a=$?
-usual --filter "FullyQualifiedName~HiddenCheck.Fails|FullyQualifiedName~HiddenCheck.Passes" > $T/o2 2>&1; b=$?
-echo "RESULT fail exit hidden=$a direct=$b"; grep -E 'Passed!|Failed!|on purpose' $T/o; echo "differing lines without times:"; diff <(sed -E 's/[0-9:.]+ ?(sec|ms|s)?\b//g' $T/o) <(sed -E 's/[0-9:.]+ ?(sec|ms|s)?\b//g' $T/o2) | head -10
-ps hidden-probes/state.ps1 after-tests
-
-for how in tree launcher; do
-  say "stopped: $how"
-  real --filter "FullyQualifiedName~HiddenCheck.Hangs" > $T/o 2>&1 &
-  run=$!; for i in $(seq 60); do sleep 1; tasklist //FI "IMAGENAME eq TaskFocusDesktop.Tests.exe" 2>/dev/null | grep -qi TaskFocus && break; done
-  sleep 3; ps hidden-probes/state.ps1 running
-  pid=$(powershell.exe -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \"Name='powershell.exe' AND CommandLine LIKE '%hidden-desktop.ps1%'\" | Where-Object ProcessId -ne \$PID | Select-Object -First 1).ProcessId" | tr -d '\r')
-  if [ $how = tree ]; then taskkill //T //F //PID "$pid" > /dev/null 2>&1; else taskkill //F //PID "$pid" > /dev/null 2>&1; fi
-  echo "killed $pid: $?"; sleep 2; ps hidden-probes/state.ps1 "stopped-$how"; wait $run; echo "RESULT stopped exit=$?"
-done
-
-say "exit codes"; ps hidden-probes/exits.ps1
-say "stops around the start"; ps hidden-probes/early.ps1; ps hidden-probes/state.ps1 after-early-stops
+real --filter "FullyQualifiedName~HiddenCheck.Passes" > $T/o 2>&1; echo "RESULT built exit=$?"
 say "Ctrl+C"
 for how in direct hidden; do
-  powershell.exe -NoProfile -Command "Start-Process powershell.exe -Wait -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File hidden-probes/ctrlc.ps1 $how $(cygpath -w $T/ctrlc)'"
-  cat $T/ctrlc; sleep 2; ps hidden-probes/state.ps1 "after-ctrlc-$how"
+  powershell.exe -NoProfile -Command "[void](Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File hidden-probes/ctrlc.ps1 $how $(cygpath -w $T/ctrlc)').WaitForExit(150000)"
+  cat $T/ctrlc || echo "no answer"; sleep 2; ps hidden-probes/state.ps1 "after-ctrlc-$how"
   taskkill //F //IM TaskFocusDesktop.Tests.exe > /dev/null 2>&1; taskkill //F //IM testhost.exe > /dev/null 2>&1; taskkill //F //IM dotnet.exe > /dev/null 2>&1; sleep 1
 done
 say "a test that hangs"
