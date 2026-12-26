@@ -54,6 +54,11 @@
             const app = document.getElementById("app"), openDate = '[data-confirm-date-on-space] input[aria-expanded="true"]';
             let typedOver;
             app.addEventListener("keydown", event => {
+                // these open the calendar, and MudBlazor keeps the browser from handing over the typed date first, as leaving the field does
+                if (event.target.matches('[data-confirm-date-on-space] input[aria-expanded="false"]') && (/Enter$/.test(event.key) || event.altKey && event.key === "ArrowDown")) {
+                    event.target.blur();
+                    event.target.focus();
+                }
                 if (event.target.matches(openDate)) {
                     // the open calendar handles Space before it can become part of the typed date; anything else typed goes into the field, which
                     // MudBlazor would otherwise block while the calendar is open
@@ -64,6 +69,10 @@
                     // meant for the calendar that typing closed, so neither adds a space nor closes the dialog, even held down
                     event.preventDefault();
                     event.stopPropagation();
+                } else if (event.key === "Escape" && event.target.closest(".new-task-dialog")) {
+                    // the list handles Escape on keyup; a closing dialog needs the field's blur first
+                    if (event.target.matches('[role="combobox"][aria-expanded="true"]')) event.stopPropagation();
+                    else if (event.target.matches("input, textarea")) event.target.blur();
                 }
             }, true);
             // a later Escape closes the dialog as before

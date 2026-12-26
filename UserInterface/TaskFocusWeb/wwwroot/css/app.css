@@ -58,9 +58,20 @@ a:focus-visible,
 /* inside the menus, where an outer ring would be cut off; a picker's focus stays in its field, so the option the arrow keys are on takes the ring */
 .mud-nav-link:focus-visible,
 .mud-menu-item:focus-visible,
-.mud-list-item.arrow-keys.mud-selected-item {
+.mud-list-item.arrow-keys.mud-selected-item,
+.mud-picker-calendar-day.calendar-key-day {
     outline: 2px solid var(--mud-palette-primary, var(--boot-accent));
     outline-offset: -2px;
+}
+
+/* today's border and the filled day need a gap on the inside of their button */
+.mud-picker-calendar-day.calendar-key-day.mud-current {
+    outline-offset: -5px;
+}
+
+.mud-picker-calendar-day.calendar-key-day.mud-selected {
+    outline-offset: -4px;
+    box-shadow: inset 0 0 0 6px var(--mud-palette-surface);
 }
 
 /* a checkbox's or radio's label starts at the edge of its round button, so the ring sits inside it, clear of both */
