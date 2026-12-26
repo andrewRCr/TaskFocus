@@ -18,7 +18,6 @@ namespace TaskFocusUI.Library.Data.Services.Synchronization
         private readonly IDataService _dataService;
         public event Action<CancellationToken, string>? CollectionEditLost;
         public string? FinalCollectionLoss => _dataState.GetSession().FinalCollectionLoss;
-        private bool _hasLoadedSession;
         private readonly AsyncLocal<ClientSession?> _requestSession = new();
         private static readonly double[] RetrySeconds = [1, 4, 15, 30];
 

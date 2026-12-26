@@ -390,7 +390,103 @@ public sealed class SessionAccountRequestTests : IDisposable
         }
     }
 
-    private sealed class SessionClock(bool useRealTimers = true) : TimeProvider
+    [Fact]
+    public async Task AFirstSignInRecoversOnItsTimerAfterTheInitialLoadFails()
+    {
+        var clock = new SessionClock(useRealTimers: false);
+        using var f = new SessionFixture(clock);
+        try
+        {
+            f.Api.RejectTaskLists = true;
+            Assert.False(await f.SignIn("first"));
+            Assert.False(f.Data.IsDataStateLoaded());
+
+            var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            f.State.DataStateChanged += (kind, _) =>
+            {
+                if (kind == nameof(EDataRefreshType.SyncStatus) && f.Data.GetCurrentSyncStatus() == ESyncStatus.Synchronized)
+                    loaded.TrySetResult();
+            };
+            f.Api.RejectTaskLists = false;
+            var timer = Assert.Single(clock.Timers);
+            clock.Advance(TimeSpan.FromSeconds(180));
+            await loaded.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.Equal("first task 1", f.TaskName);
+            Assert.Same(timer, Assert.Single(clock.Timers));
+
+            f.Data.ResetDataStateOnLogout();
+            await timer.Disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            int requests = f.Api.Requests;
+            clock.Advance(TimeSpan.FromSeconds(180));
+            Assert.Equal(requests, f.Api.Requests);
+        }
+        finally
+        {
+            f.Data.ResetDataStateOnLogout();
+        }
+    }
+
+    [Fact]
+    public async Task ASessionEndedDuringItsFirstLoadDisposesItsTimer()
+    {
+        var clock = new SessionClock(useRealTimers: false);
+        using var f = new SessionFixture(clock);
+        using var reply = f.Api.Hold("user", "GetCurrentUser");
+        try
+        {
+            var first = f.SignIn("first");
+            await reply.Arrived;
+            var timer = Assert.Single(clock.Timers);
+
+            f.Data.ResetDataStateOnLogout();
+            await timer.Disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.True(await f.SignIn("second"));
+            reply.Release();
+            Assert.False(await first);
+
+            Assert.Equal(2, clock.Timers.Count);
+            Assert.Single(clock.Timers, active => !active.Disposed);
+            Assert.Equal("second task 1", f.TaskName);
+        }
+        finally
+        {
+            f.Data.ResetDataStateOnLogout();
+        }
+    }
+
+    [Fact]
+    public async Task SigningOutDisposesTheTimerWhileItsRecoveryRequestIsHeld()
+    {
+        var clock = new SessionClock(useRealTimers: false);
+        using var f = new SessionFixture(clock);
+        try
+        {
+            f.Api.RejectTaskLists = true;
+            Assert.False(await f.SignIn("first"));
+            var timer = Assert.Single(clock.Timers);
+
+            f.Api.RejectTaskLists = false;
+            using var reply = f.Api.Hold("user", "GetCurrentUser");
+            clock.Advance(TimeSpan.FromSeconds(180));
+            await reply.Arrived;
+            var recovery = f.State.GetSession().ActiveSync!;
+            f.Data.ResetDataStateOnLogout();
+
+            await timer.Disposal.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+            Assert.False(recovery.IsCompleted);
+            Assert.True(await f.SignIn("second"));
+            reply.Release();
+            Assert.False(await recovery);
+            Assert.Single(clock.Timers, active => !active.Disposed);
+            Assert.Equal("second task 1", f.TaskName);
+        }
+        finally
+        {
+            f.Data.ResetDataStateOnLogout();
+        }
+    }
+
+    internal sealed class SessionClock(bool useRealTimers = true) : TimeProvider
     {
         private DateTimeOffset _now = TimeProvider.System.GetUtcNow();
         public List<TrackedTimer> Timers { get; } = [];
@@ -414,7 +510,9 @@ public sealed class SessionAccountRequestTests : IDisposable
 
         public sealed class TrackedTimer(ITimer? timer, Action tick, TimeSpan dueTime, TimeSpan period) : ITimer
         {
-            public bool Disposed { get; private set; }
+            private readonly TaskCompletionSource _disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public Task Disposal => _disposed.Task;
+            public bool Disposed => Disposal.IsCompleted;
             public int Ticks { get; private set; }
 
             public void Advance(TimeSpan elapsed)
@@ -437,14 +535,14 @@ public sealed class SessionAccountRequestTests : IDisposable
 
             public void Dispose()
             {
-                Disposed = true;
                 timer?.Dispose();
+                _disposed.TrySetResult();
             }
 
-            public ValueTask DisposeAsync()
+            public async ValueTask DisposeAsync()
             {
-                Disposed = true;
-                return timer?.DisposeAsync() ?? ValueTask.CompletedTask;
+                if (timer != null) await timer.DisposeAsync();
+                _disposed.TrySetResult();
             }
         }
     }
