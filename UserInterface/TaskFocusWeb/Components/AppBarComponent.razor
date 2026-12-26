@@ -35,7 +35,8 @@ Elevation="0" >
 
 </MudAppBar>
 
-<MudDialog @bind-Visible=_newTaskInputsVisible
+<MudDialog @bind-Visible:get="_newTaskInputsVisible" @bind-Visible:set="SetDraftVisible"
+Class="new-task-dialog"
 Options="dialogOptions"
 Style="background-color: var(--mud-palette-background)" >
 
@@ -80,10 +81,10 @@ Style="background-color: var(--mud-palette-background)" >
 
                                 <CollectionAutocomplete @ref="_projectSelectInput" IsProject="true"
                                 SaveKey="@(_draftEditor + "-project")" data-save-editor="@(_draftEditor + "-project")"
-                                data-save-baseline="@_initialProject"
+                                data-save-baseline="@_pageTask.ProjectName"
                                 Choices="_projects"
                                 Value="@_projects.FirstOrDefault(row => row.ProjectName == _newTask.ProjectName)"
-                                ValueChanged="@(row => SetDraftAssignment(true, row?.Name))"
+                                ValueChanged="@(row => SetDraftAssignment(true, row))"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Project"
@@ -105,10 +106,10 @@ Style="background-color: var(--mud-palette-background)" >
 
                                 <CollectionAutocomplete @ref="_contextSelectInput"
                                 SaveKey="@(_draftEditor + "-context")" data-save-editor="@(_draftEditor + "-context")"
-                                data-save-baseline="@_initialContext"
+                                data-save-baseline="@_pageTask.ContextName"
                                 Choices="_contexts"
                                 Value="@_contexts.FirstOrDefault(row => row.ContextName == _newTask.ContextName)"
-                                ValueChanged="@(row => SetDraftAssignment(false, row?.Name))"
+                                ValueChanged="@(row => SetDraftAssignment(false, row))"
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Context"
@@ -156,7 +157,7 @@ Style="background-color: var(--mud-palette-background)" >
     </DialogContent>
 
     <DialogActions>
-        <MudButton OnClick="()=>_newTaskInputsVisible = false" Class="px-0">Cancel</MudButton>
+        <MudButton OnClick="ClearDraft" Class="px-0">Cancel</MudButton>
         <MudButton Color="Color.Primary" OnClick="TrySubmitNewTask" Class="px-0">Add</MudButton>
     </DialogActions>
 
@@ -164,12 +165,13 @@ Style="background-color: var(--mud-palette-background)" >
 
 @code {
     private string _draftEditor = "";
-    private string? _initialProject;
-    private string? _initialContext;
     private bool _newTaskInputsVisible = false;
     private int _gridSpacing = 3;
 
     private TaskDisplayModel _newTask = default!;
+    private TaskDisplayModel? _keptTask;
+    // only what the page filled in
+    private TaskDisplayModel _pageTask = new();
     private ProjectDisplayModel[] _projects = [];
     private ContextDisplayModel[] _contexts = [];
 
@@ -208,10 +210,9 @@ Style="background-color: var(--mud-palette-background)" >
             nameof(EDataRefreshType.SyncStatus)};
     }
 
-    protected override void CustomAuthenticatedOnInit()
+    private void StartDraft()
     {
         _newTask = new();
-        UpdateProjectContextSelectionLists();
         _focusedProjectIdStr = AppState.FocusedProjectIdStr;
         _focusedContextIdStr = AppState.FocusedContextIdStr;
 
@@ -219,13 +220,14 @@ Style="background-color: var(--mud-palette-background)" >
         if (_focusedProjectIdStr != null && AppState.ShowProjectSubMenu)
         {
             GetProjectFromId();
-            if (ProjectParam != null) _newTask.ProjectName = ProjectParam.ProjectName;
+            if (ProjectParam != null) Assign(_newTask, true, ProjectParam);
         }
         else if (_focusedContextIdStr != null && AppState.ShowContextSubMenu)
         {
             GetContextFromId();
-            if (ContextParam != null) _newTask.ContextName = ContextParam.ContextName; 
+            if (ContextParam != null) Assign(_newTask, false, ContextParam);
         }
+        _pageTask = _newTask.Clone();
     }
 
     private async void ShowNewTaskInput()
@@ -233,17 +235,58 @@ Style="background-color: var(--mud-palette-background)" >
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
-        CustomAuthenticatedOnInit();
+        UpdateProjectContextSelectionLists();
+        if (_keptTask != null)
+        {
+            FollowCollections(_newTask = _keptTask);
+            FollowCollections(_pageTask);
+            KeepDraft();
+        }
+        if (_keptTask == null) StartDraft();
         _draftEditor = Guid.NewGuid().ToString("N");
-        (_initialProject, _initialContext) = (_newTask.ProjectName, _newTask.ContextName);
         _newTaskInputsVisible = true;      
     }
 
-    private void SetDraftAssignment(bool project, string? name)
+    private void SetDraftVisible(bool visible)
     {
-        SaveGuard.Mark(_draftEditor + (project ? "-project" : "-context"), name);
-        if (project) _newTask.ProjectName = name;
-        else _newTask.ContextName = name;
+        if (!visible && _newTaskInputsVisible && SessionIsCurrent) KeepDraft();
+        _newTaskInputsVisible = visible;
+    }
+
+    private void KeepDraft()
+    {
+        // a project or context that only came from the page isn't something typed
+        var typed = !string.IsNullOrWhiteSpace(_newTask.TaskName) || _newTask.DueDate.HasValue
+            || (_newTask.ProjectName != null && _newTask.ProjectName != _pageTask.ProjectName)
+            || (_newTask.ContextName != null && _newTask.ContextName != _pageTask.ContextName);
+        _keptTask = typed ? _newTask : null;
+        SaveGuard.SetKeptTask(_keptTask != null);
+    }
+
+    private void ClearDraft()
+    {
+        _newTaskInputsVisible = false;
+        _keptTask = null;
+        SaveGuard.SetKeptTask(false);
+    }
+
+    private void SetDraftAssignment(bool project, ICollectionDisplayModel? row)
+    {
+        SaveGuard.Mark(_draftEditor + (project ? "-project" : "-context"), row?.Name);
+        Assign(_newTask, project, row);
+    }
+
+    private static void Assign(TaskDisplayModel task, bool project, ICollectionDisplayModel? row)
+    {
+        if (project) (task.ProjectId, task.ProjectName) = (row?.Id, row?.Name);
+        else (task.ContextId, task.ContextName) = (row?.Id, row?.Name);
+    }
+
+    // while a task is kept, its project or context can be renamed or deleted, and another can take the name; only a new one has no ID yet
+    private void FollowCollections(TaskDisplayModel task)
+    {
+        Assign(task, true, _projects.FirstOrDefault(row => task.ProjectId == null ? row.ProjectName == task.ProjectName : row.Id == task.ProjectId));
+        Assign(task, false, _contexts.FirstOrDefault(row => task.ContextId == null ? row.ContextName == task.ContextName : row.Id == task.ContextId));
     }
 
     private void SetDraftDate(DateTime? date)
@@ -265,9 +308,9 @@ Style="background-color: var(--mud-palette-background)" >
 
         if (_projectSelectInput.GetState(x => x.Error) || _contextSelectInput.GetState(x => x.Error)) return;
         await _newTaskForm.ValidateAsync();
+        if (!CanUseSession || !_newTaskInputsVisible) return;
         if (_newTaskForm.IsValid)
         {
-            _newTaskInputsVisible = false;
             OnValidNewTaskSubmit();
         }
         else { Snackbar.Add("Unable to add task; please try again.", Severity.Error); }
@@ -280,11 +323,13 @@ Style="background-color: var(--mud-palette-background)" >
         try
         {
             DataService.AddTask(_newTask);
+            ClearDraft();
             Snackbar.Add("Task added.", Severity.Success);
         }
         catch (Exception ex)
         {
             errorMessage = ex.Message;
+            SetDraftVisible(false);
         }
     }
 

@@ -9,6 +9,7 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
     private DotNetObjectReference<WorkspaceSaveGuard>? _receiver;
     private Task? _initialization;
     private CancellationToken _session;
+    private bool _keptTask;
 
     public event Action? Changed;
 
@@ -21,7 +22,8 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
             if (snapshot.Writing) return "Saving…";
             if (schedule.Retrying) return "Not saved. Trying again…";
             if (snapshot.Pending && schedule.Saving) return "Saving…";
-            return snapshot.Pending || _module?.Invoke<bool>("hasEditorChanges") == true ? "Not saved yet" : "Saved";
+            if (snapshot.Pending || _module?.Invoke<bool>("hasEditorChanges") == true) return "Not saved yet";
+            return _keptTask ? "New task not added" : "Saved";
         }
     }
 
@@ -42,8 +44,16 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
         if (snapshot.Session.IsCancellationRequested) return;
         bool reset = snapshot.Session != _session;
         _session = snapshot.Session;
-        _module!.InvokeVoid("update", snapshot.Pending, reset);
+        if (reset) _keptTask = false;
+        _module?.InvokeVoid("update", snapshot.Pending || _keptTask, reset);
         Changed?.Invoke();
+    }
+
+    public void SetKeptTask(bool kept)
+    {
+        if (_keptTask == kept) return;
+        _keptTask = kept;
+        Update();
     }
 
     public int Capture(string key) => _module?.Invoke<int>("capture", key) ?? 0;

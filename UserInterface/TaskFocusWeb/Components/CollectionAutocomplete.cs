@@ -30,8 +30,12 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         {
             // with Alt they open and close the list instead
             if (args.Key is "ArrowUp" or "ArrowDown") SetPickOnTab(!args.AltKey);
-            if (args.Key is "Escape") SetPickOnTab(false);
             return (args.Key is "Enter" or "NumpadEnter") && !SelectValueOnTab ? CommitText() : Task.CompletedTask;
+        });
+        // the dialog can swallow Escape on keydown while the list is open
+        OnKeyUp = EventCallback.Factory.Create<KeyboardEventArgs>(this, args =>
+        {
+            if (args.Key is "Escape") SetPickOnTab(false);
         });
         base.OnInitialized();
     }
