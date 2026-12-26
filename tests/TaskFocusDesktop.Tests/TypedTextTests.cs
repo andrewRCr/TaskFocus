@@ -105,10 +105,19 @@ public sealed class TypedTextTests
     public Task AnotherPageLeavesTheKeyboardInTheMenu() => WpfThread.Run(async () =>
     {
         using var f = await Fixture.Open(MainContentView.Inbox);
-        await f.Type(f.TaskName(1), "New name");
-        Keyboard.Focus(f.Today);
+        // stands in for the menu, which gives the keyboard back when it can't capture the mouse, as while the screen is locked
+        var entry = new Button();
+        var menu = new StackPanel { Children = { entry } };
+        FocusManager.SetIsFocusScope(menu, true);
+        f.Root.Children.Insert(0, menu);
+        var box = f.TaskName(1);
+        await f.Type(box, "New name");
+        Keyboard.Focus(entry);
+        Assert.Same(entry, Keyboard.FocusedElement);
+        Assert.Same(box, TypedText.BoxInUse(f.Window));
+
         await f.Shell.SwitchMainContentView(MainContentView.Today);
-        Assert.Same(f.Today, Keyboard.FocusedElement);
+        Assert.Same(entry, Keyboard.FocusedElement);
     });
 
     [Theory]
