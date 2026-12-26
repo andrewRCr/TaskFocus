@@ -21,7 +21,7 @@ namespace TaskFocusWeb.Authentication
         private int _generation;
         private Login? _login;
         private Task<AuthenticationState>? _restore;
-        private sealed record Login(string? Id, string Token);
+        private sealed record Login(string? Id, string Token, string? Account = null);
         private string StorageKey => _config["authTokenStorageKey"] ?? "authToken";
 
         public AuthStateProvider(HttpClient httpClient,
@@ -64,11 +64,12 @@ namespace TaskFocusWeb.Authentication
                 if (!IsCurrent(generation)) return _currentState;
                 SessionRestoreFailed = false;
                 if (saved is null) return _currentState;
-                var login = saved.Id is null ? NewLogin(saved.Token) : saved;
-                var authState = ParseState(login.Token);
+                var authState = ParseState(saved.Token);
                 account = AccountId(authState);
+                // one stored by an earlier version doesn't say whose it is
+                var login = saved with { Id = saved.Id ?? NewId(), Account = account };
                 if (!await _apiHelper.GetLoggedInUserInfoAsync(login.Token,
-                    () => AcceptLoginAsync(generation, login, saved, write: saved.Id is null)))
+                    () => AcceptLoginAsync(generation, login, saved)))
                     return _currentState;
                 _login = login;
                 _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", login.Token);
@@ -107,8 +108,8 @@ namespace TaskFocusWeb.Authentication
         public async Task NotifyUserAuthenticationAsync(string token, int generation)
         {
             if (!IsCurrent(generation)) return;
-            var login = NewLogin(token);
             var authState = ParseState(token);
+            var login = new Login(NewId(), token, AccountId(authState));
             if (!await _apiHelper.GetLoggedInUserInfoAsync(token, () => AcceptLoginAsync(generation, login))) return;
 
             _login = login;
@@ -122,8 +123,6 @@ namespace TaskFocusWeb.Authentication
         internal async Task<SignInAgainResult> ReplaceLoginAsync(string token, Func<bool> canReplace)
         {
             int generation = _generation;
-            var previous = _login;
-            var login = NewLogin(token);
             var authState = ParseState(token);
             if (!canReplace()) return SignInAgainResult.Abandoned;
             if (AccountId(authState) is not { Length: > 0 } account || account != AccountId(_currentState))
@@ -131,33 +130,34 @@ namespace TaskFocusWeb.Authentication
             if (!await _apiHelper.GetLoggedInUserInfoAsync(token, () => Task.FromResult(canReplace())) || !IsCurrent(generation))
                 return SignInAgainResult.Abandoned;
 
-            _login = login;
+            var login = _login = new Login(NewId(), token, account);
             _currentState = authState;
             _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("bearer", token);
             NotifyAuthenticationStateChanged(Task.FromResult(authState));
-            // stored last, so a sign-out from here on clears the new login. another tab may have stored its own
-            await StoreAsync(login, previous);
+            // stored last, so a sign-out from here on clears the new login. another account's, from another tab, stays
+            await StoreAsync(login, account: account);
             return SignInAgainResult.SignedIn;
         }
 
         private static string? AccountId(AuthenticationState state) => state.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-        private async Task<bool> AcceptLoginAsync(int generation, Login login, Login? expected = null, bool write = true)
+        private async Task<bool> AcceptLoginAsync(int generation, Login login, Login? expected = null)
         {
-            if (!IsCurrent(generation) || !write) return IsCurrent(generation);
+            if (!IsCurrent(generation)) return false;
+            // written even when unchanged: this fails if another tab signed out meanwhile
             if (!await StoreAsync(login, expected)) return false;
             if (IsCurrent(generation)) return true;
             await StoreAsync(null, login);
             return false;
         }
 
-        private static Login NewLogin(string token) => new(Guid.NewGuid().ToString(), token);
+        private static string NewId() => Guid.NewGuid().ToString();
 
         private static AuthenticationState ParseState(string token) =>
             new(new ClaimsPrincipal(new ClaimsIdentity(JwtParser.ParseClaimsFromJwt(token), "jwtAuthType")));
 
-        private ValueTask<bool> StoreAsync(Login? login, Login? expected = null) =>
-            _browser.InvokeAsync<bool>("taskFocus.writeLogin", StorageKey, login, expected);
+        private ValueTask<bool> StoreAsync(Login? login, Login? expected = null, string? account = null) =>
+            _browser.InvokeAsync<bool>("taskFocus.writeLogin", StorageKey, login, expected, account);
 
         internal static bool CredentialsRejected(HttpRequestException ex) =>
             ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
@@ -166,6 +166,19 @@ namespace TaskFocusWeb.Authentication
         {
             _appState.AlertSeverity = MudBlazor.Severity.Warning;
             _appState.AlertMessage = message;
+        }
+
+        internal bool IsSignedInAs(string? account) => _currentState != _anonymous && account == AccountId(_currentState);
+        internal bool LoginDropped => _login is null && _currentState != _anonymous;
+
+        // after a sign-out in another tab the page stays as it is, without a login
+        internal async Task DropLoginAsync()
+        {
+            var login = _login;
+            _login = null;
+            _httpClient.DefaultRequestHeaders.Authorization = _apiHelper.APIClient.DefaultRequestHeaders.Authorization = null;
+            // this tab may have stored its own just after the other one cleared the store
+            if (login != null) await StoreAsync(null, login);
         }
 
         public async Task NotifyUserLogoutAsync()
@@ -177,7 +190,11 @@ namespace TaskFocusWeb.Authentication
             _restore = Task.FromResult(_anonymous);
             _apiHelper.LogOutUser();
             _httpClient.DefaultRequestHeaders.Authorization = null;
-            if (login != null) await StoreAsync(null, login);
+            if (login != null)
+            {
+                await StoreAsync(null, login, login.Account);
+                await _browser.InvokeVoidAsync("taskFocus.announceSignOut", login.Account);
+            }
             if (IsCurrent(generation)) NotifyAuthenticationStateChanged(Task.FromResult(_anonymous));
         }
     }

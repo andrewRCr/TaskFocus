@@ -15,11 +15,16 @@ internal sealed class WorkspaceSessionHandler(IServiceProvider services) : Deleg
         var generation = auth.Generation;
         var session = data.SessionToken;
         var path = request.RequestUri!.AbsolutePath;
-        if (request.Method == HttpMethod.Get && path.Equals("/api/User/EmailChangeFlow", StringComparison.OrdinalIgnoreCase))
+        var emailChangeFlow = request.Method == HttpMethod.Get && path.Equals("/api/User/EmailChangeFlow", StringComparison.OrdinalIgnoreCase);
+        if (emailChangeFlow)
             request.SetBrowserRequestOption("redirect", "manual");
         var workspaceRequest = path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase)
             && !(request.Method == HttpMethod.Post && path.StartsWith("/api/user/", StringComparison.OrdinalIgnoreCase));
         var observe = workspaceRequest && !logout.IsActive && auth.OwnsBearer(request.Headers.Authorization?.Parameter);
+
+        // signed out in another tab: the sync goes on trying, but nothing leaves this one except the one question that needs no login
+        if (workspaceRequest && !emailChangeFlow && auth.LoginDropped && request.Headers.Authorization is null)
+            return new(HttpStatusCode.Unauthorized) { RequestMessage = request };
 
         var timeout = workspaceRequest
             ? services.GetRequiredService<IDataSyncService>().RequestHeaderTimeout : null;

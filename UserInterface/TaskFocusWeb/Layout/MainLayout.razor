@@ -215,6 +215,7 @@
         catch (JSException)
         {
         }
+        Logout.WatchOtherTabs();
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
         DataState.DataStateChanged += InitialLoadStateChanged;
