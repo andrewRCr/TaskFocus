@@ -4,6 +4,7 @@
 @inject NavigationManager NavManager
 @inject IDataService DataService
 @inject IJSRuntime JS
+@inject ILoggedInUserModel SignedInUser
 
 <PageTitle>TaskFocus</PageTitle>
 
@@ -116,7 +117,11 @@
                 returnUrl = SignInRedirect.ValidateReturnUrl(NavManager, storedReturnUrl);
             }
             AppState.AlertSeverity = Severity.Success;
-            AppState.AlertMessage = "Email confirmed. Please log in to continue.";
+            await VerifyAuth();
+            // a used link can be opened again by someone who has signed in since
+            AppState.AlertMessage = _isAuthenticated && string.Equals(SignedInUser.Email, _confirmEmailModel.Email, StringComparison.OrdinalIgnoreCase)
+                ? "Email confirmed."
+                : "Email confirmed. Please log in to continue.";
             NavManager.NavigateTo(SignInRedirect.LoginUrl(returnUrl, _confirmEmailModel.Email, _confirmEmailModel.Email));
         }
         catch (Exception ex)
