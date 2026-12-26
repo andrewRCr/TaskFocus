@@ -4,6 +4,7 @@ using MudBlazor;
 using TaskFocusUI.Library.Data.Services.Access;
 using TaskFocusUI.Library.Data.Services.Synchronization;
 using TaskFocusUI.Library.Models;
+using TaskFocusWeb.Components;
 using TaskFocusWeb.Models;
 
 namespace TaskFocusWeb.Authentication;
@@ -14,6 +15,7 @@ public sealed class SessionLogout(
     AuthStateProvider auth,
     IAuthenticationService authentication,
     AppState app,
+    WorkspaceSaveGuard saveGuard,
     TaskFocusUI.Library.Models.ILoggedInUserModel user,
     NavigationManager navigation,
     IJSRuntime js)
@@ -22,6 +24,7 @@ public sealed class SessionLogout(
     private TaskCompletionSource<bool>? _choice;
     private (int Generation, CancellationToken Session) _noticeOwner;
     private string? _notice;
+    private int _signOutsElsewhere;
 
     public event Action? Changed;
     public bool IsActive => _transition != null;
@@ -56,6 +59,19 @@ public sealed class SessionLogout(
             SetNotice(DemoAccount.IsDemo(user.Id) ? "The demo has ended." : "Sign in again to resume syncing.", generation, session);
     }
 
+    public void WatchOtherTabs() => Browser.InvokeVoid("taskFocus.onSignOut", DotNetObjectReference.Create(this));
+
+    // a tab with nothing to lose signs out too; one with unsent changes or half-typed text keeps them behind the notice
+    [JSInvokable]
+    public async Task SignedOutInAnotherTab(string? account)
+    {
+        if (!auth.IsSignedInAs(account)) return;
+        _signOutsElsewhere++;
+        SetNotice("You signed out in another tab.", auth.Generation, data.SessionToken);
+        await auth.DropLoginAsync();
+        if (!IsActive && auth.LoginDropped && saveGuard.AllSaved && !Browser.Invoke<bool>("taskFocus.hasOpenForm")) await StartAsync(saved: true);
+    }
+
     private void SetNotice(string notice, int generation, CancellationToken session)
     {
         _notice = notice;
@@ -66,7 +82,10 @@ public sealed class SessionLogout(
     public async Task<SignInAgainResult> SignInAgainAsync(AuthenticationUserModel user, Func<bool> isWanted)
     {
         var (generation, session) = _noticeOwner;
-        var result = await authentication.SignInAgainAsync(user, () => isWanted() && !IsActive && IsCurrent(generation, session));
+        // a sign-out in another tab meanwhile takes back an answer still on its way
+        var signOuts = _signOutsElsewhere;
+        var result = await authentication.SignInAgainAsync(user, () =>
+            isWanted() && !IsActive && signOuts == _signOutsElsewhere && IsCurrent(generation, session));
         if (result == SignInAgainResult.SignedIn && IsCurrent(generation, session))
         {
             _notice = null;
@@ -89,17 +108,17 @@ public sealed class SessionLogout(
         catch (TimeoutException) { }
     }
 
-    private Task StartAsync()
+    private Task StartAsync(bool saved = false)
     {
         if (_transition != null) return _transition;
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _transition = completion.Task;
-        _ = RunAsync(completion);
+        _ = RunAsync(completion, saved);
         return completion.Task;
     }
 
-    private async Task RunAsync(TaskCompletionSource completion)
+    private async Task RunAsync(TaskCompletionSource completion, bool saved)
     {
         try
         {
@@ -112,7 +131,8 @@ public sealed class SessionLogout(
             app.CanRefresh = true;
             Changed?.Invoke();
 
-            var leaving = await sync.SaveBeforeLeavingAsync(ChooseAsync);
+            // leaving the field can still have turned up a change
+            var leaving = saved && saveGuard.AllSaved || await sync.SaveBeforeLeavingAsync(ChooseAsync);
             if (leaving && IsCurrent(generation, session))
             {
                 var notice = Notice;

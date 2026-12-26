@@ -42,7 +42,8 @@ public abstract class WebTest(WebFixture web, bool phone = false) : IAsyncLifeti
     private readonly List<string> _crashes = [];
     private IBrowserContext _context = default!;
     internal WebApi Api { get; } = new();
-    protected IPage Page { get; private set; } = default!;
+    // the tab that the helpers below act on
+    protected IPage Page { get; set; } = default!;
 
     public async ValueTask InitializeAsync()
     {
@@ -57,6 +58,11 @@ public abstract class WebTest(WebFixture web, bool phone = false) : IAsyncLifeti
             HasTouch = phone,
             IsMobile = phone
         });
+        await OpenTab();
+    }
+
+    protected async Task OpenTab()
+    {
         Page = await _context.NewPageAsync();
         Page.PageError += (_, error) => _crashes.Add(error);
         Page.Console += (_, message) =>
@@ -96,6 +102,11 @@ public abstract class WebTest(WebFixture web, bool phone = false) : IAsyncLifeti
     protected async Task EnterSignIn(string email, string password)
     {
         await Page.GotoAsync("/");
+        await FillSignIn(email, password);
+    }
+
+    protected async Task FillSignIn(string email, string password)
+    {
         await Page.GetByPlaceholder("Email Address", new() { Exact = true }).FillAsync(email);
         await Page.GetByPlaceholder("Password", new() { Exact = true }).FillAsync(password);
         await Button("Sign in").ClickAsync();

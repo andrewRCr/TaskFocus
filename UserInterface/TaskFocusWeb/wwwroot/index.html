@@ -130,6 +130,8 @@
             // Back and Forward leave the cursor where it is, so what was typed is saved here, before the view goes
             window.addEventListener("popstate", () => document.querySelector("input:focus, textarea:focus")?.blur(), true);
 
+            const signOuts = new BroadcastChannel("taskFocus.signOut");
+
             window.taskFocus = {
                 isLogoutPage,
                 consumeLogout,
@@ -143,11 +145,14 @@
                     const token = JSON.parse(localStorage.getItem(key));
                     return token ? { token } : null;
                 },
-                writeLogin(key, login, expected) {
+                // with an account, its login is replaced or cleared whichever tab stored it, and another account's is left alone
+                writeLogin(key, login, expected, account) {
                     const versionedKey = key + ".v1";
                     return navigator.locks.request(versionedKey, () => {
                         const current = localStorage.getItem(versionedKey);
-                        if (expected?.id) {
+                        if (account) {
+                            if ((JSON.parse(current)?.account ?? account) !== account) return false;
+                        } else if (expected?.id) {
                             if (JSON.parse(current)?.id !== expected.id) return false;
                         } else if (expected && (current !== null || JSON.parse(localStorage.getItem(key)) !== expected.token)) {
                             return false;
@@ -155,6 +160,14 @@
                         localStorage.setItem(versionedKey, JSON.stringify(login));
                         return true;
                     });
+                },
+                // what the workspace doesn't count as unsaved: a dialog, and the page for a new password
+                hasOpenForm: () => document.querySelector(".mud-dialog, .mud-main-content form") !== null,
+                announceSignOut(account) {
+                    signOuts.postMessage(account);
+                },
+                onSignOut(receiver) {
+                    signOuts.onmessage = event => receiver.invokeMethodAsync("SignedOutInAnotherTab", event.data);
                 },
                 storeConfirmationReturnUrl(key, url) {
                     localStorage.setItem(key, url);
