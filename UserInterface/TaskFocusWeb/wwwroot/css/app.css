@@ -96,6 +96,7 @@ a:focus-visible,
 }
 
 /* inside the menus, where an outer ring would be cut off; a picker's focus stays in its field, so the option the arrow keys are on takes the ring */
+.mud-drawer:focus-visible,
 .mud-nav-link:focus-visible,
 .mud-menu-item:focus-visible,
 .mud-list-item.arrow-keys.mud-selected-item,

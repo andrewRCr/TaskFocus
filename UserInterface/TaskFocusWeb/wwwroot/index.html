@@ -130,6 +130,14 @@
             // Back and Forward leave the cursor where it is, so what was typed is saved here, before the view goes
             window.addEventListener("popstate", () => document.querySelector("input:focus, textarea:focus")?.blur(), true);
 
+            // in a narrow window the open menu lies over the page, with a strip beside it that closes it; Escape does the same, unless a list or a
+            // dialog is open over the menu. either way the menu's button takes the focus back
+            const strip = ".mud-drawer-overlay--open";
+            document.addEventListener("keydown", event => {
+                if (event.key === "Escape" && !event.repeat && !document.querySelector(".mud-popover-open, .mud-dialog")) document.querySelector(strip)?.click();
+            }, true);
+            document.addEventListener("click", event => event.target.closest?.(strip) && document.querySelector(".mud-appbar [aria-label=Menu]").focus(), true);
+
             const signOuts = new BroadcastChannel("taskFocus.signOut");
 
             window.taskFocus = {
@@ -175,6 +183,16 @@
                 },
                 removeConfirmationReturnUrl(key) {
                     localStorage.removeItem(key);
+                },
+                // the menu itself takes the focus: its first link can be scrolled out of sight, and an Enter still held down would follow it. beside
+                // the page, in a wide window, the focus stays where it is, and a click on the menu's blank space never puts it on the menu
+                enterMenu() {
+                    if (!document.querySelector(strip)) return;
+                    const menu = document.querySelector(".mud-drawer");
+                    menu.tabIndex = -1;
+                    // it is still the active element when only the browser's window loses the focus
+                    menu.onblur = () => document.activeElement !== menu && menu.removeAttribute("tabindex");
+                    menu.focus({ preventScroll: true });
                 },
                 commitFocusedInput() {
                     document.activeElement?.blur();
