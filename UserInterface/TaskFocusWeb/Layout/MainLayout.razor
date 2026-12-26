@@ -218,12 +218,31 @@
         Logout.Changed += LogoutChanged;
         DataSyncService.CollectionEditLost += ShowCollectionLoss;
         DataState.DataStateChanged += InitialLoadStateChanged;
+        _ = WatchForNewDay();
     }
 
     protected override Task OnInitializedAsync() => SaveGuard.Initialize();
 
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _ = JS.InvokeVoidAsync("taskFocus.fitNamesToWidth");
+    }
+
+    // "Today" and the like go stale in a page left open; a look each minute also finds a midnight the computer slept through
+    private async Task WatchForNewDay()
+    {
+        var day = DateTime.Today;
+        while (await _everyMinute.WaitForNextTickAsync())
+        {
+            if (DateTime.Today == day) continue;
+            day = DateTime.Today;
+            AppState.StartNewDay();
+        }
+    }
+
     public void Dispose()
     {
+        _everyMinute.Dispose();
         Logout.Changed -= LogoutChanged;
         DataSyncService.CollectionEditLost -= ShowCollectionLoss;
         DataState.DataStateChanged -= InitialLoadStateChanged;
@@ -270,6 +289,7 @@
     private bool _desktopDrawerOpen = true;
     // the device's light or dark setting, followed as it changes
     private bool _isDarkMode = true;
+    private readonly PeriodicTimer _everyMinute = new(TimeSpan.FromMinutes(1));
     private CancellationToken? _loadingSession;
     private bool _retrying;
     private string? _initialLoadError;

@@ -372,6 +372,8 @@ Style="background-color: var(--mud-palette-background)">
         _itemClicked = false;
     }
 
+    protected override bool HandleAppStateChanged(string propertyName, AppState appState) => propertyName == nameof(AppState.StartNewDay);
+
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)
     {
         if (!dataRefreshTriggers.Contains(propertyName)) return false;
