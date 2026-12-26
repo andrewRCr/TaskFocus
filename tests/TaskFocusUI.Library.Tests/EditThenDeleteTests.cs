@@ -101,6 +101,49 @@ namespace TaskFocusUI.Library.Tests
         }
 
         [Fact]
+        public async Task DeletingTheSameTaskTwiceSendsOneDelete()
+        {
+            await LoadAsync();
+            var task = _data.GetDataStateTasks()!.Single(row => row.Id == 1);
+
+            _data.DeleteTask(task);
+            _data.DeleteTask(task);
+            Assert.Single(_state.GetChangedTaskData());
+
+            await SyncOnceAsync();
+
+            Assert.Equal(["DELETE task 1"], _api.Writes);
+            Assert.Equal([2], LocalIds("task"));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task DeletingATaskAlreadyRemovedBySyncQueuesNothing(bool staleWorkingRow)
+        {
+            await LoadAsync();
+            var task = _data.GetDataStateTasks()!.Single(row => row.Id == 1);
+            _api.Tasks.RemoveAll(row => row.Id == 1);
+            await SyncOnceAsync();
+            Assert.Equal([2], LocalIds("task"));
+            if (staleWorkingRow) _state.GetWorkingTasks()!.Add(task.Clone());
+
+            int refreshes = 0;
+            _state.DataStateChanged += (kind, _) =>
+            {
+                if (kind == nameof(EDataRefreshType.Tasks)) refreshes++;
+            };
+            _data.DeleteTask(task);
+
+            Assert.Equal([2], LocalIds("task"));
+            Assert.Equal(staleWorkingRow ? 1 : 0, refreshes);
+            AssertNothingPending();
+            Assert.True(await _sync.TrySync());
+            Assert.Empty(_api.Writes);
+            AssertNothingPending();
+        }
+
+        [Fact]
         public async Task RetryingAfterADeleteReachedTheServerStillSendsTheOtherEdits()
         {
             await LoadAsync();
