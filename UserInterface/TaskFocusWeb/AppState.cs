@@ -103,6 +103,11 @@ namespace TaskFocusWeb
             AppStateChanged?.Invoke(nameof(DismissSignInWarning), this);
         }
 
+        public void StartNewDay()
+        {
+            AppStateChanged?.Invoke(nameof(StartNewDay), this);
+        }
+
         public void RequestManualRefresh()
         {
             AppStateChanged?.Invoke(nameof(RequestManualRefresh), this);

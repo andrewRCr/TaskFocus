@@ -1,6 +1,46 @@
 /* MudBlazor gives the body its typeface only once the theme has loaded, so the loading screen takes it from here */
 html {
     font-family: Roboto, Helvetica, Arial, sans-serif;
+    -webkit-text-size-adjust: 100%; /* a phone held sideways would enlarge some of the text */
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    html {
+        scroll-behavior: smooth;
+    }
+}
+
+/* MudBlazor sets this for elements only */
+::before, ::after {
+    box-sizing: border-box;
+}
+
+/* icons sit in the middle of their line */
+svg {
+    vertical-align: middle;
+}
+
+.text-center {
+    text-align: center;
+}
+
+/* MudBlazor's dividers and default gap, a little fainter and wider */
+.mud-divider {
+    opacity: .25;
+}
+
+.gap-3 {
+    gap: 1rem;
+}
+
+/* a list's side padding changes with the window; animated, it would change the names' width again after they were fitted to it */
+.mud-drop-zone {
+    transition-property: background-color;
+}
+
+/* MudBlazor gives every scrollbar one grey, in light and dark alike */
+:root, :root * {
+    scrollbar-color: var(--mud-palette-lines-inputs) transparent;
 }
 
 /* the colours shown before the theme loads, by the device's light or dark setting, matching the theme's */
