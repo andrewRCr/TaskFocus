@@ -706,12 +706,6 @@ namespace TaskFocusDesktop.ViewModels
             _appState.NavMenuSelection = 1;
         }
 
-        // user-invoked manual sync request
-        public void ManualSync()
-        {
-            _dataService.InvokeSyncRequest($"{this.ToString()}: {nameof(ManualSync)}");
-        }
-
         // RequestViewSwitchEvent handler
         public async Task HandleAsync(RequestViewSwitchEvent message, CancellationToken cancellationToken)
         {

@@ -78,13 +78,6 @@
                 <!-- menu content, row 1. 2 columns (one for collection name, one for corresponding edit button)-->
                 <Grid Grid.Row="1" >
 
-                    <Behaviors:Interaction.Triggers>
-                        <Behaviors:EventTrigger EventName="MouseLeave">
-                            <Behaviors:InvokeCommandAction Command="{Binding NoHoveredProjectsCommand}" />
-                        </Behaviors:EventTrigger>
-
-                    </Behaviors:Interaction.Triggers>
-
                     <!-- collection name menu items, row 1 -> column 0 -->
                     <ListBox x:Name="subNavMenuListBox"  
                              ItemsSource="{Binding LocalContexts}" 

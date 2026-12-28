@@ -22,15 +22,6 @@ namespace TaskFocusUI.Library.API
         // user data - basic CRUD
         // ====================
 
-        public async Task<UserModel> GetUserById()
-        {
-            using (HttpResponseMessage response = await ApiRequest.SendAsync(_apiHelper.APIClient.GetAsync("/api/user/Admin/GetUserById")))
-            {
-                var result = await response.Content.ReadAsAsync<UserModel>();
-                return result;
-            }
-        }
-
         public async Task<UserModel> GetCurrentUserData()
         {
             using (HttpResponseMessage response = await ApiRequest.SendAccountAsync(_apiHelper.APIClient.GetAsync("/api/user/GetCurrentUser")))

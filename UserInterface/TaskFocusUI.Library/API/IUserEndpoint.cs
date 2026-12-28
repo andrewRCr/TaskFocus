@@ -6,7 +6,6 @@ namespace TaskFocusUI.Library.API
     public interface IUserEndpoint
     {
         // user data - basic CRUD
-        Task<UserModel> GetUserById();
         Task<UserModel> GetCurrentUserData();
         Task CreateUser(CreateUserModel userModel);
         Task UpdateName(UserModel updatedUserModel);
