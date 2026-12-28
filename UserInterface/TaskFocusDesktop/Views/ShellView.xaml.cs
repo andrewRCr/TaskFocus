@@ -14,6 +14,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
+using System.Windows.Threading;
+using TaskFocusDesktop.Utilities;
 using TaskFocusDesktop.ViewModels;
 
 namespace TaskFocusDesktop.Views
@@ -61,8 +63,17 @@ namespace TaskFocusDesktop.Views
             }
         }
 
+        internal DispatcherTimer? DayWatch { get; private set; }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            DayWatch?.Stop();
+            base.OnClosed(e);
+        }
+
         void Window_SourceInitialized(object sender, EventArgs e)
         {
+            DayWatch = CurrentDay.Watch();
             IntPtr mWindowHandle = (new WindowInteropHelper(this)).Handle;
             HwndSource.FromHwnd(mWindowHandle).AddHook(new HwndSourceHook(WindowProc));
         }

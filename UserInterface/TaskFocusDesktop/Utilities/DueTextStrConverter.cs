@@ -4,30 +4,19 @@ using System.Windows.Data;
 
 namespace TaskFocusDesktop.Utilities
 {
-    class DueTextStrConverter : IValueConverter
+    // the due date, and the day it is told from
+    class DueTextStrConverter : IMultiValueConverter
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
         {
-            if (value != null)
-            {
-                DateTime? nullableDueDateValue = (DateTime)value;
-                if (nullableDueDateValue != null)
-                {
-                    DateTime dueDateValue = (DateTime)value;
-                    if (dueDateValue == DateTime.Today) { return "Today"; }
-                    else if (dueDateValue == DateTime.Today.AddDays(1)) { return "Tomorrow"; }
-                    else if (dueDateValue == DateTime.Today.AddDays(-1)) { return "Yesterday"; }
-                    // in English, like the words beside it
-                    else { return dueDateValue.ToString(dueDateValue.Year == DateTime.Today.Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture); }
-                }
-            }
-            
-            return string.Empty; // default
+            if (values is not [DateTime due, DateTime today]) return string.Empty;
+            if (due == today) return "Today";
+            if (due == today.AddDays(1)) return "Tomorrow";
+            if (due == today.AddDays(-1)) return "Yesterday";
+            // in English, like the words beside it
+            return due.ToString(due.Year == today.Year ? "MMM d" : "MMM d, yyyy", CultureInfo.InvariantCulture);
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            return Binding.DoNothing;
-        }
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 }
