@@ -36,6 +36,8 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         public RelayCommand RequestRenameSelectedContextDialogCommand => new RelayCommand(async execute => await RequestRenameSelectedContextDialog());
 
         private CollectionDialogTarget? _menuTarget;
+        private int? _focusedContextId;
+        private bool _restoringSelection;
 
         private int _contextCount;
         public int ContextCount
@@ -62,10 +64,10 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         private async Task OnSelectedContextChanged()
         {
 
-            if (CanUseSession && SelectedContext?.Id != null)
+            if (!_restoringSelection && CanUseSession && SelectedContext is { Id: int id } context)
             {
-                var focusedContextChangedEvent = new FocusedContextChangedEvent((int)SelectedContext.Id!, SelectedContext.ContextName);
-                await _events.PublishOnUIThreadAsync(focusedContextChangedEvent);
+                _focusedContextId = id;
+                await _events.PublishOnUIThreadAsync(new FocusedContextChangedEvent(id, context.ContextName));
             }
         }
 
@@ -113,6 +115,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         internal void ClearSelection()
         {
             _menuTarget = null;
+            _focusedContextId = null;
             SelectedContext = null;
             LocalContexts = null;
             ContextCount = 0;
@@ -122,7 +125,18 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         {
             if (_dataService.IsDataStateLoaded())
             {
-                LocalContexts = new ObservableCollection<ContextDisplayModel>(_dataService.GetDataStateContexts()!.OrderBy(x => x.OrderIndex).ToList());
+                _restoringSelection = true;
+                try
+                {
+                    LocalContexts = new ObservableCollection<ContextDisplayModel>(_dataService.GetDataStateContexts()!.OrderBy(x => x.OrderIndex).ToList());
+                    var restored = _focusedContextId is int id ? LocalContexts.FirstOrDefault(row => row.Id == id) : null;
+                    _focusedContextId = restored?.Id;
+                    SelectedContext = restored;
+                }
+                finally
+                {
+                    _restoringSelection = false;
+                }
 
                 ContextCount = LocalContexts.Count;
                 UpdateScrollHeight(AppWindowHeight);
