@@ -31,7 +31,7 @@ public sealed class WorkspaceSaveStatusTests
     [InlineData("project", "put")]
     [InlineData("context", "put")]
     [InlineData("user", "UpdateName")]
-    [InlineData("user", "settings")]
+    [InlineData("user", "put")]
     [InlineData("expiry", "delete")]
     public async Task WritesStayPendingUntilConfirmedEvenWhenTheFollowingPullIsHeld(string kind, string action)
     {

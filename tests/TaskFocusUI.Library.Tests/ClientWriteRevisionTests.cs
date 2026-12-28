@@ -30,7 +30,6 @@ public sealed class ClientWriteRevisionTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             var path = request.RequestUri!.AbsolutePath;
-            if (path == "/api/user/put/settings") request.RequestUri = new(APIClient.BaseAddress!, "/api/user/settings");
             if (ReplyBeforeSend != null && await ReplyBeforeSend(request, token) is { } status) return new(status);
             var response = await base.SendAsync(request, token);
             AfterReply?.Invoke(request, response);
@@ -170,7 +169,7 @@ public sealed class ClientWriteRevisionTests
     [InlineData("project", "project", "Put")]
     [InlineData("context", "context", "Put")]
     [InlineData("user", "user", "UpdateName")]
-    [InlineData("settings", "user", "settings")]
+    [InlineData("settings", "user", "put")]
     public Task ASecondEditMadeWhileTheFirstIsSavingIsStillSent(string kind, string resource, string action) =>
         CheckSecondEdit(kind, resource, action, create: false, sameTime: true);
 
@@ -184,7 +183,7 @@ public sealed class ClientWriteRevisionTests
     [Theory]
     [InlineData("task", "task", "Put")]
     [InlineData("user", "user", "UpdateName")]
-    [InlineData("settings", "user", "settings")]
+    [InlineData("settings", "user", "put")]
     public Task AnEditWithALaterTimestampIsStillSent(string kind, string resource, string action) =>
         CheckSecondEdit(kind, resource, action, create: false, sameTime: false);
 
