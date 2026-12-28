@@ -87,6 +87,7 @@
                 @* a closed menu keeps its links out of the Tab order; on the narrowest phones an open one leaves a strip of the page to tap, which closes it *@
                 <MudDrawer @bind-Open="@_drawerOpen" 
                 inert="@(!_drawerOpen)"
+                aria-label="Menu"
                 Elevation="25" 
                 Width="min(360px, 100vw - 48px)"
                 Variant="@DrawerVariant.Responsive" 
@@ -227,6 +228,9 @@
     protected override void OnAfterRender(bool firstRender)
     {
         if (firstRender) _ = JS.InvokeVoidAsync("taskFocus.fitNamesToWidth");
+        if (!_enterMenu) return;
+        _enterMenu = false;
+        _ = JS.InvokeVoidAsync("taskFocus.enterMenu");
     }
 
     // "Today" and the like go stale in a page left open; a look each minute also finds a midnight the computer slept through
@@ -297,6 +301,7 @@
 
     private const Breakpoint DrawerBreakpoint = Breakpoint.Md;
     protected bool _drawerOpen = true;
+    private bool _enterMenu;
     private bool _drawerIsDesktop;
     private bool _desktopDrawerOpen = true;
     // the device's light or dark setting, followed as it changes
@@ -383,7 +388,7 @@
 
     protected void DrawerToggle()
     {
-        _drawerOpen = !_drawerOpen;
+        _drawerOpen = _enterMenu = !_drawerOpen;
         if (_drawerIsDesktop) _desktopDrawerOpen = _drawerOpen;
     }
 
