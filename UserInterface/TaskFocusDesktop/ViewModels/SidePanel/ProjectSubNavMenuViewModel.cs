@@ -36,6 +36,8 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         public RelayCommand RequestRenameSelectedProjectDialogCommand => new RelayCommand(async execute => await RequestRenameSelectedProjectDialog());
 
         private CollectionDialogTarget? _menuTarget;
+        private int? _focusedProjectId;
+        private bool _restoringSelection;
 
         private int _projectCount;
         public int ProjectCount
@@ -61,9 +63,10 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
 
         private async Task OnSelectedProjectChanged()
         {
-            if (CanUseSession && SelectedProject?.Id != null) {
-                var focusedProjectChangedEvent = new FocusedProjectChangedEvent((int)SelectedProject.Id!, SelectedProject.ProjectName);
-                await _events.PublishOnUIThreadAsync(focusedProjectChangedEvent);
+            if (!_restoringSelection && CanUseSession && SelectedProject is { Id: int id } project)
+            {
+                _focusedProjectId = id;
+                await _events.PublishOnUIThreadAsync(new FocusedProjectChangedEvent(id, project.ProjectName));
             }
         }
 
@@ -111,6 +114,7 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         internal void ClearSelection()
         {
             _menuTarget = null;
+            _focusedProjectId = null;
             SelectedProject = null;
             LocalProjects = null;
             ProjectCount = 0;
@@ -120,7 +124,18 @@ namespace TaskFocusDesktop.ViewModels.SidePanel
         {
             if (_dataService.IsDataStateLoaded())
             {
-                LocalProjects = new ObservableCollection<ProjectDisplayModel>(_dataService.GetDataStateProjects()!.OrderBy(x => x.OrderIndex).ToList());
+                _restoringSelection = true;
+                try
+                {
+                    LocalProjects = new ObservableCollection<ProjectDisplayModel>(_dataService.GetDataStateProjects()!.OrderBy(x => x.OrderIndex).ToList());
+                    var restored = _focusedProjectId is int id ? LocalProjects.FirstOrDefault(row => row.Id == id) : null;
+                    _focusedProjectId = restored?.Id;
+                    SelectedProject = restored;
+                }
+                finally
+                {
+                    _restoringSelection = false;
+                }
 
                 ProjectCount = LocalProjects.Count;
                 UpdateScrollHeight(AppWindowHeight);

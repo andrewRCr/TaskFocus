@@ -102,6 +102,13 @@
                                         Value="{Binding FocusEllipseHoverColor, 
                                                 RelativeSource={RelativeSource TemplatedParent}}"/>
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="buttonGrid" Property="Visibility" Value="Visible" />
+                                <Setter TargetName="focusEllipse"
+                                        Property="Fill"
+                                        Value="{Binding FocusEllipseHoverColor,
+                                                RelativeSource={RelativeSource TemplatedParent}}"/>
+                            </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="focusEllipse" 
                                         Property="Fill" 
