@@ -1,30 +1,28 @@
-﻿using System.Globalization;
-using System;
+﻿using System;
+using System.Globalization;
 using System.Windows.Data;
+using System.Windows.Media;
 
 namespace TaskFocusDesktop.Utilities
 {
-    class DueTextColorConverter : IValueConverter
+    // the due date, and the day it is told from
+    class DueTextColorConverter : IMultiValueConverter
     {
-        public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+        private static readonly Brush DueToday = Frozen(0x6f, 0xcf, 0x7c);  // success green
+        private static readonly Brush Overdue = Frozen(0xff, 0x87, 0x95);  // error red
+        private static readonly Brush Later = Frozen(0xec, 0xec, 0xf1);  // foreground main
+
+        public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture) =>
+            values is not [DateTime due, DateTime today] || due > today ? Later : due == today ? DueToday : Overdue;
+
+        // one that isn't frozen would keep every row that ever showed it
+        private static Brush Frozen(byte red, byte green, byte blue)
         {
-            if (value != null)
-            {
-                DateTime? nullableDueDateValue = (DateTime)value;
-                if (nullableDueDateValue != null)
-                {
-                    DateTime dueDateValue = (DateTime)value;
-                    if (dueDateValue == DateTime.Today) { return "#6fcf7c"; }  // success green
-                    else if (dueDateValue < DateTime.Today) { return "#ff8795"; }  // error red
-                    else return "#ececf1";  // foreground main
-                }
-            }
-            return "#ececf1"; // default: foreground main
+            var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+            brush.Freeze();
+            return brush;
         }
 
-        public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        {
-            return Binding.DoNothing;
-        }
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
     }
 }

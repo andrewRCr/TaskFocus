@@ -5,6 +5,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
              xmlns:local="clr-namespace:TaskFocusDesktop.Views.Components" 
              xmlns:customControls="clr-namespace:TaskFocusDesktop.CustomControls" 
+             xmlns:utilities="clr-namespace:TaskFocusDesktop.Utilities"
              xmlns:materialDesign="http://materialdesigninxaml.net/winfx/xaml/themes"
              mc:Ignorable="d" 
              d:DesignHeight="65" d:DesignWidth="1200" >
@@ -418,14 +419,22 @@
                                 <MultiDataTrigger.Setters>
                                     <Setter TargetName="dueDatePicker" Property="Foreground" Value="Transparent" />
                                     <Setter TargetName="dueDateText" Property="Visibility" Value="Visible" />
-                                    <Setter TargetName="dueDateText" Property="Text" 
-                                        Value="{Binding RelativeSource={RelativeSource Self}, 
-                                                         Path=DataContext.DueDate, 
-                                                         Converter={StaticResource DueTextStrConverter}}" />
-                                    <Setter TargetName="dueDateText" Property="Foreground" 
-                                        Value="{Binding RelativeSource={RelativeSource Self}, 
-                                                         Path=DataContext.DueDate, 
-                                                         Converter={StaticResource DueTextColorConverter}}" />
+                                    <Setter TargetName="dueDateText" Property="Text">
+                                        <Setter.Value>
+                                            <MultiBinding Converter="{StaticResource DueTextStrConverter}">
+                                                <Binding RelativeSource="{RelativeSource Self}" Path="DataContext.DueDate" />
+                                                <Binding Source="{x:Static utilities:CurrentDay.Instance}" Path="Date" />
+                                            </MultiBinding>
+                                        </Setter.Value>
+                                    </Setter>
+                                    <Setter TargetName="dueDateText" Property="Foreground">
+                                        <Setter.Value>
+                                            <MultiBinding Converter="{StaticResource DueTextColorConverter}">
+                                                <Binding RelativeSource="{RelativeSource Self}" Path="DataContext.DueDate" />
+                                                <Binding Source="{x:Static utilities:CurrentDay.Instance}" Path="Date" />
+                                            </MultiBinding>
+                                        </Setter.Value>
+                                    </Setter>
                                 </MultiDataTrigger.Setters>
                             </MultiDataTrigger>
 
