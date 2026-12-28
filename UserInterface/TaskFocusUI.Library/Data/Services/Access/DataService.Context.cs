@@ -12,7 +12,7 @@ namespace TaskFocusUI.Library.Data.Services
     public partial class DataService
     {
         private List<TaskDisplayModel> ContextTasks(int? id, string name) =>
-            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ContextId, task.ContextName, id, name)).ToList();
+            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ContextId, task.ContextName, id, name)).OrderBy(task => task.ContextIndex).ToList();
 
         // updates local "working" copy of context data, for use after sync
         private void UpdateWorkingContextsFromDataState()

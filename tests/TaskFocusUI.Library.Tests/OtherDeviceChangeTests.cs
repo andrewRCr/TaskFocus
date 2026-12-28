@@ -147,6 +147,38 @@ public sealed class OtherDeviceChangeTests
             : f.Account.Projects.Select(x => x.OrderIndex).Order());
     }
 
+    [Theory]
+    [InlineData(false, "renamed")]
+    [InlineData(true, "renamed")]
+    [InlineData(false, "renamed, and another takes the name")]
+    [InlineData(true, "renamed, and another takes the name")]
+    [InlineData(false, "deleted, and another takes the name")]
+    [InlineData(true, "deleted, and another takes the name")]
+    public async Task ANewTaskGoesToWhatWasPickedWhateverItIsCalledByThen(bool context, string change)
+    {
+        using var f = new EditFixture();
+        await f.SignIn();
+        f.DispatchSyncManually();
+        TaskDisplayModel picked = new() { TaskName = "New", ProjectId = 1, ProjectName = f.StoredCollectionName(false), ContextId = 1, ContextName = f.StoredCollectionName(true) };
+        SaveElsewhere(f, context ? "context" : "project", DateTimeOffset.Now);
+        bool deleted = change.StartsWith("deleted");
+        if (deleted && context) f.Account.Contexts.Clear();
+        else if (deleted) f.Account.Projects.Clear();
+        if (change != "renamed" && context) f.Account.Contexts.Add(new() { Id = 5, ContextName = picked.ContextName, OrderIndex = 1 });
+        else if (change != "renamed") f.Account.Projects.Add(new() { Id = 5, ProjectName = picked.ProjectName, OrderIndex = 1 });
+        Assert.True(await f.Sync.TrySync());
+
+        f.Data.AddTask(picked);
+        Assert.Equal(deleted ? null : "Elsewhere", context ? picked.ContextName : picked.ProjectName);
+        Assert.True(await f.Sync.TrySync());
+        var saved = Assert.Single(f.Account.Tasks, task => task.TaskName == "New");
+        int? kept = deleted ? null : 1;
+        Assert.Equal(context ? (1, kept) : (kept, 1), (saved.ProjectId, saved.ContextId));
+        // only a task with both isn't in the Inbox
+        Assert.Equal(deleted, saved.InboxIndex.HasValue);
+        Assert.Equal(!deleted, (context ? saved.ContextIndex : saved.ProjectIndex).HasValue);
+    }
+
     private static void AddRows(EditFixture f)
     {
         for (int id = 2; id <= 4; id++)

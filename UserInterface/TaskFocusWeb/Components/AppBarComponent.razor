@@ -83,7 +83,7 @@ Style="background-color: var(--mud-palette-background)" >
                                 SaveKey="@(_draftEditor + "-project")" data-save-editor="@(_draftEditor + "-project")"
                                 data-save-baseline="@_pageTask.ProjectName"
                                 Choices="_projects"
-                                Value="@_projects.FirstOrDefault(row => row.ProjectName == _newTask.ProjectName)"
+                                Value="@PickedProject(_newTask)"
                                 ValueChanged="@(row => SetDraftAssignment(true, row))"
                                 Margin="Margin.Dense"
                                 Dense="true"
@@ -108,7 +108,7 @@ Style="background-color: var(--mud-palette-background)" >
                                 SaveKey="@(_draftEditor + "-context")" data-save-editor="@(_draftEditor + "-context")"
                                 data-save-baseline="@_pageTask.ContextName"
                                 Choices="_contexts"
-                                Value="@_contexts.FirstOrDefault(row => row.ContextName == _newTask.ContextName)"
+                                Value="@PickedContext(_newTask)"
                                 ValueChanged="@(row => SetDraftAssignment(false, row))"
                                 Margin="Margin.Dense"
                                 Dense="true"
@@ -257,8 +257,8 @@ Style="background-color: var(--mud-palette-background)" >
     {
         // a project or context that only came from the page isn't something typed
         var typed = !string.IsNullOrWhiteSpace(_newTask.TaskName) || _newTask.DueDate.HasValue
-            || (_newTask.ProjectName != null && _newTask.ProjectName != _pageTask.ProjectName)
-            || (_newTask.ContextName != null && _newTask.ContextName != _pageTask.ContextName);
+            || (PickedProject(_newTask) is { } project && !ReferenceEquals(project, PickedProject(_pageTask)))
+            || (PickedContext(_newTask) is { } context && !ReferenceEquals(context, PickedContext(_pageTask)));
         _keptTask = typed ? _newTask : null;
         SaveGuard.SetKeptTask(_keptTask != null);
     }
@@ -282,11 +282,17 @@ Style="background-color: var(--mud-palette-background)" >
         else (task.ContextId, task.ContextName) = (row?.Id, row?.Name);
     }
 
-    // while a task is kept, its project or context can be renamed or deleted, and another can take the name; only a new one has no ID yet
+    // two can have the same name, and while a task is kept its own can be renamed or deleted; only a new one has no ID yet
+    private ProjectDisplayModel? PickedProject(TaskDisplayModel task) =>
+        _projects.FirstOrDefault(row => task.ProjectId == null ? row.ProjectName == task.ProjectName : row.Id == task.ProjectId);
+
+    private ContextDisplayModel? PickedContext(TaskDisplayModel task) =>
+        _contexts.FirstOrDefault(row => task.ContextId == null ? row.ContextName == task.ContextName : row.Id == task.ContextId);
+
     private void FollowCollections(TaskDisplayModel task)
     {
-        Assign(task, true, _projects.FirstOrDefault(row => task.ProjectId == null ? row.ProjectName == task.ProjectName : row.Id == task.ProjectId));
-        Assign(task, false, _contexts.FirstOrDefault(row => task.ContextId == null ? row.ContextName == task.ContextName : row.Id == task.ContextId));
+        Assign(task, true, PickedProject(task));
+        Assign(task, false, PickedContext(task));
     }
 
     private void SetDraftDate(DateTime? date)

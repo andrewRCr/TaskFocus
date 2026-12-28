@@ -78,6 +78,21 @@ namespace TaskFocusUI.Library.Data.Services
             ? _dataState.GetWorkingProjects()?.Find(row => row.ProjectName == name)?.Id
             : _dataState.GetWorkingContexts()?.Find(row => row.ContextName == name)?.Id;
 
+        private string? SavedParentName(bool project, int? id) => id == null ? null : project
+            ? _dataState.GetWorkingProjects()?.Find(row => row.Id == id)?.ProjectName
+            : _dataState.GetWorkingContexts()?.Find(row => row.Id == id)?.ContextName;
+
+        // another device can rename or delete what was picked, and its name can go to another, so only one that isn't saved yet, without
+        // an ID, goes by name
+        private void AssignPicked(TaskDisplayModel task, bool project)
+        {
+            var (id, name) = project ? (task.ProjectId, task.ProjectName) : (task.ContextId, task.ContextName);
+            if (id == null && name == null) return;
+            if (id == null) id = ResolveSavedParent(project, name);
+            else if ((name = SavedParentName(project, id)) == null) id = null;
+            ApplyAssignment(task, project, id, name);
+        }
+
         // removing a task leaves a gap in the positions, so they only order a list: a new task goes after the highest
         internal static int NextIndex(IEnumerable<TaskDisplayModel> tasks, Func<TaskDisplayModel, int?> index) => (tasks.Max(index) ?? -1) + 1;
 
@@ -247,8 +262,7 @@ namespace TaskFocusUI.Library.Data.Services
                 var id = (int?)task[idField];
                 var name = (string?)task[label];
                 if (field == label) id = ResolveSavedParent(project, name);
-                else name = project ? _dataState.GetWorkingProjects()?.Find(row => row.Id == id && id.HasValue)?.ProjectName
-                    : _dataState.GetWorkingContexts()?.Find(row => row.Id == id && id.HasValue)?.ContextName;
+                else name = SavedParentName(project, id);
                 ApplyAssignment(task, project, id, name);
                 session.Record(edit, field == label ? idField : label, task[field == label ? idField : label]);
             }
@@ -297,7 +311,7 @@ namespace TaskFocusUI.Library.Data.Services
             bool project = parent is ProjectDisplayModel;
             var field = project ? nameof(TaskModel.ProjectId) : nameof(TaskModel.ContextId);
             var tasks = project ? ProjectTasks(null, parent.Name) : ContextTasks(null, parent.Name);
-            foreach (var task in tasks.OrderBy(task => project ? task.ProjectIndex : task.ContextIndex))
+            foreach (var task in tasks)
             {
                 if (EditIdentity(task) is not { } identity) continue;
                 using var edit = session.Capture(typeof(TaskDisplayModel), identity, new ScalarChange(field, null, parent.Id));
@@ -467,13 +481,12 @@ namespace TaskFocusUI.Library.Data.Services
             if (session.Leaving) return;
             if (string.IsNullOrWhiteSpace(workingTask.TaskName)) { return; }
 
+            AssignPicked(workingTask, project: true);
+            AssignPicked(workingTask, project: false);
             if (workingTask.ProjectName == null || workingTask.ContextName == null)
             {
                 workingTask.InboxIndex = NextIndex(_dataState.GetWorkingTasks()!, x => x.InboxIndex);
             }
-
-            if (workingTask.ProjectName is string project) ApplyAssignment(workingTask, true, ResolveSavedParent(true, project), project);
-            if (workingTask.ContextName is string context) ApplyAssignment(workingTask, false, ResolveSavedParent(false, context), context);
 
             if (workingTask.Starred || _dataHelper.IsTaskDueOrOverDue(workingTask))
             {

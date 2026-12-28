@@ -346,6 +346,79 @@ public sealed class KeptTaskTests(WebFixture web) : WebTest(web)
             account.Tasks.Find(task => task.Id > 2) is { } added ? (added.TaskName, added.ProjectId) : default);
     }
 
+    [Fact]
+    public async Task AnOpenNewTaskKeepsItsProjectAndContextWhenTheyAreRenamed()
+    {
+        await Page.Clock.InstallAsync();
+        Api.Data.Accounts["first"].Tasks[1].ProjectId = 1;
+        await SignIn();
+        await OpenDraft();
+        await Draft("Task").FillAsync("Keeps both");
+        await Pick("Project", "first project");
+        await Pick("Context", "first context");
+        await Api.Read(account =>
+        {
+            (account.Projects[0].ProjectName, account.Projects[0].ServerLastUpdated) = ("renamed project", DateTimeOffset.UtcNow);
+            (account.Contexts[0].ContextName, account.Contexts[0].ServerLastUpdated) = ("renamed context", DateTimeOffset.UtcNow);
+            return true;
+        });
+        await Page.Clock.FastForwardAsync(180_000);
+        // the task already there shows when the new names have arrived
+        await Expect(Row("first task 2").Locator(".task-summary")).ToContainTextAsync("renamed project");
+        await Button("Add").ClickAsync();
+        await Stores(("Keeps both", (int?)1, (int?)WebApi.FirstContext), account =>
+            account.Tasks.Find(task => task.Id > 2) is { } added ? (added.TaskName, added.ProjectId, added.ContextId) : default);
+    }
+
+    [Theory]
+    [InlineData("Project")]
+    [InlineData("Context")]
+    public async Task OfTwoWithTheSameNameANewTaskGetsTheOnePickedLast(string field)
+    {
+        var account = Api.Data.Accounts["first"];
+        account.Projects.Add(new() { Id = 9, UserId = "first", ProjectName = "first project", OrderIndex = 1 });
+        account.Contexts.Add(new() { Id = 9, UserId = "first", ContextName = "first context", OrderIndex = 1 });
+        await SignIn();
+        await OpenDraft();
+        await Draft("Task").FillAsync("Back to the first");
+        foreach (var which in new[] { 1, 0 })
+        {
+            await Draft(field).ClickAsync();
+            await OpenList.GetByText("first " + field.ToLowerInvariant(), new() { Exact = true }).Nth(which).ClickAsync();
+            await Expect(OpenList).ToHaveCountAsync(0);
+        }
+        await Button("Add").ClickAsync();
+        await Stores<(string?, int?, int?)>(field == "Project" ? ("Back to the first", 1, null) : ("Back to the first", null, WebApi.FirstContext), account =>
+            account.Tasks.Find(task => task.Id > 2) is { } added ? (added.TaskName, added.ProjectId, added.ContextId) : default);
+    }
+
+    [Theory]
+    [InlineData("Project")]
+    [InlineData("Context")]
+    public async Task PickingTheOtherOneWithThePagesNameIsKept(string field)
+    {
+        var account = Api.Data.Accounts["first"];
+        account.Projects.Add(new() { Id = 9, UserId = "first", ProjectName = "first project", OrderIndex = 1 });
+        account.Contexts.Add(new() { Id = 9, UserId = "first", ContextName = "first context", OrderIndex = 1 });
+        var name = "first " + field.ToLowerInvariant();
+        await SignIn();
+        await Open(field + "s");
+        await Page.Locator(".subNavLink").GetByText(name, new() { Exact = true }).First.ClickAsync();
+        await OpenDraft();
+        await Draft(field).ClickAsync();
+        await OpenList.GetByText(name, new() { Exact = true }).Nth(1).ClickAsync();
+        await Expect(OpenList).ToHaveCountAsync(0);
+        await Page.Keyboard.PressAsync("Escape");
+        await Expect(Dialog).ToHaveCountAsync(0);
+        await Expect(Status).ToHaveTextAsync("New task not added");
+
+        await OpenDraft();
+        await Draft("Task").FillAsync("In the other");
+        await Button("Add").ClickAsync();
+        await Stores<(string?, int?, int?)>(field == "Project" ? ("In the other", 9, null) : ("In the other", null, 9), account =>
+            account.Tasks.Find(task => task.Id > 2) is { } added ? (added.TaskName, added.ProjectId, added.ContextId) : default);
+    }
+
     private Task FocusProject(string name) =>
         Page.Locator(".subNavLink").GetByText(name, new() { Exact = true }).ClickAsync();
 
