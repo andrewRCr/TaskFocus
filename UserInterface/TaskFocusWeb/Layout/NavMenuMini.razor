@@ -1,7 +1,11 @@
 ﻿@inherits _ComponentStateAwareBase
 
 @* a title names each icon link and shows on hover; an aria-label as well would be read out twice *@
+@* beside the text links, which lead to the same views, the icons are for the mouse and touch only: MudBlazor leaves the links of a menu
+   that isn't expanded out of the Tab order *@
+<CascadingValue Value="@(BesideTextLinks ? NotExpanded : null)">
 <MudNavMenu Bordered="@ShowBorderHighlight" 
+            aria-hidden="@(BesideTextLinks ? "true" : null)"
             Class="nav-mini"
             Style="display: flex; flex-flow: column; height: inherit; width:60px; flex: none;" >
 
@@ -58,6 +62,7 @@
                 Icon="@Icons.Material.Filled.ManageAccounts" />
 
 </MudNavMenu>
+</CascadingValue>
 
 <style>
     .mainNavLink .mud-nav-link {
@@ -70,6 +75,11 @@
 @code {
     [Parameter]
     public bool ShowBorderHighlight { get; set; } = false;
+
+    [Parameter]
+    public bool BesideTextLinks { get; set; }
+
+    private static readonly MudBlazor.NavigationContext NotExpanded = new(Disabled: false, Expanded: false);
 
     private bool _isMenuDisabled = true;
 

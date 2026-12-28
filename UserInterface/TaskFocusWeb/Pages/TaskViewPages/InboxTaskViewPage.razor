@@ -20,6 +20,7 @@
                 ContainerIdentifierParam="Inbox"
                 ContainerOrderingTypeParam="Inbox"
                 ContainerItemsSelectorParam="@ItemsSelector"
+                CurrentRowsParam="InboxTasks"
                 ContainerProjectsParam="@LocalProjects"
                 ContainerContextsParam="@LocalContexts" />
             </MudTreeViewItem>
@@ -72,12 +73,10 @@
 
     protected override void LoadLocalTaskData()
     {
-        if (DataService.IsDataStateLoaded())
-        {
-            List<TaskDisplayModel> unorderedInboxTasks = DataService.GetDataStateTasks()!.Where(
-                x => ((x.ProjectId == null && x.ProjectName == null) || (x.ContextId == null && x.ContextName == null)) && !x.CleanedUp).ToList();
-
-            _inboxTasks = unorderedInboxTasks.OrderBy(x => x.InboxIndex).ToList();
-        }
+        if (DataService.IsDataStateLoaded()) _inboxTasks = InboxTasks();
     }
+
+    private List<TaskDisplayModel> InboxTasks() => DataService.GetDataStateTasks()!
+        .Where(x => ((x.ProjectId == null && x.ProjectName == null) || (x.ContextId == null && x.ContextName == null)) && !x.CleanedUp)
+        .OrderBy(x => x.InboxIndex).ToList();
 }

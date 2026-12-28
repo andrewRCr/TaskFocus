@@ -88,7 +88,7 @@ Style="background-color: var(--mud-palette-background)" >
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Project"
-                                Disabled="@(_projects.Length == 0)"
+                                Disabled="@(!_projectsOffered)"
                                 AnchorOrigin="Origin.BottomLeft"
                                 TransformOrigin="Origin.TopLeft"
                                 Clearable="true"
@@ -113,7 +113,7 @@ Style="background-color: var(--mud-palette-background)" >
                                 Margin="Margin.Dense"
                                 Dense="true"
                                 Placeholder="Context"
-                                Disabled="@(_contexts.Length == 0)"
+                                Disabled="@(!_contextsOffered)"
                                 AnchorOrigin="Origin.BottomLeft"
                                 TransformOrigin="Origin.TopLeft"
                                 Clearable="true"
@@ -168,12 +168,15 @@ Style="background-color: var(--mud-palette-background)" >
     private bool _newTaskInputsVisible = false;
     private int _gridSpacing = 3;
 
-    private TaskDisplayModel _newTask = default!;
+    private TaskDisplayModel _newTask = new();
     private TaskDisplayModel? _keptTask;
     // only what the page filled in
     private TaskDisplayModel _pageTask = new();
     private ProjectDisplayModel[] _projects = [];
     private ContextDisplayModel[] _contexts = [];
+    // a field that had choices stays usable while the window is open, as something may be typed in it when the last one is deleted elsewhere
+    private bool _projectsOffered;
+    private bool _contextsOffered;
 
     private string? _focusedProjectIdStr = null;
     public ProjectDisplayModel ProjectParam { get; set; } = default!;
@@ -235,13 +238,9 @@ Style="background-color: var(--mud-palette-background)" >
         await VerifyAuthAndRedirectIfExpired();
         if (!CanUseSession || !_isAuthenticated || !DataService.IsDataStateLoaded()) return;
 
+        if (_keptTask != null) _newTask = _keptTask;
         UpdateProjectContextSelectionLists();
-        if (_keptTask != null)
-        {
-            FollowCollections(_newTask = _keptTask);
-            FollowCollections(_pageTask);
-            KeepDraft();
-        }
+        if (_keptTask != null) KeepDraft();
         if (_keptTask == null) StartDraft();
         _draftEditor = Guid.NewGuid().ToString("N");
         _newTaskInputsVisible = true;      
@@ -282,18 +281,12 @@ Style="background-color: var(--mud-palette-background)" >
         else (task.ContextId, task.ContextName) = (row?.Id, row?.Name);
     }
 
-    // two can have the same name, and while a task is kept its own can be renamed or deleted; only a new one has no ID yet
+    // two can have the same name, and while a task is open or kept its own can be renamed or deleted; only a new one has no ID yet
     private ProjectDisplayModel? PickedProject(TaskDisplayModel task) =>
         _projects.FirstOrDefault(row => task.ProjectId == null ? row.ProjectName == task.ProjectName : row.Id == task.ProjectId);
 
     private ContextDisplayModel? PickedContext(TaskDisplayModel task) =>
         _contexts.FirstOrDefault(row => task.ContextId == null ? row.ContextName == task.ContextName : row.Id == task.ContextId);
-
-    private void FollowCollections(TaskDisplayModel task)
-    {
-        Assign(task, true, PickedProject(task));
-        Assign(task, false, PickedContext(task));
-    }
 
     private void SetDraftDate(DateTime? date)
     {
@@ -305,6 +298,13 @@ Style="background-color: var(--mud-palette-background)" >
     {
         _projects = DataService.GetDataStateProjects()?.ToArray() ?? [];
         _contexts = DataService.GetDataStateContexts()?.ToArray() ?? [];
+        _projectsOffered = _projects.Length > 0 || (_newTaskInputsVisible && _projectsOffered);
+        _contextsOffered = _contexts.Length > 0 || (_newTaskInputsVisible && _contextsOffered);
+        foreach (var task in new[] { _newTask, _pageTask })
+        {
+            Assign(task, true, PickedProject(task));
+            Assign(task, false, PickedContext(task));
+        }
     }
 
     private async Task TrySubmitNewTask()
@@ -359,6 +359,8 @@ Style="background-color: var(--mud-palette-background)" >
 
     protected override bool HandleDataStateChanged(string propertyName, IDataState dataState)
     {
-        return dataRefreshTriggers.Contains(propertyName) && AppState.CanRefresh;
+        if (!dataRefreshTriggers.Contains(propertyName) || !AppState.CanRefresh) return false;
+        if (_newTaskInputsVisible && DataService.IsDataStateLoaded()) UpdateProjectContextSelectionLists();
+        return true;
     }
 }

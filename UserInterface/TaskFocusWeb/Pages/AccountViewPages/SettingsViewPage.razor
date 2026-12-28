@@ -45,7 +45,9 @@
 
                                 <MudStack Row="true" AlignItems="AlignItems.Center">
 
-                                    <MudNumericField @bind-Value="LocalSettings.CleanUpDelayDays"
+                                    <MudNumericField Value="@(Shown<int>(nameof(LocalSettings.CleanUpDelayDays)))"
+                                                     ValueChanged="@((int value) => LocalSettings.CleanUpDelayDays = Show(nameof(LocalSettings.CleanUpDelayDays), value))"
+                                                     OnBlur="@(() => LocalSettings.CleanUpDelayDays = Shown<int>(nameof(LocalSettings.CleanUpDelayDays)))"
                                                      TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.CleanUpDelayDays)), text))"
                                                      data-save-editor="@EditorKey(nameof(LocalSettings.CleanUpDelayDays))"
                                                      data-save-baseline="@LocalSettings.CleanUpDelayDays.ToString()"
@@ -73,7 +75,9 @@
                         <div class="d-flex">
                             <MudStack Row="true" AlignItems="AlignItems.Center">
 
-                                <MudNumericField @bind-Value="LocalSettings.DeleteDelayDays"
+                                <MudNumericField Value="@(Shown<int>(nameof(LocalSettings.DeleteDelayDays)))"
+                                                 ValueChanged="@((int value) => LocalSettings.DeleteDelayDays = Show(nameof(LocalSettings.DeleteDelayDays), value))"
+                                                 OnBlur="@(() => LocalSettings.DeleteDelayDays = Shown<int>(nameof(LocalSettings.DeleteDelayDays)))"
                                                  TextChanged="@(text => SaveGuard.ReconcileBaselineText(EditorKey(nameof(LocalSettings.DeleteDelayDays)), text))"
                                                  data-save-editor="@EditorKey(nameof(LocalSettings.DeleteDelayDays))"
                                                  data-save-baseline="@LocalSettings.DeleteDelayDays.ToString()"
@@ -117,7 +121,9 @@
                             HelperText="First Name"
                             data-save-editor="@EditorKey(nameof(LocalCurrentUser.FirstName))"
                             data-save-baseline="@LocalCurrentUser.FirstName"
-                            @bind-Value="LocalCurrentUser.FirstName" />
+                            Value="@(Shown<string>(nameof(LocalCurrentUser.FirstName)))"
+                            ValueChanged="@((string value) => LocalCurrentUser.FirstName = Show(nameof(LocalCurrentUser.FirstName), value))"
+                            OnBlur="@(() => LocalCurrentUser.FirstName = Shown<string>(nameof(LocalCurrentUser.FirstName)))" />
 
                             <MudTextField MaxLength="50"
                             Variant="Variant.Text"
@@ -125,7 +131,9 @@
                             HelperText="Last Name"
                             data-save-editor="@EditorKey(nameof(LocalCurrentUser.LastName))"
                             data-save-baseline="@LocalCurrentUser.LastName"
-                            @bind-Value="LocalCurrentUser.LastName" />
+                            Value="@(Shown<string>(nameof(LocalCurrentUser.LastName)))"
+                            ValueChanged="@((string value) => LocalCurrentUser.LastName = Show(nameof(LocalCurrentUser.LastName), value))"
+                            OnBlur="@(() => LocalCurrentUser.LastName = Shown<string>(nameof(LocalCurrentUser.LastName)))" />
 
                             <!-- disabled email address display -->
                             <div class="mt-3" style="grid-column: 1 / -1;">
@@ -568,6 +576,8 @@
                 LocalSettings.PropertyChanged += OnExistingSettingsPropertyChanged!;
             }
 
+            ShowSaved(nameof(LocalSettings.CleanUpDelayDays), LocalSettings.CleanUpDelayDays);
+            ShowSaved(nameof(LocalSettings.DeleteDelayDays), LocalSettings.DeleteDelayDays);
             _cleanDaysTextStr = LocalSettings.CleanUpDelayDays > 1 ? "days" : "day";
             _cleanDaysNumFieldStyleStr = LocalSettings.CleanUpDelayDays > 9 ? "max-width: 45px;" : "max-width: 35px;";
             _deleteDaysTextStr = LocalSettings.DeleteDelayDays > 1 ? "days" : "day";
@@ -587,6 +597,8 @@
                 LocalCurrentUser.PropertyChanged += OnExistingUserPropertyChanged!;
             }
 
+            ShowSaved(nameof(LocalCurrentUser.FirstName), LocalCurrentUser.FirstName);
+            ShowSaved(nameof(LocalCurrentUser.LastName), LocalCurrentUser.LastName);
             _userModel.Id = LocalCurrentUser.Id;
             _userModel.FirstName = LocalCurrentUser.FirstName;
             _userModel.LastName = LocalCurrentUser.LastName;
@@ -606,6 +618,17 @@
 
     private readonly string _editor = Guid.NewGuid().ToString("N");
     private string EditorKey(string? field) => _editor + "-" + field;
+
+    // what the typed fields show. one that is being typed in keeps its value when another arrives, as a new one would replace the text;
+    // leaving it saves what is in it
+    private readonly Dictionary<string, object?> _shown = [];
+    private T Shown<T>(string field) => (T)_shown[field]!;
+    private T Show<T>(string field, T value) { _shown[field] = value; return value; }
+
+    private void ShowSaved<T>(string field, T saved)
+    {
+        if (!SaveGuard.KeepTyped(EditorKey(field), saved?.ToString()) || !_shown.ContainsKey(field)) Show(field, saved);
+    }
 
     // saves updated user settings data to local data state on property change
     protected async void OnExistingSettingsPropertyChanged(object sender, PropertyChangedEventArgs e)

@@ -66,6 +66,8 @@ public sealed class WorkspaceSaveGuard(IJSRuntime js, IDataSyncService sync)
     public void ReconcileBaselineText(string key, string? text) =>
         _module?.InvokeVoid("reconcileBaselineText", key, text ?? "");
     public void Rebase(string key, string baseline) => _module?.InvokeVoid("rebase", key, baseline);
+    // whether something is typed over the saved value, which is compared with the new one from then on
+    public bool KeepTyped(string key, string? baseline) => _module?.Invoke<bool>("keepTyped", key, baseline ?? "") == true;
     public bool Finish(string key, int version, string? resetValue = null) =>
         _module?.Invoke<bool>("finish", key, version, resetValue) ?? true;
 

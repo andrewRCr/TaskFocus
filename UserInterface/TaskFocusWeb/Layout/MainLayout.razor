@@ -75,8 +75,8 @@
         <AuthorizeView>
             <Authorized>
 
-                <!-- mini nav menu for when the drawer is collapsed; phones use the drawer only -->
-                <div class="nav-rail d-none d-sm-flex">
+                <!-- mini nav menu for when the drawer is collapsed, out of the Tab order while the open one covers it; phones use the drawer only -->
+                <div class="nav-rail d-none d-sm-flex" inert="@(_drawerOpen && !_drawerIsDesktop)">
                     <MudStack>
                         <div class="mt-6 mb-6"/>
                         <NavMenuMini ShowBorderHighlight="true" />

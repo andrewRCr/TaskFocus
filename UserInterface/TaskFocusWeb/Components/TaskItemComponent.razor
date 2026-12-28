@@ -204,7 +204,6 @@ Style="background-color: var(--mud-palette-background)">
 
     private readonly string _editor = Guid.NewGuid().ToString("N");
     private string _savedName = "";
-    private bool _preserveNewerName;
     private MudTextField<string> _nameInput = default!;
     private string _name = string.Empty;
     private string _committedName = string.Empty;
@@ -253,14 +252,14 @@ Style="background-color: var(--mud-palette-background)">
         if (_projectedName != TaskParam.TaskName)
         {
             _savedName = (_projectedName = TaskParam.TaskName) ?? string.Empty;
-            if (_preserveNewerName) SaveGuard.Rebase(_editor + "-name", _savedName);
+            // what is typed over the name stays when a new one arrives, and is compared with that one from then on
+            if (_name != _committedName) SaveGuard.Rebase(_editor + "-name", _savedName);
             else
             {
-                _name = _committedName = _savedName;
-                // whatever was typed here is gone from the box, so it no longer counts as unsaved
+                _name = _savedName;
                 SaveGuard.Finish(_editor + "-name", SaveGuard.Capture(_editor + "-name"));
             }
-            _preserveNewerName = false;
+            _committedName = _savedName;
         }
         UpdateProjectContextSelectionLists();
         _inputStyleStr = TaskParam.Completed ? "font-style: italic;" : string.Empty;
@@ -345,7 +344,6 @@ Style="background-color: var(--mud-palette-background)">
             await VerifyAuthAndRedirectIfExpired();
             if (CanUseSession && _isAuthenticated)
             {
-                if (key == _editor + "-name") _preserveNewerName = SaveGuard.Capture(key) != version;
                 DataService.AdmitEdit(edit);
                 if (key != null) SaveGuard.Finish(key, version);
             }

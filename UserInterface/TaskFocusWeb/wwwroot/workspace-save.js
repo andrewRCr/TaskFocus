@@ -27,14 +27,18 @@ function setDirty(element, changed) {
     if (wasDirty !== (dirty.size > 0)) receiver.invokeMethodAsync("EditorsChanged");
 }
 
+function differs(element, value, baseline) {
+    const sameNumber = element.hasAttribute("data-save-number") && baseline !== "" &&
+        /^\s*\+?\d+\s*$/.test(value) && Number(value) === Number(baseline);
+    return value !== baseline && !sameNumber;
+}
+
 function change(element, value) {
     const baseline = element.dataset.saveBaseline ?? "";
     const previous = entries.get(element);
     const accepted = previous?.baseline === baseline ? previous.accepted : undefined;
     entries.set(element, { version: ++version, baseline, accepted, value, key: element.dataset.saveEditor });
-    const sameNumber = element.hasAttribute("data-save-number") && baseline !== "" &&
-        /^\s*\+?\d+\s*$/.test(value) && Number(value) === Number(baseline);
-    setDirty(element, value !== baseline && value !== accepted && !sameNumber);
+    setDirty(element, value !== accepted && differs(element, value, baseline));
 }
 
 export function initialize(dotnet) {
@@ -98,7 +102,14 @@ export function rebase(key, baseline) {
     if (!entry || entry.baseline === baseline) return;
     entry.baseline = baseline;
     entry.accepted = undefined;
-    setDirty(element, entry.value !== baseline);
+    setDirty(element, differs(element, entry.value, baseline));
+}
+
+export function keepTyped(key, baseline) {
+    const element = find(key);
+    if (!dirty.has(element)) return false;
+    rebase(key, baseline);
+    return dirty.has(element);
 }
 
 export function finish(key, expected, resetValue) {

@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Extensions;
+using TaskFocusUI.Library.Models;
 using TaskFocusUI.Library.Tests;
 
 namespace TaskFocusWeb.Tests;
@@ -23,6 +24,7 @@ internal sealed class WebApi
     [
         "POST /token", "POST /api/demo", "POST /api/user/checkuserexists", "POST /api/user/checkuseremailconfirmed",
         "GET /api/user/getcurrentuser", "GET /api/user/getcurrentusersettings",
+        "PUT /api/user/updatename", "PUT /api/user/put/settings",
         "GET /api/task/getalltasksforuser", "GET /api/task/gettaskbyid/{id}", "POST /api/task/post", "PUT /api/task/put", "DELETE /api/task/delete",
         "GET /api/project/getallprojectsforuser", "GET /api/project/getprojectbyid/{id}",
         "GET /api/context/getallcontextsforuser", "GET /api/context/getcontextbyid/{id}"
@@ -104,6 +106,12 @@ internal sealed class WebApi
 
         if (!AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var bearer) || !_signIns.ContainsKey(bearer.Parameter!))
             return new(HttpStatusCode.Unauthorized);
+        // SessionApi knows it by the shared library's name only
+        if (path == "/api/user/put/settings")
+        {
+            Data.Accounts[_signIns[bearer.Parameter!]].Settings = (await request.ReadFromJsonAsync<UserSettingsModel>())!;
+            return new(HttpStatusCode.OK);
+        }
         using var forwarded = new HttpRequestMessage(new(request.Method), request.GetEncodedPathAndQuery());
         forwarded.Headers.Authorization = bearer;
         if (request.Headers.TryGetValue("Idempotency-Key", out var key)) forwarded.Headers.Add("Idempotency-Key", key.ToString());
