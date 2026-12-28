@@ -63,6 +63,10 @@ else
     [Parameter]
     public Func<TaskDisplayModel, string, bool> ContainerItemsSelectorParam { get; set; } = default!;
 
+    // the rows that belong here by now, in order; without it, those in the dragged one's project or context
+    [Parameter]
+    public Func<List<TaskDisplayModel>>? CurrentRowsParam { get; set; }
+
     private sealed class TaskDropItem(TaskDisplayModel task)
     {
         public TaskDisplayModel Task { get; set; } = task;
@@ -145,9 +149,17 @@ else
         int newIndex = dropItem.IndexInZone;
         if (oldIndex < 0 || newIndex < 0 || newIndex >= ContainerTaskItemsParam.Count || newIndex == oldIndex) return;
 
-        var ordered = ContainerTaskItemsParam.ToList();
-        ordered.RemoveAt(oldIndex);
-        ordered.Insert(newIndex, dropItem.Item.Task);
+        var shown = ContainerTaskItemsParam.ToList();
+        shown.RemoveAt(oldIndex);
+        // a sync during the drag can have replaced or moved the rows, taken some away and brought others. the dragged one goes below the row
+        // it was dropped under, and only if it still belongs here
+        var ordered = CurrentRowsParam?.Invoke() ?? DataService.GetDataStateTasks()!
+            .Where(row => SharesParent(row, dropItem.Item.Task) && !row.CleanedUp).OrderBy(row => row[_orderingIndex]).ToList();
+        TaskDisplayModel? Current(TaskDisplayModel row) => ordered.Find(other => row.Id == null ? other.TempLocalId == row.TempLocalId : other.Id == row.Id);
+        if (Current(dropItem.Item.Task) is not { } dragged) return;
+        ordered.Remove(dragged);
+        var above = shown.Take(newIndex).Select(Current).LastOrDefault(row => row != null);
+        ordered.Insert(above == null ? 0 : ordered.IndexOf(above) + 1, dragged);
         var batch = DataService.CaptureTaskRanks(_orderingIndex, ordered.Select((row, index) => (row, index))
             .Where(change => (int?)change.row[_orderingIndex] != change.index));
         try
@@ -159,6 +171,13 @@ else
         {
             foreach (var edit in batch) edit?.Dispose();
         }
+    }
+
+    // a project or context that isn't saved yet has no ID, like none at all, and its name tells it apart
+    private bool SharesParent(TaskDisplayModel row, TaskDisplayModel dragged)
+    {
+        var (id, name) = (ContainerOrderingTypeParam + "Id", ContainerOrderingTypeParam + "Name");
+        return Equals(row[id], dragged[id]) && (dragged[id] != null || Equals(row[name], dragged[name]));
     }
 
     protected override bool HandleDataStateChanged(String propertyName, IDataState dataState)

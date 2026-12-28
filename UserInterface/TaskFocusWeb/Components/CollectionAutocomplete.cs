@@ -17,8 +17,11 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
     protected override void OnInitialized()
     {
         ToStringFunc = row => row?.Name ?? string.Empty;
-        SearchFunc = (text, _) => Task.FromResult(Choices.Where(row =>
-            row.Name.Contains(text?.Trim() ?? string.Empty, StringComparison.InvariantCultureIgnoreCase)));
+        SearchFunc = (text, _) =>
+        {
+            _offered = Named(Choices);
+            return Task.FromResult(Choices.Where(row => row.Name.Contains(text?.Trim() ?? string.Empty, StringComparison.InvariantCultureIgnoreCase)));
+        };
         CoerceText = false;
         SetPickOnTab(false);
         OnBlur = EventCallback.Factory.Create<FocusEventArgs>(this, () =>
@@ -85,7 +88,28 @@ public class CollectionAutocomplete : MudAutocomplete<ICollectionDisplayModel>
         if (!updateValue && SaveKey != null) SaveGuard.ReconcileBaselineText(SaveKey, text ?? string.Empty);
     }
 
+    private bool _keepTyped;
+    private (int?, string)[] _offered = [];
+
+    private static (int?, string)[] Named(IEnumerable<ICollectionDisplayModel> rows) => rows.Select(row => (row.Id, row.Name)).ToArray();
+
+    // a sync brings new row objects, and with a new value MudBlazor would put its name over what is being typed
+    public override async Task SetParametersAsync(ParameterView parameters)
+    {
+        var typed = _keepTyped = _isFocused && (ReadText ?? string.Empty) != (ReadValue?.Name ?? string.Empty);
+        try { await base.SetParametersAsync(parameters); }
+        finally { _keepTyped = false; }
+
+        if (typed && SaveKey != null) SaveGuard.Rebase(SaveKey, UserAttributes.GetValueOrDefault("data-save-baseline") as string ?? "");
+        // an open list would go on offering one that was renamed or deleted elsewhere
+        if (Open && !_offered.SequenceEqual(Named(Choices)))
+        {
+            SetPickOnTab(false);
+            await OpenMenuAsync();
+        }
+    }
+
     // a parent render can reapply the selected value while the input holds rejected text
     protected override Task UpdateTextPropertyAsync(bool updateValue) =>
-        ErrorState.Value ? Task.CompletedTask : base.UpdateTextPropertyAsync(updateValue);
+        ErrorState.Value || _keepTyped ? Task.CompletedTask : base.UpdateTextPropertyAsync(updateValue);
 }

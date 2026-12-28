@@ -138,6 +138,9 @@
             }, true);
             document.addEventListener("click", event => event.target.closest?.(strip) && document.querySelector(".mud-appbar [aria-label=Menu]").focus(), true);
 
+            // the menu's icons beside its text links are for the mouse and touch only. one with the focus would bring them all back to a screen reader
+            document.addEventListener("focusin", event => event.target.closest?.(".nav-mini[aria-hidden]") && event.target.blur());
+
             const signOuts = new BroadcastChannel("taskFocus.signOut");
 
             window.taskFocus = {
