@@ -37,10 +37,14 @@
                     TextTypo="Typo.button">
 
                         <TaskContainerComponent 
-                        ContainerTaskItemsParam="@(project.Id is int id ? LocalTasks!.GetProjectTasks(id) : [])"
+                        ContainerTaskItemsParam="@(project.Id is int id
+                            ? LocalTasks!.GetProjectTasks(id)
+                            : LocalTasks!.Where(task => MatchesPendingProject(task, project.ProjectName)).ToList())"
                         ContainerIdentifierParam="@(project.Id?.ToString() ?? $"pending-{project.TempLocalId}")"
                         ContainerOrderingTypeParam="Project"
-                        ContainerItemsSelectorParam="@((item, _) => item.ProjectId == project.Id)"
+                        ContainerItemsSelectorParam="@((item, _) => project.Id is int savedId
+                            ? item.ProjectId == savedId
+                            : MatchesPendingProject(item, project.ProjectName))"
                         ContainerProjectsParam="@LocalProjects"
                         ContainerContextsParam="@LocalContexts" />
                     </MudTreeViewItem>  
@@ -99,6 +103,9 @@
     {
         return LocalTasks != null && LocalProjects != null && LocalContexts != null;
     }
+
+    private static bool MatchesPendingProject(TaskDisplayModel task, string projectName) =>
+        task.ProjectId is null && task.ProjectName == projectName && !task.CleanedUp;
 
     private void ResolveFocusedProject()
     {

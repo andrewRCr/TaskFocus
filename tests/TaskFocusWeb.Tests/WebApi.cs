@@ -24,7 +24,7 @@ internal sealed class WebApi
         "POST /token", "POST /api/demo", "POST /api/user/checkuserexists", "POST /api/user/checkuseremailconfirmed",
         "GET /api/user/getcurrentuser", "GET /api/user/getcurrentusersettings",
         "GET /api/task/getalltasksforuser", "GET /api/task/gettaskbyid/{id}", "POST /api/task/post", "PUT /api/task/put", "DELETE /api/task/delete",
-        "GET /api/project/getallprojectsforuser", "GET /api/project/getprojectbyid/{id}",
+        "GET /api/project/getallprojectsforuser", "GET /api/project/getprojectbyid/{id}", "POST /api/project/post",
         "GET /api/context/getallcontextsforuser", "GET /api/context/getcontextbyid/{id}"
     ];
     private readonly ConcurrentDictionary<string, string> _signIns = new();
