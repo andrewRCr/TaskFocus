@@ -542,7 +542,8 @@
                 <!--task name value-->
                 <TextBox Grid.Column="3" Text="{Binding TaskName, RelativeSource={RelativeSource AncestorType=local:TaskItemView}}"
                          Margin="15 5 15 5"
-                         Style="{StaticResource taskTextInputStyle}" />
+                         Style="{StaticResource taskTextInputStyle}"
+                         PreviewKeyDown="TaskName_PreviewKeyDown" />
 
                 <!-- project and context: beside the name, or under it in a narrow row -->
                 <Grid x:Name="collections" Grid.Column="4">

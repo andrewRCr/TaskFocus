@@ -37,10 +37,10 @@ namespace TaskFocusDesktop
             MessageBox.Show(
                 String.Format(
                     "{0} Error:  {1}\r\n\r\n{2}",
-                    ex.Source, ex.Message, ex.StackTrace,
-                    "Initialize Error",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error));
+                    ex.Source, ex.Message, ex.StackTrace),
+                "TaskFocus",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
 
             if (ex.InnerException != null)
             {

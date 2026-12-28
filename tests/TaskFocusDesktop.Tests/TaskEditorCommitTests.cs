@@ -112,6 +112,76 @@ public sealed class TaskEditorCommitTests
         }
     });
 
+    [Theory]
+    [InlineData("Changed title", "Changed title", null)]
+    [InlineData(null, null, null)]
+    [InlineData("", null, null)]
+    [InlineData("   ", null, null)]
+    [InlineData("First title", "First title", "Second title")]
+    public Task EnterCommitsTheNameWithoutMovingFocus(string? typed, string? committed, string? later) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var fixture = new EditFixture();
+        fixture.DispatchSyncManually();
+        await fixture.SignIn();
+        var model = new InboxViewModel(new EventAggregator(), new AppState { IsAuthenticated = true, AppWindowHeight = 800 },
+            null!, fixture.State, fixture.Data, fixture.Helper);
+        try
+        {
+            var row = fixture.Task();
+            var original = row.TaskName;
+            var view = new TaskItemView { DataContext = row };
+            var list = new ListBox { DataContext = model, Items = { view } };
+            var next = new Button();
+            var panel = new StackPanel { Children = { list, next } };
+            using var source = new HwndSource(new HwndSourceParameters("Task editor")
+            {
+                WindowStyle = unchecked((int)0x80000000), Width = 1800, Height = 600
+            }) { RootVisual = panel };
+            panel.Measure(new Size(1800, 600));
+            panel.Arrange(new Rect(0, 0, 1800, 600));
+            panel.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            var editor = view.FindDescendant<TextBox>(view);
+            Keyboard.Focus(editor);
+            Assert.Same(editor, Keyboard.FocusedElement);
+            if (typed is not null) editor.SetCurrentValue(TextBox.TextProperty, typed);
+            int caret = Math.Min(2, editor.Text.Length);
+            editor.CaretIndex = caret;
+            Assert.Empty(fixture.QueuedWrites(row.DataType));
+
+            editor.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, source, 0, Key.Enter)
+                { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Same(editor, Keyboard.FocusedElement);
+            Assert.Equal(caret, editor.CaretIndex);
+            Assert.Equal(committed ?? original, row.TaskName);
+            Assert.Equal(committed ?? original, editor.Text);
+
+            Assert.True(await fixture.Sync.TrySync());
+            List<string> expectedSaves = committed is null ? [] : [committed];
+            Assert.Equal(expectedSaves, fixture.Api.TaskPuts);
+            if (later is not null)
+            {
+                editor.SetCurrentValue(TextBox.TextProperty, later);
+                Assert.Empty(fixture.QueuedWrites(row.DataType));
+                expectedSaves.Add(later);
+            }
+
+            Keyboard.Focus(next);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Same(next, Keyboard.FocusedElement);
+            Assert.True(await fixture.Sync.TrySync());
+            Assert.Equal(expectedSaves, fixture.Api.TaskPuts);
+            Assert.Equal(later ?? committed ?? original, fixture.Account.Tasks.Single(task => task.Id == row.Id).TaskName);
+        }
+        finally
+        {
+            model.StopWatchingTaskData();
+        }
+    });
+
     [Fact]
     public Task CompletedTasksAreListedOldestFirst() => WpfThread.Run(async () =>
     {

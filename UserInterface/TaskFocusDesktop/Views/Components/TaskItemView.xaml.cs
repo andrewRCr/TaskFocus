@@ -86,6 +86,18 @@ namespace TaskFocusDesktop.Views.Components
         public bool Starred { get => Row?.Starred == true; set => CommitField(nameof(Starred), value); }
         public bool Completed { get => Row?.Completed == true; set => CommitField(nameof(Completed), value); }
 
+        private void TaskName_PreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || sender is not TextBox editor) return;
+            e.Handled = true;
+            if (editor.GetBindingExpression(TextBox.TextProperty) is not { IsDirty: true } binding) return;
+
+            var caret = editor.CaretIndex;
+            binding.UpdateSource();
+            if (editor.Text != TaskName) binding.UpdateTarget();
+            if (editor.CaretIndex != caret) editor.CaretIndex = Math.Min(caret, editor.Text.Length);
+        }
+
         private void CommitField(string field, object? value)
         {
             if (Row is not { } row) return;
