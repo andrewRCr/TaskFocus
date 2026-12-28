@@ -508,13 +508,15 @@ namespace TaskFocusUI.Library.Data.Services
         {
             var session = Session;
             if (session.Leaving) return;
+            bool publishSave = true;
             lock (session.Gate)
             {
                 if (session != Session || session.Leaving) return;
-                EndRow(session, workingTask);
+                var id = workingTask.Id;
                 // update local data state
-                if (workingTask.Id == null) // never existed on server; insert was pending push
+                if (id == null) // never existed on server; insert was pending push
                 {
+                    EndRow(session, workingTask);
                     // local delete
                     var dataStateTask = _dataState.GetTasks()!.Find(x => x.TempLocalId == workingTask.TempLocalId);
                     if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
@@ -535,9 +537,14 @@ namespace TaskFocusUI.Library.Data.Services
                     }
                     _dataState.GetWorkingTasks()!.Remove(workingTask);
                 }
+                else if (_dataState.GetTasks()?.Find(row => row.Id == id) is not { } dataStateTask)
+                {
+                    if (_dataState.GetWorkingTasks()?.RemoveAll(row => row.Id == id) is not > 0) return;
+                    publishSave = false;
+                }
                 else
                 {
-                    TaskDisplayModel dataStateTask = _dataState.GetTasks()!.Find(x => x.Id == workingTask.Id)!;
+                    EndRow(session, workingTask);
                     // flag for server delete on sync
                     dataStateTask.Deleted = DateTimeOffset.Now;
                     dataStateTask.ClientLastUpdated = DateTimeOffset.Now;
@@ -551,12 +558,12 @@ namespace TaskFocusUI.Library.Data.Services
                     session.Restamp(queuedTask);
 
                     // local delete
-                    if (dataStateTask != null) _dataState.GetTasks()!.Remove(dataStateTask);
+                    _dataState.GetTasks()!.Remove(dataStateTask);
                     _dataState.GetWorkingTasks()!.Remove(workingTask);
                 }
             }
 
-            _dataState.PublishSave(session);
+            if (publishSave) _dataState.PublishSave(session);
             // trigger UI update
             _dataState.InvokeDataStateChanged(nameof(EDataRefreshType.Tasks));
         }
