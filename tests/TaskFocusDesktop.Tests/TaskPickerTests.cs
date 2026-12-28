@@ -90,10 +90,10 @@ public sealed class TaskPickerTests
         return paste;
     }
 
-    private static NewTaskDialogViewModel NewTaskDialog(EditFixture f, string taskName)
+    private static NewTaskDialogViewModel NewTaskDialog(EditFixture f, string taskName, string? openProject = null, string? openContext = null)
     {
         var vm = new NewTaskDialogViewModel(new EventAggregator(), new AppState { IsAuthenticated = true }, null!,
-            f.State, f.Data, f.Helper);
+            f.State, f.Data, f.Helper, openProject, openContext);
         vm.NewTask!.TaskName = taskName;
         vm.LocalProjects = new(f.Data.GetDataStateProjects()!);
         vm.LocalContexts = new(f.Data.GetDataStateContexts()!);
@@ -504,6 +504,85 @@ public sealed class TaskPickerTests
         {
             owner.StopWatchingTaskData();
         }
+    });
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public Task ANewTaskKeepsItsProjectOrContextWhenItIsRenamedElsewhere(bool project, bool picked) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var f = new EditFixture();
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var name = f.StoredCollectionName(!project);
+        // picked in the window, or filled in from the open page
+        var vm = picked ? NewTaskDialog(f, "Follows") : NewTaskDialog(f, "Follows", project ? name : null, project ? null : name);
+        var view = new NewTaskDialogView { DataContext = vm };
+        ((IViewAware)vm).AttachView(view, null);
+        using var source = Mount(view);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        var picker = Descendants<CollectionPicker>(view).Single(p => p.IsProject == project);
+        if (picked) picker.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+        // with both it stays out of the Inbox
+        Descendants<CollectionPicker>(view).Single(p => p.IsProject != project).SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal(name, picker.Text);
+
+        var renamed = DateTimeOffset.Now;
+        if (project)
+        {
+            (f.Account.Projects[0].ProjectName, f.Account.Projects[0].ServerLastUpdated) = ("Elsewhere", renamed);
+            f.Account.Projects.Add(new() { Id = 5, UserId = "first", ProjectName = name, OrderIndex = 1 });
+        }
+        else
+        {
+            (f.Account.Contexts[0].ContextName, f.Account.Contexts[0].ServerLastUpdated) = ("Elsewhere", renamed);
+            f.Account.Contexts.Add(new() { Id = 5, UserId = "first", ContextName = name, OrderIndex = 1 });
+        }
+        Assert.True(await f.Sync.TrySync());
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        vm.ProcessSubmitActionCommand.Execute(null);
+        Assert.Equal("Task added!", vm.FeedbackMessage);
+        Assert.Equal(name, picker.Text);
+        var added = Assert.Single(f.Data.GetDataStateTasks()!, task => task.TaskName == "Follows");
+        Assert.Equal(("Elsewhere", null), (project ? added.ProjectName : added.ContextName, added.InboxIndex));
+        Assert.True(await f.Sync.TrySync());
+        var saved = Assert.Single(f.Account.Tasks, task => task.TaskName == "Follows");
+        Assert.Equal((1, 1, null), (saved.ProjectId, saved.ContextId, saved.InboxIndex));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task OfTwoWithTheSameNameANewTaskGoesToTheOneThatStillHasIt(bool project) => WpfThread.Run(async () =>
+    {
+        LoadResources();
+        using var f = new EditFixture();
+        var name = f.StoredCollectionName(!project);
+        if (project) f.Account.Projects.Add(new() { Id = 5, UserId = "first", ProjectName = name, OrderIndex = 1 });
+        else f.Account.Contexts.Add(new() { Id = 5, UserId = "first", ContextName = name, OrderIndex = 1 });
+        await f.SignIn();
+        f.DispatchSyncManually();
+        var vm = NewTaskDialog(f, "Follows");
+        var view = new NewTaskDialogView { DataContext = vm };
+        ((IViewAware)vm).AttachView(view, null);
+        using var source = Mount(view);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Descendants<CollectionPicker>(view).Single(p => p.IsProject == project).SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        if (project) (f.Account.Projects[0].ProjectName, f.Account.Projects[0].ServerLastUpdated) = ("Elsewhere", DateTimeOffset.Now);
+        else (f.Account.Contexts[0].ContextName, f.Account.Contexts[0].ServerLastUpdated) = ("Elsewhere", DateTimeOffset.Now);
+        Assert.True(await f.Sync.TrySync());
+        vm.ProcessSubmitActionCommand.Execute(null);
+        Assert.Equal("Task added!", vm.FeedbackMessage);
+        Assert.True(await f.Sync.TrySync());
+        var saved = Assert.Single(f.Account.Tasks, task => task.TaskName == "Follows");
+        Assert.Equal(5, project ? saved.ProjectId : saved.ContextId);
     });
 
     [Fact]

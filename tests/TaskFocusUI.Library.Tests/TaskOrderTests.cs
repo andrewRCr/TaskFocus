@@ -237,8 +237,12 @@ namespace TaskFocusUI.Library.Tests
         [InlineData(false)]
         public async Task DeletingAProjectOrContextPutsItsTasksLastInTheInboxInOrder(bool project)
         {
-            for (int id = 1; id <= 2; id++) _api.Add(id, inboxIndex: id * 2);
-            for (int id = 3; id <= 4; id++) _api.Add(id, projectId: 7, projectIndex: id, contextId: 9, contextIndex: id);
+            _api.Add(1, inboxIndex: 2);
+            // one without the other is in the Inbox already
+            _api.Add(2, inboxIndex: 4, projectId: project ? 7 : null, projectIndex: project ? 1 : null, contextId: project ? null : 9, contextIndex: project ? null : 1);
+            // set by hand, the other way round in the one that stays
+            foreach (var (id, place) in new[] { (3, 3), (4, 0), (5, 2) })
+                _api.Add(id, projectId: 7, projectIndex: project ? place : 3 - place, contextId: 9, contextIndex: project ? 3 - place : place);
             await SignInAsync();
 
             if (project) _data.DeleteProject(_data.GetDataStateProjects()!.Single(x => x.Id == 7));
@@ -246,8 +250,8 @@ namespace TaskFocusUI.Library.Tests
             await SyncAsync();
             await SignInAgainAsync();
 
-            Assert.Equal(["1", "2", "3", "4"], Names("Inbox"));
-            Assert.Equal((5, 6), (_api.Task(3).InboxIndex, _api.Task(4).InboxIndex));
+            Assert.Equal(["1", "2", "4", "5", "3"], Names("Inbox"));
+            Assert.Equal((4, 5, 6, 7), (_api.Task(2).InboxIndex, _api.Task(4).InboxIndex, _api.Task(5).InboxIndex, _api.Task(3).InboxIndex));
         }
 
         public void Dispose() => _api.Dispose();

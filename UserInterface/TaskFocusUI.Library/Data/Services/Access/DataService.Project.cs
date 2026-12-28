@@ -10,8 +10,9 @@ namespace TaskFocusUI.Library.Data.Services
 {
     public partial class DataService
     {
+        // in the project's own order, which they keep when it is deleted and they go to the Inbox
         private List<TaskDisplayModel> ProjectTasks(int? id, string name) =>
-            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ProjectId, task.ProjectName, id, name)).ToList();
+            _dataState.GetWorkingTasks()!.Where(task => IsAssignedToCollection(task.ProjectId, task.ProjectName, id, name)).OrderBy(task => task.ProjectIndex).ToList();
 
         // updates local "working" copy of project data, for use after sync
         private void UpdateWorkingProjectsFromDataState()
