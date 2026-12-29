@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -15,6 +16,26 @@ namespace TaskFocusUI.Library.Tests;
 public sealed class SessionSaveTests : IDisposable
 {
     private readonly SessionFixture _fixture = new();
+
+    [Theory]
+    [InlineData("GET", "/api/user/GetAllProjectsForUser")]
+    [InlineData("PUT", "/api/user/settings")]
+    [InlineData("GET", "/api/user")]
+    public async Task UnknownRequestsFailEvenWhenTheSendExceptionIsCaught(string method, string path)
+    {
+        var api = new SessionApi { RejectWrites = true };
+        using var request = new HttpRequestMessage(new HttpMethod(method), path);
+
+        var send = await Record.ExceptionAsync(async () =>
+        {
+            using var response = await api.APIClient.SendAsync(request, TestContext.Current.CancellationToken);
+        });
+        var teardown = Record.Exception(api.Dispose);
+
+        var expected = $"Unexpected SessionApi request: {method} {path}";
+        Assert.Equal(expected, Assert.IsType<InvalidOperationException>(send).Message);
+        Assert.Contains(expected, Assert.IsType<Xunit.Sdk.FailException>(teardown).Message);
+    }
 
     [Fact]
     public async Task SigningOutAnywayDiscardsPendingChangesBeforeAnotherSignIn()
@@ -612,6 +633,36 @@ internal sealed class SessionFixture : IDisposable
 
 internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
 {
+    // keep these method and route pairs in step with the task, project, context and user controllers
+    private static readonly HashSet<string> Routes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "GET /api/task/GetTaskById/{id}",
+        "GET /api/task/GetAllTasksForUser",
+        "GET /api/task/GetInboxTasksForUser",
+        "GET /api/task/GetAllProjectTasksById/{id}",
+        "GET /api/task/GetAllContextTasksById/{id}",
+        "POST /api/task/Post",
+        "PUT /api/task/Put",
+        "DELETE /api/task/Delete",
+        "GET /api/project/GetProjectById/{id}",
+        "GET /api/project/GetAllProjectsForUser",
+        "POST /api/project/Post",
+        "PUT /api/project/Put",
+        "DELETE /api/project/Delete",
+        "GET /api/context/GetContextById/{id}",
+        "GET /api/context/GetAllContextsForUser",
+        "POST /api/context/Post",
+        "POST /api/context/PostWithResult",
+        "PUT /api/context/Put",
+        "DELETE /api/context/Delete",
+        "GET /api/user/GetCurrentUser",
+        "GET /api/user/GetCurrentUserSettings",
+        "PUT /api/user/UpdateName",
+        "PUT /api/user/RequestUpdateEmail",
+        "PUT /api/user/Put/settings"
+    };
+
+    private readonly ConcurrentQueue<string> _invalidRequests = new();
     private int _nextId = 100;
     internal bool UseSqlShape;
     private readonly Dictionary<(string owner, string kind, Guid key), int> _keys = new();
@@ -648,15 +699,27 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        var address = request.RequestUri!;
+        var route = address.AbsolutePath;
+        int lastSlash = route.LastIndexOf('/');
+        if (int.TryParse(route.AsSpan(lastSlash + 1), out _))
+            route = route[..lastSlash] + "/{id}";
+        if (!Routes.Contains($"{request.Method} {route}"))
+        {
+            string message = $"Unexpected SessionApi request: {request.Method} {address.PathAndQuery}";
+            _invalidRequests.Enqueue(message);
+            throw new InvalidOperationException(message);
+        }
+
         Requests++;
-        var path = request.RequestUri!.AbsolutePath.Split('/');
+        var path = address.AbsolutePath.Split('/');
+        path[2] = path[2].ToLowerInvariant();
         var owner = TokenOwner(request.Headers.Authorization!.Parameter!);
         var account = Accounts[owner];
-        path[2] = path[2].ToLowerInvariant();
         var method = request.Method;
         if (RejectTaskLists && path[3] == "GetAllTasksForUser") return new(HttpStatusCode.ServiceUnavailable);
         bool taskUpdate = path[2] == "task" && method == HttpMethod.Put;
-        if ((RejectWrites && method != HttpMethod.Get || RejectTaskUpdates && taskUpdate) && path[3] != "RequestUpdateEmail")
+        if ((RejectWrites && method != HttpMethod.Get || RejectTaskUpdates && taskUpdate) && !path[3].Equals("RequestUpdateEmail", StringComparison.OrdinalIgnoreCase))
             return new(HttpStatusCode.ServiceUnavailable);
         if (method != HttpMethod.Get) Writes.Add($"{owner}:{method}:{path[3]}");
 
@@ -666,7 +729,7 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
             "project" => await HandleRows(account.Projects, x => x.Id, (x, id, time) => (x.Id, x.ServerLastUpdated) = (id, time), x => x.ClientLastUpdated, request, path, cancellationToken),
             "context" => await HandleRows(account.Contexts, x => x.Id, (x, id, time) => (x.Id, x.ServerLastUpdated) = (id, time), x => x.ClientLastUpdated, request, path, cancellationToken),
             "user" => await HandleUser(account, request, path[3], cancellationToken),
-            _ => throw new InvalidOperationException(request.RequestUri.ToString())
+            _ => throw new InvalidOperationException(address.ToString())
         };
         if (taskUpdate && RejectTaskUpdateReplies)
         {
@@ -741,14 +804,13 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
     private static async Task<HttpResponseMessage> HandleUser(
         Account account, HttpRequestMessage request, string action, CancellationToken cancellationToken)
     {
-        switch (action)
+        switch (action.ToLowerInvariant())
         {
-            case "GetCurrentUser":
             case "getcurrentuser": return Json(account.User);
-            case "GetCurrentUserSettings": return Json(account.Settings);
-            case "UpdateName": account.User = (await request.Content!.ReadFromJsonAsync<UserModel>(cancellationToken))!; break;
-            case "settings": account.Settings = (await request.Content!.ReadFromJsonAsync<UserSettingsModel>(cancellationToken))!; break;
-            case "RequestUpdateEmail": break;
+            case "getcurrentusersettings": return Json(account.Settings);
+            case "updatename": account.User = (await request.Content!.ReadFromJsonAsync<UserModel>(cancellationToken))!; break;
+            case "put": account.Settings = (await request.Content!.ReadFromJsonAsync<UserSettingsModel>(cancellationToken))!; break;
+            case "requestupdateemail": break;
             default: throw new InvalidOperationException(action);
         }
         return new(HttpStatusCode.OK);
@@ -785,6 +847,9 @@ internal sealed class SessionApi : HttpMessageHandler, IAPIHelper
     {
         if (disposing) APIClient.Dispose();
         base.Dispose(disposing);
+        // report unknown addresses even when the client caught the exception during a sync
+        if (disposing && !_invalidRequests.IsEmpty)
+            Assert.Fail(string.Join(Environment.NewLine, _invalidRequests.Distinct()));
     }
 
     public string GetLoggedInUserId() => APIClient.DefaultRequestHeaders.Authorization!.Parameter!;

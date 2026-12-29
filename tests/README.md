@@ -18,6 +18,8 @@ Extra arguments go to `dotnet`, for example
 `scripts/check.sh unit --logger trx --results-directory TestResults/unit`. The script uses `~/.dotnet` when it holds
 an SDK, otherwise `dotnet` on `PATH`, and stops unless the SDK is 10.x. It leaves no MSBuild or compiler server running.
 
+`unit`, `integration`, `desktop-tests`, and `web-tests` fail when no tests run, including when a `--filter` matches nothing.
+
 `probe` runs a Python script with Playwright through [uv](https://docs.astral.sh/uv/) (`~/.local/bin/uv`, otherwise `uv`
 on `PATH`), for browser checks against a published build. It pins one Playwright release, installs that release's
 Chromium on first use, puts the SDK's `dotnet` on `PATH` for scripts that publish, and passes its arguments to the

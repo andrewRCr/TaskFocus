@@ -54,6 +54,20 @@ playwright=playwright==1.65.2
 # Release builds, and no MSBuild node or compiler server outlives the run
 common=(--configuration Release --disable-build-servers -nodeReuse:false -p:UseSharedCompilation=false)
 
+case "$check" in
+  unit|integration|desktop-tests)
+    # add the inline run setting after any caller-supplied run settings
+    settings_separator=(--)
+    for argument in "$@"; do
+      if [ "$argument" = -- ]; then
+        settings_separator=()
+        break
+      fi
+    done
+    set -- "$@" "${settings_separator[@]}" RunConfiguration.TreatNoTestsAsError=true
+    ;;
+esac
+
 # inside the checkout (ignored), because an offloaded run works in a snapshot of it
 publish_web=("$dotnet" publish UserInterface/TaskFocusWeb/TaskFocusWeb.csproj "${common[@]}" --output artifacts/publish-web)
 
